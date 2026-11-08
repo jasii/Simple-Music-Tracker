@@ -37,6 +37,10 @@ declare module "@tanstack/react-table" {
   }
 }
 
+// Keep the first column pinned while the table scrolls sideways on small
+// screens; from md up the table fits, so it is a plain cell.
+const stickyFirst = "max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-background";
+
 const alignCls = (a?: "start" | "center" | "end") =>
   a === "center" ? "text-center" : a === "end" ? "text-right" : "";
 
@@ -147,28 +151,51 @@ export function DataTable<T>({
         <TableHeader>
           {table.getHeaderGroups().map((hg) => (
             <TableRow key={hg.id}>
-              {hg.headers.map((header) => {
+              {hg.headers.map((header, hi) => {
                 const meta = header.column.columnDef.meta;
                 const canSort = header.column.getCanSort();
                 const sortDir = header.column.getIsSorted();
+                const content = header.isPlaceholder
+                  ? null
+                  : flexRender(header.column.columnDef.header, header.getContext());
+                const inner = (
+                  <>
+                    {content}
+                    {sortDir === "asc" && <LuChevronUp aria-hidden="true" />}
+                    {sortDir === "desc" && <LuChevronDown aria-hidden="true" />}
+                  </>
+                );
+                const innerCls =
+                  "inline-flex items-center gap-1 " + (meta?.align === "end" ? "justify-end" : "");
                 return (
                   <TableHead
                     key={header.id}
                     style={meta?.width ? { width: meta.width } : undefined}
-                    className={(canSort ? "cursor-pointer select-none " : "") + alignCls(meta?.align)}
-                    onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                    className={(hi === 0 ? stickyFirst + " " : "") + alignCls(meta?.align)}
+                    aria-sort={
+                      canSort
+                        ? sortDir === "asc"
+                          ? "ascending"
+                          : sortDir === "desc"
+                            ? "descending"
+                            : "none"
+                        : undefined
+                    }
                   >
-                    <span
-                      className={
-                        "inline-flex items-center gap-1 " + (meta?.align === "end" ? "justify-end" : "")
-                      }
-                    >
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
-                      {sortDir === "asc" && <LuChevronUp />}
-                      {sortDir === "desc" && <LuChevronDown />}
-                    </span>
+                    {canSort ? (
+                      <button
+                        type="button"
+                        onClick={header.column.getToggleSortingHandler()}
+                        className={
+                          innerCls +
+                          " cursor-pointer select-none rounded-sm font-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+                        }
+                      >
+                        {inner}
+                      </button>
+                    ) : (
+                      <span className={innerCls}>{inner}</span>
+                    )}
                   </TableHead>
                 );
               })}
@@ -187,10 +214,10 @@ export function DataTable<T>({
           ) : (
             rows.map((row) => (
               <TableRow key={row.id}>
-                {row.getVisibleCells().map((cell) => {
+                {row.getVisibleCells().map((cell, ci) => {
                   const meta = cell.column.columnDef.meta;
                   return (
-                    <TableCell key={cell.id} className={alignCls(meta?.align)}>
+                    <TableCell key={cell.id} className={(ci === 0 ? stickyFirst + " " : "") + alignCls(meta?.align)}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   );
@@ -200,6 +227,7 @@ export function DataTable<T>({
           )}
         </TableBody>
       </Table>
+      <p className="mt-1 text-xs text-muted-foreground md:hidden">Swipe sideways to see more columns.</p>
 
       {(summary || pageSizeOptions || pageCount > 1) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
