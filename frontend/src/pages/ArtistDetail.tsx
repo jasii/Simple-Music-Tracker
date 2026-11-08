@@ -61,6 +61,7 @@ import {
 import { Progress } from "../components/ui/progress";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { useBackLink } from "../components/ScrollMemory";
+import { statusBadge } from "../lib/status";
 
 const greenBadge = "bg-green-600/15 text-green-700 dark:text-green-400";
 
@@ -455,7 +456,7 @@ export default function ArtistDetail() {
             {it.owned_covered && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="outline" className="px-1 py-0 text-[10px] leading-4 text-muted-foreground">
+                  <Badge variant="outline" className="px-1 py-0 text-xs leading-4 text-muted-foreground">
                     covered
                   </Badge>
                 </TooltipTrigger>
@@ -469,7 +470,7 @@ export default function ArtistDetail() {
                   <Badge
                     key={fmt}
                     variant="outline"
-                    className="whitespace-nowrap border-emerald-600/40 px-1 py-0 text-[10px] leading-4 text-emerald-500"
+                    className={`whitespace-nowrap px-1 py-0 text-xs leading-4 ${statusBadge("ok")}`}
                     title={`You have this in ${fmt}`}
                   >
                     {shortQuality(fmt)}
@@ -479,7 +480,7 @@ export default function ArtistDetail() {
                   <Badge
                     key={s.key}
                     variant="secondary"
-                    className={`${greenBadge} whitespace-nowrap px-1 py-0 text-[10px] leading-4`}
+                    className={`${greenBadge} whitespace-nowrap px-1 py-0 text-xs leading-4`}
                   >
                     {shortSource(s.label)}
                   </Badge>

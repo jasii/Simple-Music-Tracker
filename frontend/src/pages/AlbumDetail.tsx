@@ -15,6 +15,7 @@ import { ReleaseIcons, formatDate, shortQuality } from "../lib/format";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Progress } from "../components/ui/progress";
+import { statusBadge } from "../lib/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 
 // How a Soulseek download's status reads next to the album.
@@ -243,7 +244,7 @@ export default function AlbumDetail() {
               {short && (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Badge variant="outline" className="border-amber-600/40 text-amber-500">
+                    <Badge variant="outline" className={statusBadge("warn")}>
                       {ownedTracks} of {completeTracks} tracks
                     </Badge>
                   </TooltipTrigger>
@@ -255,7 +256,7 @@ export default function AlbumDetail() {
               {ownedFormats.map((fmt) => (
                 <Tooltip key={fmt}>
                   <TooltipTrigger asChild>
-                    <Badge variant="outline" className="border-emerald-600/40 text-emerald-500">
+                    <Badge variant="outline" className={statusBadge("ok")}>
                       {shortQuality(fmt)}
                     </Badge>
                   </TooltipTrigger>
@@ -373,7 +374,7 @@ export default function AlbumDetail() {
                   )}
                 </span>
                 {missingSet.has(t.name) && (
-                  <Badge variant="outline" className="flex-none border-amber-600/40 text-amber-500">
+                  <Badge variant="outline" className={`flex-none ${statusBadge("warn")}`}>
                     missing
                   </Badge>
                 )}
