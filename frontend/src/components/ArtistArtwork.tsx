@@ -29,7 +29,7 @@ function Placeholder({ name, size }: { name: string; size: number }) {
       className="flex flex-col items-center justify-center gap-1 rounded-md border border-dashed bg-muted/40 text-muted-foreground"
     >
       <span className="text-2xl font-semibold tracking-wide">{initials(name)}</span>
-      <span className="flex items-center gap-1 text-[10px]">
+      <span className="flex items-center gap-1 text-xs">
         <ImageOff size={11} aria-hidden />
         no artwork
       </span>
@@ -116,8 +116,10 @@ export function ArtistArtwork({
           // Always visible while there's nothing to look at, so an empty tile
           // advertises the fix; otherwise it appears on hover or keyboard focus.
           className={cn(
-            "absolute right-1 bottom-1 gap-1 px-1.5 shadow transition-opacity focus-visible:opacity-100",
-            showImage ? "opacity-0 group-hover:opacity-100" : "opacity-100",
+            "absolute right-1 bottom-1 gap-1 px-1.5 shadow transition-opacity motion-reduce:transition-none focus-visible:opacity-100",
+            showImage
+              ? "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+              : "opacity-100",
           )}
         >
           <Pencil size={12} aria-hidden />
@@ -137,7 +139,7 @@ export function ArtistArtwork({
           <div className="mt-3 flex min-h-[112px] flex-wrap gap-2">
             {isFetching && options.length === 0 && (
               <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                <RefreshCw size={14} className="animate-spin" aria-hidden />
+                <RefreshCw size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
                 Looking for artwork...
               </span>
             )}
@@ -187,7 +189,7 @@ export function ArtistArtwork({
               onClick={() => refetch()}
               title="Ask the sources again"
             >
-              <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} aria-hidden />
+              <RefreshCw size={14} className={isFetching ? "animate-spin motion-reduce:animate-none" : ""} aria-hidden />
               Look again
             </Button>
             {(locked || imageUrl) && (

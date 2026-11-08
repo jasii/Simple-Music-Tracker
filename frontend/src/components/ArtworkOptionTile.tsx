@@ -39,7 +39,7 @@ export function ArtworkOptionTile({
         className="h-[96px] w-[96px] rounded object-cover"
         loading="lazy"
       />
-      <span className="truncate text-[11px] leading-4 text-muted-foreground">
+      <span className="truncate text-xs leading-4 text-muted-foreground">
         {isCurrent ? "In use" : option.label}
       </span>
     </button>
