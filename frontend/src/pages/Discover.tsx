@@ -1079,7 +1079,7 @@ function AgendaRow({
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {r.score != null && (
             <Badge asChild variant="secondary" className={scoreClass(r.score)}>
-              <a href={r.score_url || undefined} target="_blank" rel="noopener noreferrer" title="Metacritic critic score">
+              <a href={r.score_url || undefined} target="_blank" rel="noopener noreferrer" title="Metacritic critic score" aria-label={`Metascore ${r.score} out of 100`}>
                 Metascore {r.score}
               </a>
             </Badge>

@@ -211,8 +211,11 @@ export function Calendar<T extends DatedItem>({
                     {children}
                     {dots.length > 0 && (
                       <span className="flex gap-0.5">
+                        <span className="sr-only">
+                          {(byDay[iso(day.date)] || []).length} release{(byDay[iso(day.date)] || []).length === 1 ? "" : "s"}
+                        </span>
                         {dots.map((c, i) => (
-                          <span key={i} className={"size-1.5 rounded-full " + c} />
+                          <span key={i} aria-hidden="true" className={"size-1.5 rounded-full " + c} />
                         ))}
                       </span>
                     )}
