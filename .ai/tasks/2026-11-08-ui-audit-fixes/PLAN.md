@@ -27,9 +27,9 @@ Fix the 18 findings in the UI audit report `/Users/macserver/.local/share/ai-sys
 ## Steps
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| s1 | Tables: #1, #9 | components/DataTable.tsx, components/ui/table.tsx | - | todo | |
-| s2 | Header/footer/chrome: #4, #11, #12, #13, #17, header+footer safe-area part of #10 | components/Layout.tsx, index.html | - | todo | |
-| s3 | Artwork/player: #2, #6 (ArtworkOptionTile, ArtistArtwork), #10 (TableActionBar, PreviewPlayer), #15, #16 (ArtZoom, component transitions) | components/ArtistArtwork.tsx, ArtworkOptionTile.tsx, ArtZoom.tsx, TableActionBar.tsx, PreviewPlayer.tsx | - | todo | |
+| s1 | Tables: #1, #9 | components/DataTable.tsx, components/ui/table.tsx | - | building | uiaudit-s1 |
+| s2 | Header/footer/chrome: #4, #11, #12, #13, #17, header+footer safe-area part of #10 | components/Layout.tsx, index.html | - | building | uiaudit-s2 |
+| s3 | Artwork/player: #2, #6 (ArtworkOptionTile, ArtistArtwork), #10 (TableActionBar, PreviewPlayer), #15, #16 (ArtZoom, component transitions) | components/ArtistArtwork.tsx, ArtworkOptionTile.tsx, ArtZoom.tsx, TableActionBar.tsx, PreviewPlayer.tsx | - | building | uiaudit-s3 |
 | s5 | Status helper + page fixes: #5 (AlbumDetail, ArtistDetail; create `src/lib/status.ts`), #6 (ArtistDetail), #8 (ui/button.tsx + Discover usage), #14 (Discover, Upcoming) | lib/status.ts, ui/button.tsx, pages/AlbumDetail.tsx, ArtistDetail.tsx, Discover.tsx, Upcoming.tsx | - | todo | |
 | s6 | CSS: #7, #16 reduced-motion | shadcn.css, global.css | - | todo | |
 | s4 | Settings: #3, #5 (use helper from s5), #6 | pages/Settings.tsx | s5 | todo | |
@@ -40,3 +40,4 @@ None.
 
 ## Log
 - 2026-11-08 plan: written, headless run from Telegram, no questions.
+- 2026-11-08 build: s1,s2,s3 dispatched. git push origin failed (access rights); plan is local only.
