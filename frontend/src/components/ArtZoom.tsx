@@ -40,6 +40,7 @@ export function ArtZoom({
         <button
           type="button"
           title={`Show ${alt} full size`}
+          aria-label={`Show ${alt} full size`}
           className={className ? `${className} cursor-zoom-in` : "cursor-zoom-in"}
         >
           {children}

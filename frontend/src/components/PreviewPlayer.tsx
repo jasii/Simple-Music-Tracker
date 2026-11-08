@@ -234,6 +234,26 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
   const [resolving, setResolving] = useState(false);
 
   const current = queue[order[pos] ?? 0] ?? null;
+
+  // Publish the docked bar's height as --player-h so other floating UI (the
+  // table action bar) can sit above it instead of overlapping.
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    const el = barRef.current;
+    if (!current || !el) {
+      root.style.removeProperty("--player-h");
+      return;
+    }
+    const update = () => root.style.setProperty("--player-h", `${el.offsetHeight}px`);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--player-h");
+    };
+  }, [current]);
   const src = current?.src || resolvedSrc;
   // What's loaded, readable from the toggle callback without re-creating it.
   // Comparing against the audio element's own src would never match: it
@@ -609,9 +629,12 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
     <PlayerContext.Provider value={state}>
       {children}
       {/* Keeps the page's last rows clear of the docked bar. */}
-      {current && <div aria-hidden className="h-28" />}
+      {current && <div aria-hidden className="h-28 pb-[env(safe-area-inset-bottom)] box-content" />}
       {current && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 px-4 py-2 backdrop-blur">
+        <div
+          ref={barRef}
+          className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur"
+        >
           <div className="mx-auto flex max-w-[60rem] flex-wrap items-center gap-x-3 gap-y-1">
             <div className="min-w-[8rem] flex-1">
               <p className="truncate text-sm font-medium">
@@ -694,7 +717,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
             </div>
             {((resolving && !src && !videoId) || advancing) && (
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <LuLoaderCircle aria-hidden className="animate-spin" />
+                <LuLoaderCircle aria-hidden className="animate-spin motion-reduce:animate-none" />
                 {advancing ? "finding the next one" : "finding audio"}
               </span>
             )}
