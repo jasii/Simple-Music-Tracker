@@ -44,6 +44,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { statusBadge, statusText } from "../lib/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 
 // The settings panes, in sidebar order. Each is one screenful of related
@@ -495,6 +496,16 @@ export default function Settings() {
       return rows;
     });
   }
+  function moveRow(index: number, delta: number) {
+    setNavRows((prev) => {
+      const to = index + delta;
+      if (to < 0 || to >= prev.length) return prev;
+      const rows = [...prev];
+      const [moved] = rows.splice(index, 1);
+      rows.splice(to, 0, moved);
+      return rows;
+    });
+  }
   function toggleShow(key: string, checked: boolean) {
     setNavRows((prev) => prev.map((r) => (r.key === key ? { ...r, show: checked } : r)));
   }
@@ -578,7 +589,7 @@ export default function Settings() {
 
         <Section>
           <Legend>Navigation &amp; home page</Legend>
-          <Hint>Drag the tabs to reorder. The tab at the top is your home page.</Hint>
+          <Hint>Drag the tabs, or use the up and down buttons, to reorder. The tab at the top is your home page.</Hint>
           <div className="flex flex-col gap-2">
             {navRows.map((row, i) => {
               const isHome = i === 0;
@@ -586,15 +597,19 @@ export default function Settings() {
               return (
                 <div
                   key={row.key}
-                  className={"flex cursor-grab items-center gap-3 rounded-md border px-2 py-2 " + (isHome ? "border-green-500" : "")}
+                  className={"flex cursor-grab items-center gap-3 rounded-md border px-2 py-2 " + (isHome ? statusBadge("ok") : "")}
                   draggable
                   onDragStart={() => { dragKey.current = row.key; }}
                   onDragEnd={() => { dragKey.current = null; }}
                   onDragOver={(e) => onDragOver(e, row.key)}
                 >
-                  <span className="select-none text-muted-foreground">⋮⋮</span>
+                  <span aria-hidden="true" className="select-none text-muted-foreground">⋮⋮</span>
                   <span className="flex-1 font-semibold">{row.label}</span>
-                  {isHome && <span className="text-xs uppercase text-green-500">home</span>}
+                  {isHome && <span className={"text-xs uppercase " + statusText("ok")}>home</span>}
+                  <div className="flex gap-1">
+                    <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${row.label} up`} disabled={i === 0} onClick={() => moveRow(i, -1)}>↑</Button>
+                    <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${row.label} down`} disabled={i === navRows.length - 1} onClick={() => moveRow(i, 1)}>↓</Button>
+                  </div>
                   {row.key !== "settings" && (
                     <label className="flex cursor-pointer items-center gap-2 text-sm">
                       <Checkbox checked={isHome ? true : row.show} disabled={locked} onCheckedChange={(c) => toggleShow(row.key, c === true)} />
@@ -1773,7 +1788,7 @@ function PluginCard({
           {(p.provides ?? []).length > 0 && (
             <p className="mb-1 flex flex-wrap gap-1">
               {(p.provides ?? []).map((cap) => (
-                <Badge key={cap} variant="outline" className="px-1 py-0 text-[10px] leading-4">
+                <Badge key={cap} variant="outline" className="px-1 py-0 text-xs leading-4">
                   {PROVIDES_LABELS[cap] ?? cap}
                 </Badge>
               ))}
@@ -2137,7 +2152,7 @@ function MetadataOrder() {
           <div className="flex items-baseline justify-between gap-2">
             <h4 className="font-medium">{field.label}</h4>
             {field.shown.length > 1 && (
-              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+              <span className="text-xs uppercase tracking-wide text-muted-foreground">
                 asked in order
               </span>
             )}
