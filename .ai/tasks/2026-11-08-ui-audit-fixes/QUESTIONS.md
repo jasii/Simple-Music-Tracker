@@ -8,4 +8,4 @@ Answer: A) Add a `github` remote for jasii/Simple-Music-Tracker and push main th
 Criterion #9 (sticky first table column plus "Swipe sideways" hint on phones) could not be checked without a browser. Please look at the Artists or Missing list on a phone. Code is in frontend/src/components/DataTable.tsx. No answer needed unless it looks wrong.
 Options: A) Looks fine B) Broken: describe
 Desk: ai/desk#24
-Answer:
+Answer: A) Looks fine (via ai/desk#24, 2026-11-09)
