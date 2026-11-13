@@ -21,7 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { LuCheck, LuCircleAlert, LuHistory, LuLoaderCircle, LuPause, LuPlay, LuRadio } from "react-icons/lu";
+import { LuCheck, LuCircleAlert, LuCircleCheck, LuHistory, LuLoaderCircle, LuPause, LuPlay, LuRadio } from "react-icons/lu";
 import { toast } from "sonner";
 import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
@@ -292,10 +292,15 @@ function AgendaRow({
 }
 
 // Row in the selected-day list under the calendar: "Artist -- Title".
-function CalEvent({ r }: { r: UpcomingRelease }) {
+function CalEvent({ r }: { r: UpcomingRow }) {
+  const artists = [r.artist_name, ...(r.coArtists ?? []).map((a) => a.name)].join(" × ");
   return (
-    <RouterLink to={`/artist/${r.artist_id}`} className="block text-sm hover:underline">
-      {r.artist_name} - {r.title}
+    <RouterLink to={`/artist/${r.artist_id}`} className="flex items-center gap-1.5 text-sm hover:underline">
+      <span className="min-w-0">{artists} - {r.title}</span>
+      {/* Out and in the library: the same mark the agenda rows carry. */}
+      {r.owned && (
+        <LuCircleCheck aria-label="In your library" className="size-4 shrink-0 text-success" />
+      )}
     </RouterLink>
   );
 }
