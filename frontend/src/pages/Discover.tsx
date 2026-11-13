@@ -30,6 +30,7 @@ import { useNav } from "../nav";
 import { Agenda, Calendar, ViewToggle } from "../components/RelView";
 import { useAppEvent } from "../lib/events";
 import { useRowPlayer, type PlayRow, type Starting } from "../lib/listPlay";
+import { FollowControl } from "../components/FollowControl";
 import {
   continueOn,
   heardKey,
@@ -1177,14 +1178,17 @@ function AgendaRow({
           </div>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Button
-            size="xs"
-            variant={r.following ? "outline" : "default"}
-            disabled={busy}
-            onClick={toggleFollow}
-          >
-            {r.following ? "Following" : "Follow"}
-          </Button>
+          {r.artist && (
+            <FollowControl
+              name={r.artist}
+              following={!!r.following}
+              notifying={notifyOn}
+              busy={busy}
+              notifyBusy={bellBusy}
+              onToggleFollow={toggleFollow}
+              onToggleNotify={toggleNotify}
+            />
+          )}
           {r.artist && (
             <DropdownMenu>
               <Tooltip>
@@ -1194,6 +1198,7 @@ function AgendaRow({
                       aria-label={`More actions for ${r.album || r.artist}`}
                       size="icon-xs"
                       variant="ghost"
+                      className="text-muted-foreground pointer-coarse:size-9"
                     >
                       <LuEllipsis />
                     </Button>
@@ -1202,24 +1207,13 @@ function AgendaRow({
                 <TooltipContent>More actions</TooltipContent>
               </Tooltip>
               <DropdownMenuContent className="w-60">
-                {r.following && (
-                  <DropdownMenuCheckboxItem
-                    aria-label={notifyOn ? `Notifications on for ${r.artist}` : `Notify me about ${r.artist}`}
-                    checked={notifyOn}
-                    disabled={bellBusy}
-                    onCheckedChange={toggleNotify}
-                    onSelect={(e) => e.preventDefault()}
-                  >
-                    {notifyOn ? "Notifying" : "Notify"}
-                  </DropdownMenuCheckboxItem>
-                )}
                 {r.album && (
                   <DropdownMenuItem disabled={saveBusy} onSelect={toggleSave}>
                     {r.saved ? <LuBookmarkCheck /> : <LuBookmark />}
                     {r.saved ? "Saved for later" : "Save for later"}
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuSeparator />
+                {r.album && <DropdownMenuSeparator />}
                 {r.album && (
                   <DropdownMenuItem disabled={hideBusy} onSelect={() => setConfirm("release")}>
                     <LuEyeOff />
@@ -1733,9 +1727,7 @@ function ScrobbleRow({ a }: { a: LastfmArtist }) {
         </p>
       </div>
       <div className="flex-none">
-        <Button size="xs" variant={following ? "outline" : "default"} disabled={busy} onClick={toggleFollow}>
-          {following ? "Following" : "Follow"}
-        </Button>
+        <FollowControl name={a.name} following={following} busy={busy} onToggleFollow={toggleFollow} />
       </div>
     </div>
   );
@@ -1824,9 +1816,7 @@ function SimilarRow({
         )}
         {info?.bio && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{info.bio}</p>}
         <div className="mt-2 flex items-center gap-1.5">
-          <Button size="xs" variant={following ? "outline" : "default"} disabled={busy} onClick={toggleFollow}>
-            {following ? "Following" : "Follow"}
-          </Button>
+          <FollowControl name={s.name} following={following} busy={busy} onToggleFollow={toggleFollow} />
         </div>
       </div>
     </div>
