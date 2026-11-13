@@ -7,6 +7,7 @@ import { api } from "../api";
 import { AlbumArt } from "../components/AlbumArt";
 import { ArtistLink } from "../components/ArtistLink";
 import { ArtZoom } from "../components/ArtZoom";
+import { WantButton } from "../components/Wanted";
 import { useBackLink } from "../components/ScrollMemory";
 import { PreviewPlayButton, type PreviewTrack } from "../components/PreviewPlayer";
 import { AlbumExclusiveSparkles, UniqueSparkle } from "../components/UniqueSparkle";
@@ -274,6 +275,10 @@ export default function AlbumDetail() {
             >
               {following ? "Following" : "Follow"}
             </Button>
+            <WantButton
+              className="ml-2"
+              item={{ artist, album: title, mbid: mbid || null, release_date: releaseDate || null, image: img || data?.image }}
+            />
             {short && downloader && (
               <Tooltip>
                 <TooltipTrigger asChild>

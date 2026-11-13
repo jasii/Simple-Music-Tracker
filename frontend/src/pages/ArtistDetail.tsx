@@ -7,6 +7,8 @@ import {
   LuBan,
   LuBell,
   LuBellRing,
+  LuBookmark,
+  LuBookmarkCheck,
   LuEllipsis,
   LuFolderSearch,
   LuGitMerge,
@@ -25,6 +27,7 @@ import { ToolItem } from "../components/ToolItem";
 import { PreviewPlayButton, type PreviewTrack } from "../components/PreviewPlayer";
 import { UniqueSparkle } from "../components/UniqueSparkle";
 import { BoxCheck } from "../components/BoxCheck";
+import { useWanted } from "../components/Wanted";
 import { DataTable } from "../components/DataTable";
 import { TableActionBar } from "../components/TableActionBar";
 import { api, art } from "../api";
@@ -353,6 +356,14 @@ export default function ArtistDetail() {
   const ownedCount = monitored.filter((t) => t.it.owned).length;
 
   const rowKey = (it: DiscographyItem) => it.mbid || it.title;
+  const { isWanted, setWanted } = useWanted();
+  const wantRef = (it: DiscographyItem) => ({
+    artist: artist?.name || "",
+    album: it.title,
+    mbid: it.mbid,
+    release_date: it.release_date,
+    image: it.image_url,
+  });
   const q = discoSearch.trim().toLowerCase();
   const matches = tagged
     .filter((t) => !q || t.it.title.toLowerCase().includes(q))
@@ -380,6 +391,12 @@ export default function ArtistDetail() {
   }
   function bulkOwned(owned: boolean) {
     tagged.filter((t) => rowSelection[rowKey(t.it)]).forEach((t) => toggleOwned(t.it, owned));
+    setRowSelection({});
+  }
+  function bulkWant() {
+    tagged
+      .filter((t) => rowSelection[rowKey(t.it)] && !isWanted(wantRef(t.it)))
+      .forEach((t) => setWanted(wantRef(t.it), true, true));
     setRowSelection({});
   }
   function bulkNotInterested(on: boolean) {
@@ -417,6 +434,11 @@ export default function ArtistDetail() {
             {it.not_interested && (
               <Badge variant="outline" className="whitespace-nowrap text-muted-foreground">
                 Not interested
+              </Badge>
+            )}
+            {!it.owned && isWanted(wantRef(it)) && (
+              <Badge variant="outline" className="gap-1 whitespace-nowrap border-brand/40 text-brand">
+                <LuBookmarkCheck aria-hidden /> Wanted
               </Badge>
             )}
             {/* EPs and singles: how much of this record the library hasn't
@@ -514,7 +536,6 @@ export default function ArtistDetail() {
       header: () => <span className="sr-only">More</span>,
       cell: ({ row }) => {
         const it = row.original.it;
-        if (!it.mbid) return null;
         return (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -528,12 +549,20 @@ export default function ArtistDetail() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {/* Can't get it yet (not out, or nowhere to download it) but
+                  don't want to forget it: Missing > Wanted. */}
+              <DropdownMenuItem onSelect={() => setWanted(wantRef(it), !isWanted(wantRef(it)))}>
+                {isWanted(wantRef(it)) ? <LuBookmarkCheck /> : <LuBookmark />}
+                {isWanted(wantRef(it)) ? "Remove from Wanted" : "Want"}
+              </DropdownMenuItem>
               {/* A remix album, instrumentals, a live record: not one to
                   chase, so it leaves the counts and Missing. */}
-              <DropdownMenuItem onSelect={() => setNotInterested(it, !it.not_interested)}>
-                <LuBan />
-                {it.not_interested ? "Interested again" : "Not interested"}
-              </DropdownMenuItem>
+              {it.mbid && (
+                <DropdownMenuItem onSelect={() => setNotInterested(it, !it.not_interested)}>
+                  <LuBan />
+                  {it.not_interested ? "Interested again" : "Not interested"}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         );
@@ -898,6 +927,7 @@ export default function ArtistDetail() {
           <TableActionBar open={selCount > 0} count={selCount} onClear={() => setRowSelection({})}>
             <Button size="sm" variant="outline" onClick={() => bulkOwned(true)}>Mark owned</Button>
             <Button size="sm" variant="outline" onClick={() => bulkOwned(false)}>Mark not owned</Button>
+            <Button size="sm" variant="outline" onClick={bulkWant}>Want</Button>
             <Button size="sm" variant="outline" onClick={() => bulkNotInterested(true)}>Not interested</Button>
           </TableActionBar>
 
