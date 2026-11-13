@@ -107,7 +107,7 @@ export default function Following() {
       sortUndefined: "last",
       cell: ({ row }) => {
         const r = row.original.next;
-        if (!r) return <span className="text-muted-foreground">-</span>;
+        if (!r) return <span className="text-muted-foreground" aria-label="None">{"\u2014"}</span>;
         return (
           <div className="min-w-0">
             <RouterLink to={albumHref(r)} className="font-medium hover:underline">{r.title}</RouterLink>
@@ -124,7 +124,7 @@ export default function Following() {
       sortUndefined: "last",
       cell: ({ row }) => {
         const r = row.original.next;
-        if (!r) return <span className="text-muted-foreground">-</span>;
+        if (!r) return <span className="text-muted-foreground" aria-label="None">{"\u2014"}</span>;
         return (
           <div className="whitespace-nowrap">
             <div>{formatDate(r.normalized_date)}</div>
@@ -142,7 +142,7 @@ export default function Following() {
         const on = a.subscription === "notify";
         return (
           <div className="flex items-center justify-end gap-1.5">
-            <Button size="xs" variant="outline" onClick={() => unfollow(a.id)}>Following</Button>
+            <Button size="xs" variant="outline" aria-label={`Unfollow ${a.name}`} onClick={() => unfollow(a.id)}>Following</Button>
             <Tooltip>
               <TooltipTrigger asChild>
                 {/* Labelled rather than a bare bell: two icon buttons side by
@@ -197,6 +197,7 @@ export default function Following() {
             />
             <Button
               variant={onlyUpcoming ? "secondary" : "outline"}
+              aria-pressed={onlyUpcoming}
               onClick={() => setOnlyUpcoming((v) => !v)}
             >
               Only with upcoming

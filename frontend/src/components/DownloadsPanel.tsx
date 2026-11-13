@@ -12,9 +12,9 @@ import { Progress } from "./ui/progress";
 // What each job status reads as, and how loud its badge is.
 const STATUS: Record<string, { label: string; tone: string }> = {
   searching: { label: "Searching", tone: "text-muted-foreground" },
-  downloading: { label: "Downloading", tone: "text-sky-500 border-sky-600/40" },
-  complete: { label: "Complete", tone: "text-emerald-500 border-emerald-600/40" },
-  partial: { label: "Incomplete", tone: "text-amber-500 border-amber-600/40" },
+  downloading: { label: "Downloading", tone: "text-brand border-brand/40" },
+  complete: { label: "Complete", tone: "text-success border-success/40" },
+  partial: { label: "Incomplete", tone: "text-warning border-warning/40" },
   failed: { label: "Failed", tone: "text-destructive border-destructive/40" },
   cancelled: { label: "Cancelled", tone: "text-muted-foreground" },
 };
@@ -177,7 +177,7 @@ function JobRow({ job }: { job: DownloadJob }) {
               <span
                 className={
                   f.state === "done"
-                    ? "text-emerald-500"
+                    ? "text-success"
                     : f.state === "failed" || f.state === "gave_up"
                       ? "text-destructive"
                       : "text-muted-foreground"

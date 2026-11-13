@@ -1,0 +1,345 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../api";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Progress } from "../../components/ui/progress";
+import { Check, fmtBytes, GroupHeading, Hint, Label, Legend, Section, SubHeading, Toggle } from "./shared";
+import type { SettingsProps } from "./shared";
+import { About } from "./About";
+
+// Artist pictures are served from disk; anything not yet fetched is downloaded
+// while a page waits for it, so this reports the gap and fills it.
+function ArtworkSection() {
+  const { data, refetch } = useQuery({
+    queryKey: ["artworkStatus"],
+    queryFn: () => api.artworkStatus(),
+    refetchInterval: (query) => (query.state.data?.running ? 2000 : false),
+  });
+  const [busy, setBusy] = useState(false);
+  function warm(force: boolean) {
+    setBusy(true);
+    api.artworkWarm(force).finally(() => { setBusy(false); refetch(); });
+  }
+  function stop() {
+    api.artworkWarmStop().finally(() => refetch());
+  }
+  return (
+    <Section>
+      <Legend>Artist artwork</Legend>
+      <p className="mb-2 text-muted-foreground">
+        {data
+          ? data.running
+            ? `Fetching artwork: ${data.done}/${data.total} artists, ${data.warmed} downloaded${data.filled ? `, ${data.filled} found for artists that had none` : ""}...`
+            : `${data.followed} followed artists · ${data.on_disk} of ${data.with_image} pictures saved on disk${data.missing_image ? ` · ${data.missing_image} have none` : ""}.`
+          : "Checking..."}
+      </p>
+      {data?.running && !!data.total && (
+        <Progress
+          className="mb-2"
+          value={Math.round((data.done / Math.max(data.total, 1)) * 100)}
+        />
+      )}
+      {!data?.running && !!data?.with_image && (
+        // How much of the library's artwork is already on disk.
+        <Progress
+          className="mb-2"
+          value={Math.round((data.on_disk / Math.max(data.with_image, 1)) * 100)}
+        />
+      )}
+      {!data?.running && data?.message && (
+        <p className="mb-2 text-sm text-muted-foreground">{data.message}</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {data?.running ? (
+          <Button variant="outline" onClick={stop}>Stop</Button>
+        ) : (
+          <>
+            <Button variant="outline" disabled={busy} onClick={() => warm(false)}>
+              Download missing artwork
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => warm(true)}>
+              Re-fetch everything
+            </Button>
+          </>
+        )}
+      </div>
+      <Hint
+        more={
+          <>
+            Pages show a thumbnail per artist, and anything not already saved is
+            downloaded while the page waits for it. This fetches them all ahead of time
+            and keeps them, and finds a sleeve for artists Last.fm has no photo of.
+          </>
+        }
+      >
+        Fetch every artist picture ahead of time and keep it.
+      </Hint>
+    </Section>
+  );
+}
+
+// Stored data, the calendar link, backups, and what's running.
+export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) {
+  const [cacheStats, setCacheStats] = useState("Measuring stored data...");
+  const [staleBytes, setStaleBytes] = useState(0);
+  const [purgeResult, setPurgeResult] = useState("");
+  const [compactResult, setCompactResult] = useState("");
+  const [calendarUrl, setCalendarUrl] = useState("");
+  const [calendarResult, setCalendarResult] = useState("");
+  const [backupSections, setBackupSections] = useState(new Set(["settings", "artists", "artwork"]));
+  const [importSections, setImportSections] = useState(new Set(["settings", "artists", "artwork"]));
+  const [importResult, setImportResult] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  function loadCacheStats() {
+    api
+      .cacheStats()
+      .then((s: any) => {
+        setStaleBytes(s.stale_bytes || 0);
+        setCacheStats(
+          `${fmtBytes(s.total_bytes)} stored · ${fmtBytes(s.stale_bytes)} of it belongs to artists you no longer follow (${s.stale_json_entries} records, ${s.stale_art_files} images).`,
+        );
+      })
+      .catch(() => setCacheStats("Could not measure stored data."));
+  }
+
+  useEffect(() => {
+    loadCacheStats();
+    api.calendarUrl().then((r) => setCalendarUrl(r.url)).catch(() => {});
+  }, []);
+
+  function purge() {
+    if (!window.confirm("Delete stored data for artists you no longer follow? Everything for artists you follow or have ignored is kept.")) return;
+    setPurgeResult("Purging...");
+    api.cachePurge().then((r: any) => {
+      setPurgeResult(`Freed ${fmtBytes(r.freed_bytes)} (${r.art_files_removed} images, ${r.json_entries_removed} records).`);
+      loadCacheStats();
+    }).catch(() => setPurgeResult("Purge failed."));
+  }
+
+  function copyCalendar() {
+    navigator.clipboard
+      .writeText(calendarUrl)
+      .then(() => setCalendarResult("Copied."))
+      .catch(() => setCalendarResult("Copy failed - select the text instead."));
+    setTimeout(() => setCalendarResult(""), 3000);
+  }
+  function resetCalendar() {
+    if (!window.confirm("Issue a new calendar link? Existing subscriptions will stop updating.")) return;
+    api.calendarReset().then((r) => {
+      setCalendarUrl(r.url);
+      setCalendarResult("New link issued.");
+      setTimeout(() => setCalendarResult(""), 4000);
+    });
+  }
+
+  function compactDb() {
+    setCompactResult("Compacting...");
+    api
+      .dbCompact()
+      .then((r) =>
+        setCompactResult(
+          r.freed_bytes
+            ? `Freed ${fmtBytes(r.freed_bytes)}; database is now ${fmtBytes(r.size_bytes)}.`
+            : `Nothing to reclaim; database is ${fmtBytes(r.size_bytes)}.`,
+        ),
+      )
+      .catch(() => setCompactResult("Compacting failed."));
+  }
+
+  function downloadBackup() {
+    const sections = Array.from(backupSections);
+    if (!sections.length) return;
+    window.location.href = "/api/backup?sections=" + encodeURIComponent(sections.join(","));
+  }
+
+  function doImport() {
+    const file = fileRef.current?.files?.[0];
+    if (!file) { setImportResult("Choose a backup file first."); return; }
+    if (!window.confirm("Importing replaces ALL current settings and data with this backup. Continue?")) return;
+    const sections = Array.from(importSections);
+    if (!sections.length) { setImportResult("Pick at least one section."); return; }
+    setImportResult("Importing...");
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("sections", sections.join(","));
+    fetch("/api/import", { method: "POST", body: fd })
+      .then((res) => res.json())
+      .then((r) => {
+        if (r.error) { setImportResult(r.error); return; }
+        const c = r.imported || {};
+        const parts: string[] = [];
+        if ("settings" in c) parts.push(c.settings + " settings");
+        if ("artists" in c) parts.push(c.artists + " artists");
+        if ("releases" in c) parts.push(c.releases + " releases");
+        if ("artwork" in c) parts.push(c.artwork + " artwork files");
+        setImportResult(`Imported ${parts.join(", ") || "nothing"}. Reloading...`);
+        setTimeout(() => window.location.reload(), 1000);
+      })
+      .catch(() => setImportResult("Import failed."));
+  }
+
+  function toggleSet(setter: typeof setBackupSections, value: string, checked: boolean) {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(value); else next.delete(value);
+      return next;
+    });
+  }
+
+  return (
+    <>
+      <Section>
+        <Legend>Stored data</Legend>
+        <SubHeading first note="What the app keeps on disk, and for how long.">
+          What to keep
+        </SubHeading>
+        <div className="mt-3">
+          <Toggle checked={get("cache_images") !== "false"} onChange={(c) => set("cache_images", c ? "true" : "false")}>Keep images on disk</Toggle>
+          <Hint
+            more={
+              <>
+                Album art and artist pictures are saved under the data folder and stay
+                there: instant to load, available offline, and unaffected by a restart.
+                Turning this off makes every page fetch them from the internet again.
+              </>
+            }
+          >
+            Saves album art and artist pictures so pages load them instantly.
+          </Hint>
+        </div>
+        <div className="mt-3">
+          <Toggle checked={get("purge_cache_on_unfollow") !== "false"} onChange={(c) => set("purge_cache_on_unfollow", c ? "true" : "false")}>
+            Delete an artist's data when you unfollow them
+          </Toggle>
+          <Hint>
+            Removes their discography, album details, tracked releases and pictures as
+            soon as you unfollow. Artists you ignore keep everything, so their page
+            still opens instantly.
+          </Hint>
+        </div>
+        <SubHeading note="0 means forever, which is usually what you want.">
+          How long scraped answers last
+        </SubHeading>
+        <Label htmlFor="store_keep_days">Keep scraped data for (days)</Label>
+        <Input id="store_keep_days" type="number" min={0} step={1}
+               value={get("store_keep_days")}
+               onChange={(e) => set("store_keep_days", e.target.value)} />
+        <Hint
+          more={
+            <>
+              How long anything read from MusicBrainz, Last.fm, iTunes or Deezer
+              stays usable: discographies, tracklists, covers, bios, top tracks,
+              similar artists, previews. <strong>0 means forever</strong>, which is the
+              point of storing it - the more you browse, the less the app goes online
+              and the faster pages open. New releases are still found either way: the
+              refresh cycle re-reads a followed artist on its own interval.
+            </>
+          }
+        >
+          How long anything read from MusicBrainz, Last.fm, iTunes or Deezer stays usable.
+        </Hint>
+
+        <Label htmlFor="store_miss_days">Retry a dead end after (days)</Label>
+        <Input id="store_miss_days" type="number" min={0} step={1}
+               value={get("store_miss_days")}
+               onChange={(e) => set("store_miss_days", e.target.value)} />
+        <Hint
+          more={
+            <>
+              "Nothing found" is stored too, so the same fruitless lookup isn't repeated
+              all week - but for less time than a hit, since a release nobody had
+              indexed yet may turn up. 0 remembers a dead end forever.
+            </>
+          }
+        >
+          How long "nothing found" is remembered before looking again.
+        </Hint>
+
+        <Label htmlFor="store_marker_days">Re-check library track matches after (days)</Label>
+        <Input id="store_marker_days" type="number" min={0} step={1}
+               value={get("store_marker_days")}
+               onChange={(e) => set("store_marker_days", e.target.value)} />
+        <Hint
+          more={
+            <>
+              Shorter notices deleted music sooner; pressing play always looks again
+              for real, so a stale yes costs nothing.
+            </>
+          }
+        >
+          How long "this server has that track" is trusted, which drives the play
+          buttons and the unique tags.
+        </Hint>
+
+        <Label htmlFor="store_scrobble_hours">Re-read your scrobbles after (hours)</Label>
+        <Input id="store_scrobble_hours" type="number" min={0} step={1}
+               value={get("store_scrobble_hours")}
+               onChange={(e) => set("store_scrobble_hours", e.target.value)} />
+        <Hint>Your own Last.fm listening on the Discover page - the one thing here that changes hourly.</Hint>
+
+        <SubHeading note="Reclaiming space, once you've decided what to drop.">
+          Clearing up
+        </SubHeading>
+        <p className="mt-2 mb-2 text-muted-foreground">{cacheStats}</p>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={purge} disabled={!staleBytes}>Delete unfollowed artists' data</Button>
+          <span className="text-muted-foreground">{purgeResult}</span>
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <Button variant="outline" onClick={compactDb}>Compact database</Button>
+          <span className="text-muted-foreground">{compactResult}</span>
+        </div>
+        <Hint>Rewrites the database file to give back space left by anything deleted.</Hint>
+      </Section>
+
+      {/* Its own card: a background pass with its own progress, not a
+          setting about stored data. */}
+      <ArtworkSection />
+
+      <Section>
+        <Legend>Release calendar</Legend>
+        <Hint>
+          Subscribe to this URL in any calendar app to see upcoming releases for
+          the artists you follow. Anyone with the link can read it, so reset it if
+          it leaks.
+        </Hint>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Input readOnly value={calendarUrl} onFocus={(e) => e.currentTarget.select()}
+                 className="min-w-[18rem] flex-1 font-mono text-xs" />
+          <Button variant="outline" onClick={copyCalendar}>Copy</Button>
+          <Button variant="outline" onClick={resetCalendar}>Reset link</Button>
+          <span className="text-muted-foreground">{calendarResult}</span>
+        </div>
+      </Section>
+
+      <Section>
+        <Legend>Backup &amp; restore</Legend>
+        <Hint>A backup is a ZIP file. Choose what to include (default: everything).</Hint>
+        <div className="flex flex-wrap gap-4">
+          {[["settings", "Settings"], ["artists", "Artist information"], ["artwork", "Artwork"]].map(([v, l]) => (
+            <Check key={v} checked={backupSections.has(v)} onChange={(c) => toggleSet(setBackupSections, v, c)}>{l}</Check>
+          ))}
+        </div>
+        <div className="my-3"><Button variant="outline" onClick={downloadBackup}>Download backup</Button></div>
+
+        <Label htmlFor="backup-file">Restore from a backup file</Label>
+        <div className="mt-1"><input ref={fileRef} id="backup-file" type="file" accept=".zip,application/zip,application/json,.json" /></div>
+        <div className="mt-2 flex flex-wrap gap-4">
+          {[["settings", "Settings"], ["artists", "Artist information"], ["artwork", "Artwork"]].map(([v, l]) => (
+            <Check key={v} checked={importSections.has(v)} onChange={(c) => toggleSet(setImportSections, v, c)}>{l}</Check>
+          ))}
+        </div>
+        <div className="mt-3 flex items-center gap-2">
+          <Button variant="outline" onClick={doImport}>Import &amp; replace</Button>
+          <span className="text-muted-foreground">{importResult}</span>
+        </div>
+        <Hint>Only the ticked sections that exist in the file are restored. Older JSON backups still work.</Hint>
+      </Section>
+
+      <GroupHeading>About</GroupHeading>
+      <About />
+    </>
+  );
+}
