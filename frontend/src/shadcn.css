@@ -29,6 +29,12 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-muted: var(--brand-muted);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --font-display: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
 :root {
@@ -50,7 +56,15 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: oklch(0.62 0.12 235);
+  /* The one accent: the vinyl label's blue. Used for the logo, the current
+     page, the unseen count, focus and selection -- never for big fills. */
+  --brand: oklch(0.52 0.14 240);
+  --brand-foreground: oklch(0.985 0 0);
+  --brand-muted: oklch(0.52 0.14 240 / 12%);
+  /* Partial / incomplete counts. Text-safe on the light canvas. */
+  --warning: oklch(0.55 0.13 60);
+  --success: oklch(0.52 0.12 155);
 }
 
 /* AMOLED dark: pure-black canvas, slightly elevated card/popover for depth. */
@@ -72,7 +86,12 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --ring: oklch(0.6 0.11 235);
+  --brand: oklch(0.78 0.11 230);
+  --brand-foreground: oklch(0.16 0.03 240);
+  --brand-muted: oklch(0.78 0.11 230 / 16%);
+  --warning: oklch(0.8 0.13 70);
+  --success: oklch(0.78 0.13 155);
 }
 
 @layer base {
@@ -81,5 +100,30 @@
   }
   body {
     @apply bg-background text-foreground;
+    caret-color: var(--brand);
+  }
+  /* Page titles carry the app's one display voice; everything else stays in
+     the system sans so dense tables keep their platform metrics. */
+  h1 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  h2, h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  /* Counts and dates line up in columns. */
+  table, [data-slot="table"] {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: var(--brand-muted);
+    color: inherit;
+  }
+  html {
+    scrollbar-color: var(--muted) transparent;
   }
 }

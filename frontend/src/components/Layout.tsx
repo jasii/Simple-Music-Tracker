@@ -36,8 +36,8 @@ export default function Layout() {
     <div className="flex min-h-[100dvh] flex-col">
       <header className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
         <div className="mx-auto flex max-w-[60rem] items-center gap-3">
-          <RouterLink to={nav.home_path} className="flex shrink-0 items-center gap-2 py-2 font-bold text-foreground">
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 text-sky-600 dark:text-sky-400">
+          <RouterLink to={nav.home_path} className="flex shrink-0 items-center gap-2 py-2 font-[family-name:var(--font-display)] text-[1.05rem] font-semibold tracking-tight text-foreground">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6 text-brand">
               <circle cx="12" cy="12" r="10" fill="currentColor" />
               <circle cx="12" cy="12" r="6" fill="none" stroke="var(--background)" strokeWidth="0.75" opacity="0.6" />
               <circle cx="12" cy="12" r="3" fill="var(--background)" />
@@ -60,14 +60,14 @@ export default function Layout() {
                   onFocus={() => prefetchRoute(qc, item.path)}
                   onTouchStart={() => prefetchRoute(qc, item.path)}
                   className={({ isActive }) =>
-                    "inline-flex min-h-11 items-center rounded-sm px-2 text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" +
-                    (isActive ? " text-sky-700 underline decoration-2 dark:text-sky-300" : "")
+                    "inline-flex min-h-11 items-center rounded-sm px-2 underline-offset-[6px] hover:underline focus-visible:outline-2 focus-visible:outline-ring" +
+                    (isActive ? " text-foreground underline decoration-brand decoration-2" : " text-muted-foreground hover:text-foreground")
                   }
                 >
                   {item.label}
                   {item.key === "discover" && newOnDiscover > 0 && (
                     <span
-                      className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-sky-500/20 px-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 [text-decoration:none]"
+                      className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-brand-muted px-1.5 text-xs font-semibold tabular-nums text-brand [text-decoration:none]"
                       title={`${newOnDiscover} new since your last visit`}
                     >
                       {newOnDiscover > 99 ? "99+" : newOnDiscover}

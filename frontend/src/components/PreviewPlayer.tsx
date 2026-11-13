@@ -710,7 +710,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
                 );
               })()}
               {current.queueNote && (
-                <p className="text-xs leading-snug text-amber-600 dark:text-amber-400">
+                <p className="text-xs leading-snug text-warning">
                   {current.queueNote}
                 </p>
               )}

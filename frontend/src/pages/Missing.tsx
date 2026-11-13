@@ -112,9 +112,11 @@ export default function Missing() {
             <TabsTrigger value="missing">
               Not owned{data ? ` (${data.missing_total})` : ""}
             </TabsTrigger>
-            <TabsTrigger value="incomplete">
-              Incomplete{data?.incomplete_total != null ? ` (${data.incomplete_total})` : ""}
-            </TabsTrigger>
+            {(kind === "incomplete" || data?.incomplete_total !== 0) && (
+              <TabsTrigger value="incomplete">
+                Incomplete{data?.incomplete_total != null ? ` (${data.incomplete_total})` : ""}
+              </TabsTrigger>
+            )}
             <TabsTrigger value="downloads">Downloads</TabsTrigger>
           </TabsList>
           </div>
@@ -168,7 +170,9 @@ export default function Missing() {
         <p className="mb-2 text-sm text-muted-foreground">
           {isPending
             ? "Working it out..."
-            : `${shownFrom}-${shownTo} of ${total}`}
+            : `Showing ${shownFrom}-${shownTo} of ${total} ${kind === "missing" ? "not owned" : "incomplete"}${
+                debounced.trim() || types !== "album,ep,single" ? " (filtered)" : ""
+              }`}
           {data?.rebuilding && " · rebuilding the list in the background..."}
           {data && !data.grab_ready && " · configure a download client in Settings to grab"}
         </p>

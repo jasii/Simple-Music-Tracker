@@ -129,13 +129,13 @@ export function ReleaseIcons({
   return (
     <div className="mt-1 flex gap-3">
       <a href={`https://www.last.fm/music/${a}/${al}`} target="_blank" rel="noopener noreferrer"
-         title="Last.fm">
+         title="Last.fm" aria-label="Open on Last.fm">
         <ServiceIcon name="last-fm" size={22} className={iconCls} />
       </a>
-      <a href={mbHref} target="_blank" rel="noopener noreferrer" title="MusicBrainz">
+      <a href={mbHref} target="_blank" rel="noopener noreferrer" title="MusicBrainz" aria-label="Open on MusicBrainz">
         <ServiceIcon name="musicbrainz" size={22} className={iconCls} />
       </a>
-      <a href={ytHref} target="_blank" rel="noopener noreferrer" title="YouTube Music">
+      <a href={ytHref} target="_blank" rel="noopener noreferrer" title="YouTube Music" aria-label="Open on YouTube Music">
         <ServiceIcon name="youtube" size={22} className={iconCls} />
       </a>
       {searches.map((link, i) => (
@@ -144,7 +144,7 @@ export function ReleaseIcons({
           href={searchUrl(link.url, artist || "", album || "")}
           target="_blank"
           rel="noopener noreferrer"
-          title={`Search ${link.name}`}
+          title={`Search ${link.name}`} aria-label={`Search ${link.name}`}
         >
           <SearchLinkIcon link={link} size={22} className={iconCls} />
         </a>

@@ -1,0 +1,171 @@
+---
+name: Simple Music Tracker
+description: Quiet, dense, self-hosted release tracker; neutral shadcn surfaces, pure-black dark mode, one vinyl-blue accent.
+colors:
+  background-light: "oklch(1 0 0)"
+  foreground-light: "oklch(0.145 0 0)"
+  muted-foreground-light: "oklch(0.50 0 0)"
+  border-light: "oklch(0.922 0 0)"
+  brand-light: "oklch(0.52 0.14 240)"
+  warning-light: "oklch(0.55 0.13 60)"
+  success-light: "oklch(0.52 0.12 155)"
+  destructive-light: "oklch(0.577 0.245 27.325)"
+  background-amoled: "oklch(0 0 0)"
+  foreground-amoled: "oklch(0.985 0 0)"
+  card-amoled: "oklch(0.16 0 0)"
+  popover-amoled: "oklch(0.18 0 0)"
+  muted-amoled: "oklch(0.24 0 0)"
+  muted-foreground-amoled: "oklch(0.708 0 0)"
+  border-amoled: "oklch(1 0 0 / 12%)"
+  brand-amoled: "oklch(0.78 0.11 230)"
+  warning-amoled: "oklch(0.8 0.13 70)"
+  success-amoled: "oklch(0.78 0.13 155)"
+  destructive-amoled: "oklch(0.704 0.191 22.216)"
+typography:
+  page-title:
+    fontFamily: "Schibsted Grotesk Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1.5rem"
+    fontWeight: 700
+    letterSpacing: "-0.015em"
+  body:
+    fontFamily: "system sans"
+    fontSize: "0.875rem"
+    fontWeight: 400
+  label:
+    fontFamily: "system sans"
+    fontSize: "0.75rem"
+    fontWeight: 500
+rounded:
+  sm: "6px"
+  md: "8px"
+  lg: "10px"
+  xl: "14px"
+  full: "9999px"
+spacing:
+  gap-tight: "4px"
+  gap: "8px"
+  gap-row: "12px"
+  gap-section: "16px"
+components:
+  button-default:
+    backgroundColor: "{colors.foreground-light}"
+    textColor: "{colors.background-light}"
+    rounded: "{rounded.md}"
+    height: "36px"
+    padding: "8px 16px"
+  button-outline-xs:
+    textColor: "{colors.foreground-light}"
+    rounded: "{rounded.md}"
+    height: "24px"
+    padding: "0 8px"
+  badge-unseen:
+    backgroundColor: "{colors.brand-light}"
+    textColor: "{colors.brand-light}"
+    rounded: "{rounded.full}"
+  card:
+    backgroundColor: "{colors.background-light}"
+    rounded: "{rounded.xl}"
+    padding: "24px 0"
+---
+
+# Design System: Simple Music Tracker
+
+## Overview
+
+**Creative North Star: "The Quiet Record Shelf"**
+
+An operate-mode tool: dense, calm, scannable. Neutral greys carry everything; dark mode is true AMOLED black with slightly lifted cards. A single accent, the blue of a vinyl label, marks only the few places that need to say "here" or "new". Tables and rows do the work; chrome stays out of the way.
+
+Pages are one narrow column (max 60rem), a sticky header, a single toolbar row per page, and rows with one primary action plus a "…" overflow menu.
+
+**Key Characteristics:**
+- Neutral shadcn palette in oklch, zero chroma except brand, warning, success, destructive.
+- Pure black canvas in dark; depth by tonal step, not shadow.
+- One display voice, only on h1 and the header wordmark.
+- Booleans are Switches; state changes are undoable toasts, not confirm dialogs.
+
+## Colors
+
+Greyscale plus one blue. Values live in the frontmatter; light and AMOLED are separate sets.
+
+### Primary
+- **Vinyl-Label Blue** (`--brand`): logo disc, current nav item underline, unseen count pill (tinted `--brand-muted`, 12% light / 16% dark), focus caret, text selection. Never a large fill.
+
+### Secondary
+- **Warning Amber** (`--warning`): partial or incomplete counts, text only.
+- **Success Green** (`--success`): complete state, text only.
+- **Destructive Red** (`--destructive`): destructive actions and invalid fields.
+
+### Neutral
+- **Canvas** (`--background`): white / pure black. `html.dark` is also forced to #000 for overscroll.
+- **Card / Popover** (`--card`, `--popover`): oklch 0.16 / 0.18 in dark; the only lift.
+- **Muted text** (`--muted-foreground`): secondary copy, footer, hints.
+- **Hairline** (`--border`): 12% white in dark; every divider and outline.
+
+### Named Rules
+**The One Accent Rule.** Brand blue marks identity, location, newness, focus, selection. If it fills an area larger than a pill, it is wrong.
+**The Source Colour Exception.** Discover source chips keep each source's own brand colour (Last.fm red etc.) on purpose; they are identification, not theme.
+
+## Typography
+
+**Display Font:** Schibsted Grotesk Variable (fallback ui-sans-serif, system-ui)
+**Body Font:** system sans (platform metrics keep dense tables compact)
+
+**Character:** a single grotesk voice for titles over a neutral system face.
+
+### Hierarchy
+- **Page title** (700, 1.5rem / text-2xl, letter-spacing -0.015em, balanced wrap): h1 only.
+- **Section title** (text-lg / text-xl): h2/h3 inside pages and settings sections.
+- **Body** (400, 0.875rem): the default; tables, rows, forms (text-sm dominates).
+- **Label** (500, 0.75rem): badges, xs buttons, metadata (text-xs).
+- **Wordmark** (600, 1.05rem, tight tracking): header only.
+
+### Named Rules
+**The One Display Voice Rule.** Display face on h1 and the wordmark only; never on rows, buttons, or labels.
+**The Tabular Rule.** Tables use tabular-nums so counts and dates align.
+
+## Layout
+
+Single column, `max-w-[60rem]`, `px-4 py-4`, centred; header and footer share the width. Header is sticky with a bottom hairline and honours safe-area insets; nav scrolls horizontally on narrow screens, links are min 44px tall. Rhythm is gap-2 (8px) inside controls, gap-3 (12px) between row parts, gap-4 (16px) between blocks. Each page has one toolbar row (Discover: Filters and Playback dropdowns). Settings split into six sections.
+
+## Elevation & Depth
+
+Flat and tonal. Dark mode separates by card/popover lightness and 12% white hairlines. Shadows are shadcn defaults only: `shadow-xs` on outline buttons, `shadow-sm` on Card. Do not add more.
+
+## Shapes
+
+Base radius 0.625rem (10px); scale sm 6, md 8, lg 10, xl 14. Buttons and inputs md, cards xl, badges and the unseen count fully round. Borders are 1px hairlines; focus is a 3px ring at 50% `--ring` (blue-tinted).
+
+## Components
+
+### Buttons
+- **Shape:** md radius (8px); default 36px high, sm 32, xs 24 (with an enlarged 32px hit area), icon sizes match.
+- **Primary:** inverted neutral (`--primary`), not brand.
+- **Outline:** bordered, hover to `--accent`; the standard row action.
+- **Ghost / secondary / link / destructive** as shadcn.
+- **Canonical Follow/Notify control:** outline xs Button "Follow" / "Following"; sibling Notify toggle "Notify" / "Notifying" with `aria-pressed`.
+
+### Rows and menus
+One primary action per row; everything else under a "…" overflow DropdownMenu.
+
+### Inputs / Fields
+Switch for every boolean (Toggle helper); Checkbox only for multi-select. Focus: 3px ring. Invalid: destructive border and ring. Secondary explanations sit in LearnMore collapsibles.
+
+### Navigation
+Text links, muted by default, foreground plus 2px brand underline when current, underline on hover. Unseen pill on Discover (99+ cap). Colour-mode button at the end.
+
+### Feedback
+Sonner toasts with Undo for reversible actions (e.g. ignoring an artist). Release art without an image uses the muted `.vinyl-art` placeholder.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** use semantic tokens (`bg-background`, `text-muted-foreground`, `text-brand`), never raw colours, except source chips.
+- **Do** keep pointer cursor on anything clickable (global.css rule) and not-allowed on disabled.
+- **Do** give every new boolean a Switch and every reversible action an undo toast.
+
+### Don't:
+- **Don't** use brand blue for large fills or body text.
+- **Don't** use the display face outside h1 and the wordmark.
+- **Don't** put more than one primary action on a row; overflow the rest.
+- **Don't** add shadows beyond shadow-xs / shadow-sm, or lift dark surfaces with colour instead of the card step.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper, type RowSelectionState } from "@tanstack/react-table";
 import { Link as RouterLink } from "react-router-dom";
+import { toast } from "sonner";
 import { api } from "../api";
 import { BoxCheck } from "../components/BoxCheck";
 import { DataTable, type PageSizeOption } from "../components/DataTable";
@@ -14,17 +15,6 @@ import { MergeSuggestions } from "../components/MergeSuggestions";
 import { TableActionBar } from "../components/TableActionBar";
 import type { Artist, Stats, Subscription } from "../types";
 import { Alert, AlertDescription } from "../components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
@@ -133,30 +123,73 @@ export default function Artists() {
     });
   }
 
-  function ignoreOne(id: number) {
+  // Ignoring is instant, so the toast carries an Undo that calls the same
+  // endpoint with ignored=false and refetches the list.
+  function ignoreOne(id: number, name: string) {
     api.setIgnore(id, true).then(() => {
       qc.setQueryData<Artist[]>(artistsKey, (prev) => prev?.filter((x) => x.id !== id));
       deselect(id);
       reloadStats();
-    });
+      toast(`Ignored ${name}`, {
+        action: {
+          label: "Undo",
+          onClick: () =>
+            api.setIgnore(id, false)
+              .then(() => { reloadArtists(); reloadStats(); })
+              .catch(() => toast.error(`Couldn't restore ${name}.`)),
+        },
+      });
+    }).catch(() => toast.error(`Couldn't ignore ${name}.`));
   }
 
   const selectedIds = Object.keys(rowSelection).map(Number);
   const selCount = selectedIds.length;
 
   function bulkSubscription(state: Subscription) {
+    // Unfollow drops each artist's Follow/Notify choice, so remember them and
+    // let Undo put every artist back the way it was.
+    const previous = new Map<Subscription, number[]>();
+    if (state === "none") {
+      for (const a of artists) {
+        if (rowSelection[String(a.id)] && a.subscription !== "none") {
+          previous.set(a.subscription, [...(previous.get(a.subscription) ?? []), a.id]);
+        }
+      }
+    }
+    const count = selectedIds.length;
     api.bulkSubscription(selectedIds, state).then(() => {
       setRowSelection({});
       reloadArtists();
       reloadStats();
+      if (state === "none" && previous.size) {
+        toast(`Unfollowed ${count} artist${count === 1 ? "" : "s"}`, {
+          action: {
+            label: "Undo",
+            onClick: () =>
+              Promise.all([...previous].map(([s, ids]) => api.bulkSubscription(ids, s)))
+                .then(() => { reloadArtists(); reloadStats(); })
+                .catch(() => toast.error("Couldn't restore them.")),
+          },
+        });
+      }
     });
   }
   function bulkIgnore() {
-    api.bulkIgnore(selectedIds, true).then(() => {
+    const ids = selectedIds;
+    api.bulkIgnore(ids, true).then(() => {
       setRowSelection({});
       reloadArtists();
       reloadStats();
-    });
+      toast(`Ignored ${ids.length} artist${ids.length === 1 ? "" : "s"}`, {
+        action: {
+          label: "Undo",
+          onClick: () =>
+            api.bulkIgnore(ids, false)
+              .then(() => { reloadArtists(); reloadStats(); })
+              .catch(() => toast.error("Couldn't restore them.")),
+        },
+      });
+    }).catch(() => toast.error("Couldn't ignore them."));
   }
 
   // The same jobs the page-wide Tools menu offers, aimed at the selection.
@@ -279,7 +312,7 @@ export default function Artists() {
       .finally(() => setMbBusy(false));
   }
 
-  const stat = (k: keyof Stats) => (stats ? stats[k] : "-");
+  const stat = (k: keyof Stats) => (stats ? stats[k] : "—");
 
   // Search / "has missing" / sort, all over the list already in memory.
   const displayed = useMemo(() => {
@@ -333,7 +366,7 @@ export default function Artists() {
     }),
     col.accessor((a) => (monitorsType(a, "album") ? missingOf(a.owned_albums, a.disc_albums) : undefined), {
       id: "albums",
-      header: "Albums",
+      header: () => <CountHeader label="Albums" />,
       sortUndefined: "last",
       sortDescFirst: true,
       cell: ({ row }) => (
@@ -343,7 +376,7 @@ export default function Artists() {
     }),
     col.accessor((a) => (monitorsType(a, "ep") ? missingOf(a.owned_eps, a.disc_eps) : undefined), {
       id: "eps",
-      header: "EPs",
+      header: () => <CountHeader label="EPs" />,
       sortUndefined: "last",
       sortDescFirst: true,
       cell: ({ row }) => (
@@ -353,7 +386,7 @@ export default function Artists() {
     }),
     col.accessor((a) => (monitorsType(a, "single") ? missingOf(a.owned_singles, a.disc_singles) : undefined), {
       id: "singles",
-      header: "Singles",
+      header: () => <CountHeader label="Singles" />,
       sortUndefined: "last",
       sortDescFirst: true,
       cell: ({ row }) => (
@@ -366,53 +399,59 @@ export default function Artists() {
       header: "Follow",
       cell: ({ row }) => {
         const a = row.original;
-        const checked = a.subscription === "subscribed" || a.subscription === "notify";
-        return <BoxCheck checked={checked} onChange={(v) => toggleSub(a, v)} label={`Follow ${a.name}`} />;
-      },
-      meta: { width: "3rem", align: "center" },
-    }),
-    col.display({
-      id: "notify",
-      header: "Notify",
-      cell: ({ row }) => {
-        const a = row.original;
+        const following = a.subscription === "subscribed" || a.subscription === "notify";
+        const notifying = a.subscription === "notify";
         return (
-          <BoxCheck
-            checked={a.subscription === "notify"}
-            onChange={(v) => toggleNotify(a, v)}
-            label={`Notify for ${a.name}`}
-          />
+          <div className="flex items-center justify-end gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={`${following ? "Unfollow" : "Follow"} ${a.name}`}
+              onClick={() => toggleSub(a, !following)}
+            >
+              {following ? "Following" : "Follow"}
+            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="xs"
+                  variant={notifying ? "default" : "outline"}
+                  aria-pressed={notifying}
+                  aria-label={`${notifying ? "Stop notifying for" : "Notify for"} ${a.name}`}
+                  onClick={() => toggleNotify(a, !notifying)}
+                >
+                  {notifying ? "Notifying" : "Notify"}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {notifying
+                  ? `You'll be notified when ${a.name} releases something. Click to stop.`
+                  : `Get notified when ${a.name} releases something.`}
+              </TooltipContent>
+            </Tooltip>
+          </div>
         );
       },
-      meta: { width: "3rem", align: "center" },
+      meta: { width: "14rem", align: "end" },
     }),
     col.display({
       id: "ignore",
       header: "Ignore",
       cell: ({ row }) => (
-        <AlertDialog>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <AlertDialogTrigger asChild>
-                <Button size="xs" variant="ghost" className="text-muted-foreground">Ignore</Button>
-              </AlertDialogTrigger>
-            </TooltipTrigger>
-            <TooltipContent>Hide this artist</TooltipContent>
-          </Tooltip>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Ignore {row.original.name}?</AlertDialogTitle>
-              <AlertDialogDescription>
-                This hides {row.original.name} from your library and lists. You can restore them later from the{" "}
-                <RouterLink to="/ignored" className="underline">Ignored</RouterLink> page.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={() => ignoreOne(row.original.id)}>Ignore</AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="text-muted-foreground"
+              aria-label={`Ignore ${row.original.name}`}
+              onClick={() => ignoreOne(row.original.id, row.original.name)}
+            >
+              Ignore
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Hide this artist (undo from the toast, or restore on the Ignored page)</TooltipContent>
+        </Tooltip>
       ),
       meta: { width: "4.5rem", align: "center" },
     }),
@@ -465,6 +504,7 @@ export default function Artists() {
         </Select>
         <Button
           variant={onlyMissing ? "secondary" : "outline"}
+          aria-pressed={onlyMissing}
           onClick={() => setOnlyMissing((v) => !v)}
         >
           Has missing
@@ -640,8 +680,10 @@ function hasMissing(a: Artist): boolean {
   );
 }
 
-// "owned/total" cell. Dash when the type isn't monitored or isn't synced yet
-// (owned null); amber when something's missing, muted once fully owned.
+// "owned/total" cell. Muted em dash when the type isn't monitored or isn't
+// synced yet (owned null); warning-coloured and semibold with a "N missing" title and
+// screen-reader text when something's missing (colour is not the only signal),
+// muted once fully owned.
 function OwnedTotal({
   owned,
   total,
@@ -652,7 +694,28 @@ function OwnedTotal({
   monitored: boolean;
 }) {
   if (!monitored || owned == null || total == null)
-    return <span className="text-muted-foreground">-</span>;
-  const cls = total - owned > 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground";
-  return <span className={cls}>{owned}/{total}</span>;
+    return <span className="text-muted-foreground" aria-label="Not tracked">{"\u2014"}</span>;
+  const missing = total - owned;
+  if (missing > 0)
+    return (
+      <span className="font-semibold text-warning" title={`${missing} missing`}>
+        {owned}/{total}
+        <span className="sr-only"> ({missing} missing)</span>
+      </span>
+    );
+  return <span className="text-muted-foreground">{owned}/{total}</span>;
+}
+
+// Column header for the owned/total columns, with the legend on hover/focus.
+function CountHeader({ label }: { label: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4">{label}</span>
+      </TooltipTrigger>
+      <TooltipContent>
+        owned / released. Highlighted when some are missing; {"\u2014"} means not monitored or not synced yet.
+      </TooltipContent>
+    </Tooltip>
+  );
 }

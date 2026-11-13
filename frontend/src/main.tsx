@@ -6,6 +6,7 @@ import { Provider } from "./components/ui/provider";
 import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import App from "./App";
+import "@fontsource-variable/schibsted-grotesk";
 import "./global.css";
 import "./shadcn.css";
 

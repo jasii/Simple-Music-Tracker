@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router-dom";
 import {
-  LuBell,
-  LuBellRing,
   LuBookmark,
   LuBookmarkCheck,
   LuDownload,
+  LuEllipsis,
   LuEyeOff,
+  LuListFilter,
   LuLoaderCircle,
   LuPause,
   LuPlay,
@@ -40,6 +40,17 @@ import {
   setSamplerSize,
 } from "../lib/playPrefs";
 import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import {
   Combobox,
   ComboboxChip,
   ComboboxChips,
@@ -60,7 +71,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "../components/ui/alert-dialog";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -173,9 +183,9 @@ function itemGenreKeys(r: DiscoverItem): Set<string> {
 }
 
 function scoreClass(score: number): string {
-  if (score >= 75) return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400";
-  if (score >= 50) return "bg-amber-500/15 text-amber-700 dark:text-amber-400";
-  return "bg-red-500/15 text-red-700 dark:text-red-400";
+  if (score >= 75) return "bg-primary/15 text-primary";
+  if (score >= 50) return "bg-muted text-muted-foreground";
+  return "bg-destructive/15 text-destructive";
 }
 
 type SortMode = "date" | "foryou" | "score";
@@ -252,7 +262,6 @@ export default function Discover() {
   // "New since your last visit" is measured from this (null: first visit).
   const [lastVisit, setLastVisit] = useState<number | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout>>();
-  const sourceAnchor = useComboboxAnchor();
   const genreAnchor = useComboboxAnchor();
   const hideGenreAnchor = useComboboxAnchor();
   const rowPlayer = useRowPlayer();
@@ -463,11 +472,6 @@ export default function Discover() {
 
   const configuredAny = sources.some((s) => s.configured);
   const configuredSources = useMemo(() => sources.filter((s) => s.configured), [sources]);
-  const sourceLabels = useMemo(() => configuredSources.map((s) => s.label), [configuredSources]);
-  const selectedSources = useMemo(
-    () => configuredSources.filter((s) => !hidden.has(s.key)).map((s) => s.label),
-    [configuredSources, hidden],
-  );
   // Everything but the genre filter: what the genre options are counted over.
   const unfiltered = useMemo(
     () =>
@@ -561,6 +565,13 @@ export default function Discover() {
   }
 
   const noSources = loaded && !configuredAny;
+  // Shown on the Filters trigger: how many of its options are off the default.
+  const activeFilters =
+    (hideFollowed ? 1 : 0) +
+    (hideOwned ? 1 : 0) +
+    (hideHeard ? 1 : 0) +
+    (view === "agenda" && !showPast ? 1 : 0) +
+    configuredSources.filter((s) => hidden.has(s.key as string)).length;
 
   // Live status line: counts reflect the source checkboxes (client-side filter),
   // so toggling Last.fm / Metacritic updates the number immediately.
@@ -635,100 +646,6 @@ export default function Discover() {
 
         <TabsContent value="releases" className="mt-1">
           <div className="mb-2 flex flex-wrap items-center justify-end gap-2 text-sm">
-            <ViewToggle view={view} onChange={changeView} />
-            {view === "agenda" && (
-              <Select value={sort} onValueChange={(v) => changeSort(v as SortMode)}>
-                <SelectTrigger size="sm" className="w-auto" aria-label="Sort">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="date">By date</SelectItem>
-                  <SelectItem value="foryou">For you</SelectItem>
-                  <SelectItem value="score">Critic score</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
-            <Separator orientation="vertical" className="h-6" />
-            <div className="flex items-center gap-2">
-              <Switch id="discover-hide-followed" checked={hideFollowed} onCheckedChange={changeHideFollowed} />
-              <Label htmlFor="discover-hide-followed">Hide followed</Label>
-            </div>
-            <Separator orientation="vertical" className="h-6" />
-            <div className="flex items-center gap-2">
-              <Switch id="discover-hide-owned" checked={hideOwned} onCheckedChange={changeHideOwned} />
-              <Label htmlFor="discover-hide-owned">Hide owned</Label>
-            </div>
-            <Separator orientation="vertical" className="h-6" />
-            <div className="flex items-center gap-2">
-              <Switch id="discover-hide-heard" checked={hideHeard} onCheckedChange={changeHideHeard} />
-              <Label htmlFor="discover-hide-heard">Hide heard</Label>
-            </div>
-            {view === "agenda" && (
-              <>
-                <Separator orientation="vertical" className="h-6" />
-                <div className="flex items-center gap-2">
-                  <Switch id="discover-show-past" checked={showPast} onCheckedChange={changeShowPast} />
-                  <Label htmlFor="discover-show-past">Past weeks</Label>
-                </div>
-              </>
-            )}
-            <Separator orientation="vertical" className="h-6" />
-            {configuredSources.length > 0 && (
-              <Combobox
-                multiple
-                autoHighlight
-                items={sourceLabels}
-                value={selectedSources}
-                onValueChange={changeVisibleSources}
-              >
-                <ComboboxChips ref={sourceAnchor} className="min-w-[180px]">
-                  <ComboboxValue>
-                    {(values: string[]) => (
-                      <>
-                        {values.map((v) => {
-                          const s = configuredSources.find((x) => x.label === v);
-                          return (
-                            <ComboboxChip key={v}>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span>{v}</span>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom">
-                                  {s ? (
-                                    <>
-                                      Last sync: {s.refreshing ? "syncing…" : fmtAgo(s.fetched_at)}
-                                      {" · "}
-                                      {s.count} {s.count === 1 ? "result" : "results"}
-                                      {s.error ? ` · ${s.error}` : ""}
-                                    </>
-                                  ) : (
-                                    v
-                                  )}
-                                </TooltipContent>
-                              </Tooltip>
-                            </ComboboxChip>
-                          );
-                        })}
-                        <ComboboxChipsInput placeholder={values.length ? "" : "Sources"} />
-                      </>
-                    )}
-                  </ComboboxValue>
-                </ComboboxChips>
-                <ComboboxContent anchor={sourceAnchor}>
-                  <ComboboxEmpty>No sources.</ComboboxEmpty>
-                  <ComboboxList>
-                    {(item: string) => (
-                      <ComboboxItem key={item} value={item}>
-                        {item}
-                        {configuredSources.find((s) => s.label === item)?.error ? " (error)" : ""}
-                      </ComboboxItem>
-                    )}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
-            )}
-          </div>
-          <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-sm">
             <GenrePicker
               anchor={genreAnchor}
               options={genreLabels}
@@ -750,37 +667,119 @@ export default function Discover() {
                 Clear genres
               </Button>
             )}
+            <ViewToggle view={view} onChange={changeView} />
             {view === "agenda" && (
-              <>
-                <Separator orientation="vertical" className="h-6" />
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <div className="flex items-center gap-2">
-                      <Switch id="discover-continue" checked={continueNext} onCheckedChange={changeContinue} />
-                      <Label htmlFor="discover-continue">Continue to next artist</Label>
-                    </div>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    When a release's tracks finish playing, go on to the next one down the list,
-                    past anything you've already heard.
-                  </TooltipContent>
-                </Tooltip>
-                <Select value={String(sampler)} onValueChange={changeSampler}>
-                  <SelectTrigger size="sm" className="w-auto" aria-label="Tracks per release">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="0">Every track</SelectItem>
-                    <SelectItem value="1">1 track per release</SelectItem>
-                    <SelectItem value="2">2 tracks per release</SelectItem>
-                    <SelectItem value="3">3 tracks per release</SelectItem>
-                    <SelectItem value="5">5 tracks per release</SelectItem>
-                  </SelectContent>
-                </Select>
-              </>
+              <Select value={sort} onValueChange={(v) => changeSort(v as SortMode)}>
+                <SelectTrigger size="sm" className="w-auto" aria-label="Sort">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="date">By date</SelectItem>
+                  <SelectItem value="foryou">For you</SelectItem>
+                  <SelectItem value="score">Critic score</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline">
+                  <LuListFilter />
+                  Filters
+                  {activeFilters > 0 && (
+                    <span className="rounded-full bg-primary px-1.5 text-xs tabular-nums text-primary-foreground">
+                      {activeFilters}
+                    </span>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-64">
+                <DropdownMenuLabel>Hide</DropdownMenuLabel>
+                <DropdownMenuCheckboxItem
+                  checked={hideFollowed}
+                  onCheckedChange={changeHideFollowed}
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  Followed artists
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={hideOwned}
+                  onCheckedChange={changeHideOwned}
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  Releases I own
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={hideHeard}
+                  onCheckedChange={changeHideHeard}
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  Releases I've heard
+                </DropdownMenuCheckboxItem>
+                {view === "agenda" && (
+                  <DropdownMenuCheckboxItem
+                    checked={showPast}
+                    onCheckedChange={changeShowPast}
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    Show past weeks
+                  </DropdownMenuCheckboxItem>
+                )}
+                {configuredSources.length > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Sources</DropdownMenuLabel>
+                    {configuredSources.map((s) => (
+                      <DropdownMenuCheckboxItem
+                        key={s.key}
+                        checked={!hidden.has(s.key as string)}
+                        onCheckedChange={(on) =>
+                          changeVisibleSources(
+                            configuredSources
+                              .filter((x) => (x.key === s.key ? on : !hidden.has(x.key as string)))
+                              .map((x) => x.label),
+                          )
+                        }
+                        onSelect={(e) => e.preventDefault()}
+                      >
+                        <span className="flex-1">{s.label}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {s.error ? "error" : s.refreshing ? "syncing…" : fmtAgo(s.fetched_at)}
+                        </span>
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {view === "agenda" && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline">Playback</Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-64">
+                  <DropdownMenuCheckboxItem
+                    checked={continueNext}
+                    onCheckedChange={changeContinue}
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    Continue to next artist
+                  </DropdownMenuCheckboxItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Tracks per release</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup value={String(sampler)} onValueChange={changeSampler}>
+                    <DropdownMenuRadioItem value="0">Every track</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="1">1 track</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="2">2 tracks</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="3">3 tracks</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="5">5 tracks</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </div>
-          {statusLine && <p className="mb-3 text-muted-foreground">{statusLine}</p>}
+          {statusLine && (
+            <p className="mb-3 truncate text-sm text-muted-foreground" title={statusLine}>{statusLine}</p>
+          )}
           {filtering && untagged > 0 && (
             <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>
@@ -952,6 +951,8 @@ function AgendaRow({
   const [bellBusy, setBellBusy] = useState(false);
   const [hideBusy, setHideBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
+  // Which ignore the confirmation dialog is asking about.
+  const [confirm, setConfirm] = useState<"release" | "artist" | null>(null);
   // A feed reload can change it under us (following elsewhere, a refresh).
   useEffect(() => { setNotifyOn(!!r.notify); }, [r.notify]);
   function toggleFollow() {
@@ -988,23 +989,27 @@ function AgendaRow({
       <div className={"relative flex-none" + (r.heard && !active ? " opacity-60" : "")}>
         <AlbumArt src={r.image} boxSize="150px" rounded="md" />
         {r.artist && (
-          <Button
-            size="icon-sm"
-            variant={active ? "default" : "secondary"}
-            aria-label={playLabel}
-            title={playLabel}
-            disabled={!!starting}
-            onClick={() => onPlay(r)}
-            className="absolute right-1.5 bottom-1.5 rounded-full shadow-md"
-          >
-            {starting ? (
-              <LuLoaderCircle className="animate-spin" />
-            ) : active && playing ? (
-              <LuPause />
-            ) : (
-              <LuPlay />
-            )}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant={active ? "default" : "secondary"}
+                aria-label={playLabel}
+                disabled={!!starting}
+                onClick={() => onPlay(r)}
+                className="absolute right-1.5 bottom-1.5 rounded-full shadow-md"
+              >
+                {starting ? (
+                  <LuLoaderCircle className="animate-spin" />
+                ) : active && playing ? (
+                  <LuPause />
+                ) : (
+                  <LuPlay />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{playLabel}</TooltipContent>
+          </Tooltip>
         )}
       </div>
       <div className={"min-w-0 flex-1" + (r.heard && !active ? " opacity-75" : "")}>
@@ -1017,7 +1022,7 @@ function AgendaRow({
             r.album
           )}
           {isNew && (
-            <Badge className="bg-sky-500/15 font-medium text-sky-700 dark:text-sky-400">New</Badge>
+            <Badge className="bg-primary/15 font-medium text-primary">New</Badge>
           )}
           {r.heard && (
             <Tooltip>
@@ -1088,6 +1093,11 @@ function AgendaRow({
             <Badge key={s.key} variant="secondary" className={srcBadge(s.key as string)}>{s.label}</Badge>
           ))}
         </div>
+        {r.artist && r.album && (
+          <div className="-mt-0.5">
+            <ReleaseIcons artist={r.artist} album={r.album} mbid={r.mbid} />
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <Button
             size="xs"
@@ -1097,72 +1107,53 @@ function AgendaRow({
           >
             {r.following ? "Following" : "Follow"}
           </Button>
-          {r.following && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* Labelled, not just an icon: on a row of four small buttons
-                    the bell alone never said whether it was on. */}
-                <Button
-                  aria-label={notifyOn ? "Notifications on for this artist" : "Notify me about this artist"}
-                  aria-pressed={notifyOn}
-                  size="xs"
-                  variant={notifyOn ? "default" : "outline"}
-                  disabled={bellBusy}
-                  onClick={toggleNotify}
-                >
-                  {notifyOn ? <LuBellRing /> : <LuBell />}
-                  {notifyOn ? "Notifying" : "Notify"}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {notifyOn
-                  ? `You'll be notified when ${r.artist} releases something. Click to stop.`
-                  : `Get notified when ${r.artist} releases something.`}
-              </TooltipContent>
-            </Tooltip>
-          )}
-          {r.artist && r.album && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  aria-label={r.saved ? "Saved for later" : "Save for later"}
-                  aria-pressed={!!r.saved}
-                  size="icon-xs"
-                  variant={r.saved ? "default" : "ghost"}
-                  disabled={saveBusy}
-                  onClick={toggleSave}
-                >
-                  {r.saved ? <LuBookmarkCheck /> : <LuBookmark />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {r.saved
-                  ? "Saved for later (see the Saved tab). Click to take it off."
-                  : "Save for later: you'll be told on its release day."}
-              </TooltipContent>
-            </Tooltip>
-          )}
           {r.artist && (
-            <>
-              {r.album && (
-                <IgnoreButton
-                  icon={<LuEyeOff />}
-                  tooltip={`Ignore this release (hide "${r.album}")`}
-                  title="Ignore this release?"
-                  description={`"${r.album}" by ${r.artist} will never appear on Discover again. You can undo this on the Ignored page.`}
-                  disabled={hideBusy}
-                  onConfirm={() => runIgnore(r.album!)}
-                />
-              )}
-              <IgnoreButton
-                icon={<LuUserX />}
-                tooltip={`Ignore artist (hide everything by ${r.artist})`}
-                title="Ignore this artist?"
-                description={`Every release by ${r.artist} will be hidden from Discover. You can undo this on the Ignored page.`}
-                disabled={hideBusy}
-                onConfirm={() => runIgnore()}
-              />
-            </>
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      aria-label={`More actions for ${r.album || r.artist}`}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <LuEllipsis />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>More actions</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent className="w-60">
+                {r.following && (
+                  <DropdownMenuCheckboxItem
+                    aria-label={notifyOn ? `Notifications on for ${r.artist}` : `Notify me about ${r.artist}`}
+                    checked={notifyOn}
+                    disabled={bellBusy}
+                    onCheckedChange={toggleNotify}
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    {notifyOn ? "Notifying" : "Notify"}
+                  </DropdownMenuCheckboxItem>
+                )}
+                {r.album && (
+                  <DropdownMenuItem disabled={saveBusy} onSelect={toggleSave}>
+                    {r.saved ? <LuBookmarkCheck /> : <LuBookmark />}
+                    {r.saved ? "Saved for later" : "Save for later"}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                {r.album && (
+                  <DropdownMenuItem disabled={hideBusy} onSelect={() => setConfirm("release")}>
+                    <LuEyeOff />
+                    Ignore this release
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem disabled={hideBusy} onSelect={() => setConfirm("artist")}>
+                  <LuUserX />
+                  Ignore this artist
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           {starting && (
             <span className="text-xs text-muted-foreground">
@@ -1171,11 +1162,26 @@ function AgendaRow({
           )}
         </div>
       </div>
-      {r.artist && r.album && (
-        <div className="flex-none self-start">
-          <ReleaseIcons artist={r.artist} album={r.album} mbid={r.mbid} />
-        </div>
-      )}
+      <AlertDialog open={confirm !== null} onOpenChange={(o) => { if (!o) setConfirm(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirm === "release" ? "Ignore this release?" : "Ignore this artist?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirm === "release"
+                ? `"${r.album}" by ${r.artist} will never appear on Discover again. You can undo this on the Ignored page.`
+                : `Every release by ${r.artist} will be hidden from Discover. You can undo this on the Ignored page.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => (confirm === "release" ? runIgnore(r.album!) : runIgnore())}>
+              Ignore
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -1746,49 +1752,6 @@ function SimilarRow({
         </div>
       </div>
     </div>
-  );
-}
-
-// Ignore action: icon button with a hover tooltip naming exactly what it hides,
-// and a confirmation dialog so a stray click can't silently bury an artist.
-function IgnoreButton({
-  icon,
-  tooltip,
-  title,
-  description,
-  disabled,
-  onConfirm,
-}: {
-  icon: React.ReactNode;
-  tooltip: string;
-  title: string;
-  description: string;
-  disabled?: boolean;
-  onConfirm: () => void;
-}) {
-  return (
-    <AlertDialog>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <AlertDialogTrigger asChild>
-            <Button aria-label={tooltip} size="icon-xs" variant="ghost" disabled={disabled}>
-              {icon}
-            </Button>
-          </AlertDialogTrigger>
-        </TooltipTrigger>
-        <TooltipContent>{tooltip}</TooltipContent>
-      </Tooltip>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>Ignore</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 

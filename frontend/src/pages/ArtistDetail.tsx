@@ -63,7 +63,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { useBackLink } from "../components/ScrollMemory";
 import { statusBadge } from "../lib/status";
 
-const greenBadge = "bg-green-600/15 text-green-700 dark:text-green-400";
+const greenBadge = "bg-success/15 text-success";
 
 // One suggested artist. Clicking it opens their page whether or not they're in
 // the library yet: an artist we've never seen is created on the way there and

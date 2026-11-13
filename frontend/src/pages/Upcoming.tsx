@@ -345,7 +345,7 @@ export default function Upcoming() {
       {!items ? (
         <p className="text-muted-foreground">Loading...</p>
       ) : view === "calendar" ? (
-        <Calendar items={visible} itemDots={() => ["bg-green-500"]} renderEvent={(r, k) => <CalEvent key={k} r={r} />} />
+        <Calendar items={visible} itemDots={() => ["bg-brand"]} renderEvent={(r, k) => <CalEvent key={k} r={r} />} />
       ) : (
         <Agenda
           items={visible}

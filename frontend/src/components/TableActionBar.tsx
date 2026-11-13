@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { LuX } from "react-icons/lu";
 import { Button } from "./ui/button";
 import { Separator } from "./ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 export function TableActionBar({
   open,
@@ -26,9 +27,14 @@ export function TableActionBar({
         <span className="font-medium whitespace-nowrap">{count} {label}</span>
         <Separator orientation="vertical" className="h-5" />
         {children}
-        <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={onClear}>
-          <LuX />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={onClear}>
+              <LuX />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Clear selection</TooltipContent>
+        </Tooltip>
       </div>
     </div>,
     document.body,
