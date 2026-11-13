@@ -5,7 +5,7 @@ import type { PluginInfo } from "../../types";
 import { Button } from "../../components/ui/button";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { ServiceIcon } from "../../components/ServiceIcon";
-import { fmtAgo, Hint, Legend, PluginFields, Section, Toggle, pluginOn, usePluginTest } from "./shared";
+import { Hint, Legend, Nested, PluginFields, Section, Toggle, fmtAgo, pluginOn, usePluginTest } from "./shared";
 import type { SettingsProps } from "./shared";
 
 // "· next in 4h" for a library on a schedule, nothing for one that only scans
@@ -122,7 +122,8 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
       ) : isError ? (
         <p className="text-muted-foreground">Could not load libraries.</p>
       ) : (
-        libraries.map((p) => {
+        <Nested>
+        {libraries.map((p) => {
           const on = isOn(p);
           const prog = (p.progress || {}) as Record<string, number | string | undefined>;
           const liveCounts = [
@@ -222,7 +223,8 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
               )}
             </Section>
           );
-        })
+        })}
+        </Nested>
       )}
     </div>
   );

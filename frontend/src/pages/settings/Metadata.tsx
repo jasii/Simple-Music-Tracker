@@ -13,6 +13,7 @@ import { ServiceIcon } from "../../components/ServiceIcon";
 import {
   FoldedCard,
   GroupHeading,
+  Nested,
   Hint,
   Label,
   LearnMore,
@@ -380,6 +381,7 @@ export function MetadataGroup({ get, set, flush }: SettingsProps) {
   return (
     <>
       <GroupHeading>Metadata</GroupHeading>
+      <Nested>
       <Section>
         <Legend>Where information comes from</Legend>
         <Hint
@@ -419,6 +421,7 @@ export function MetadataGroup({ get, set, flush }: SettingsProps) {
       </FoldedCard>
 
       <Accounts get={get} set={set} flush={flush} />
+      </Nested>
     </>
   );
 }

@@ -5,6 +5,7 @@ import {
   LuCompass,
   LuDownload,
   LuLibrary,
+  LuRadar,
   LuSettings,
   LuWrench,
 } from "react-icons/lu";
@@ -13,7 +14,7 @@ import type { Settings as SettingsT } from "../types";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { GeneralSection } from "./settings/GeneralSection";
-import { LibrarySection } from "./settings/LibrarySection";
+import { MonitoringSection, SourcesSection } from "./settings/LibrarySection";
 import { DiscoverySection } from "./settings/DiscoverySection";
 import { DownloadsSection } from "./settings/DownloadsSection";
 import { NotificationsSection } from "./settings/NotificationsSection";
@@ -23,7 +24,9 @@ import { SystemSection } from "./settings/SystemSection";
 // ones set once and left alone last. Each is one screenful of related settings
 // rather than the single long column this page used to be.
 const SECTIONS = [
-  { key: "library", label: "Library & metadata", icon: LuLibrary },
+  // "library" kept as the key so older ?tab=library links still open it.
+  { key: "library", label: "Monitoring", icon: LuRadar },
+  { key: "sources", label: "Sources", icon: LuLibrary },
   { key: "discovery", label: "Discovery", icon: LuCompass },
   { key: "downloads", label: "Downloads", icon: LuDownload },
   { key: "notifications", label: "Notifications", icon: LuBell },
@@ -36,8 +39,8 @@ const DEFAULT_SECTION = SECTION_KEYS[0]!;
 // Older links (?tab=metadata, ?tab=plugins ...) still land somewhere sensible:
 // the panes they named were folded into the ones above.
 const SECTION_ALIASES: Record<string, string> = {
-  metadata: "library",
-  apis: "library",
+  metadata: "sources",
+  apis: "sources",
   plugins: "discovery",
   maintenance: "system",
   help: "system",
@@ -164,7 +167,8 @@ export default function Settings() {
         </Card>
 
         <div className="min-w-0 flex-1">
-          {section === "library" && <LibrarySection {...props} />}
+          {section === "library" && <MonitoringSection {...props} />}
+          {section === "sources" && <SourcesSection {...props} />}
           {section === "discovery" && <DiscoverySection {...props} />}
           {section === "downloads" && <DownloadsSection {...props} />}
           {section === "notifications" && <NotificationsSection {...props} />}
