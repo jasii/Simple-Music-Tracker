@@ -22,6 +22,7 @@ export function FollowControl({
   notifyBusy,
   onToggleFollow,
   onToggleNotify,
+  compact,
   className,
 }: {
   /** Artist name, for the buttons' labels. */
@@ -33,8 +34,12 @@ export function FollowControl({
   notifyBusy?: boolean;
   onToggleFollow: () => void;
   onToggleNotify?: () => void;
+  /** Icons only below md (labels kept for screen readers): for a table
+      column that has to fit beside a name on a phone. */
+  compact?: boolean;
   className?: string;
 }) {
+  const label = (text: string) => <span className={compact ? "max-md:sr-only" : undefined}>{text}</span>;
   return (
     <div className={cn("flex items-center gap-1", className)}>
       {following ? (
@@ -48,7 +53,7 @@ export function FollowControl({
           onClick={onToggleFollow}
         >
           <LuCheck aria-hidden />
-          Following
+          {label("Following")}
         </Button>
       ) : (
         <Button
@@ -78,7 +83,7 @@ export function FollowControl({
               onClick={onToggleNotify}
             >
               {notifying ? <LuBellRing aria-hidden /> : <LuBell aria-hidden />}
-              {notifying ? "Notifying" : "Notify"}
+              {label(notifying ? "Notifying" : "Notify")}
             </Button>
           </TooltipTrigger>
           <TooltipContent>

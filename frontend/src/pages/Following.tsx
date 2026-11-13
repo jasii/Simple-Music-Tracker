@@ -93,8 +93,22 @@ export default function Following() {
                 none. Their next release's sleeve is a better answer than a
                 blank square. */}
             <AlbumArt src={a.image_url || a.next?.image_url} boxSize="40px" rounded="md" />
-            <div className="min-w-0">
-              <RouterLink to={`/artist/${a.id}`} className="hover:underline">{a.name}</RouterLink>
+            <div className="min-w-0 max-md:max-w-[calc(100vw-11rem)]">
+              <RouterLink to={`/artist/${a.id}`} className="block truncate hover:underline">{a.name}</RouterLink>
+              {/* On a phone the next-release columns fold in here, so the
+                  table doesn't scroll sideways past a pinned name column. */}
+              <p className="truncate text-sm text-muted-foreground md:hidden">
+                {a.next ? (
+                  <>
+                    <RouterLink to={albumHref(a.next)} className="text-foreground hover:underline">{a.next.title}</RouterLink>
+                    {" · "}
+                    {formatDate(a.next.normalized_date)}
+                    {a.next.days_until != null ? ` · ${relativeDays(a.next.days_until)}` : ""}
+                  </>
+                ) : (
+                  "No upcoming release"
+                )}
+              </p>
             </div>
           </div>
         );
@@ -104,6 +118,7 @@ export default function Following() {
       id: "next",
       header: "Next release",
       sortUndefined: "last",
+      meta: { phoneHidden: true },
       cell: ({ row }) => {
         const r = row.original.next;
         if (!r) return <span className="text-muted-foreground" aria-label="None">{"\u2014"}</span>;
@@ -131,7 +146,7 @@ export default function Following() {
           </div>
         );
       },
-      meta: { width: "9rem" },
+      meta: { width: "9rem", phoneHidden: true },
     }),
     col.display({
       id: "actions",
@@ -144,6 +159,7 @@ export default function Following() {
             className="justify-end"
             name={a.name}
             following
+            compact
             notifying={on}
             onToggleFollow={() => unfollow(a.id)}
             onToggleNotify={() => setNotify(a.id, !on)}
