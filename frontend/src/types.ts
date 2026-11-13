@@ -119,6 +119,8 @@ export interface DiscoverSong {
 export interface DiscoverItem {
   artist: string | null;
   album: string | null;
+  /** "Album", "EP" or "Single", as the source labelled it. */
+  primary_type?: string | null;
   image: string | null;
   context: string | null;
   // Artist names named inside `context`, so the feed can link each of them.

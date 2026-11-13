@@ -118,6 +118,8 @@ def scrape():
         image = found.get("image")
         # iTunes files singles as "Song - Single".
         single = not album or album.lower().endswith(" - single") or album.lower() == song.lower()
+        # ...and EPs as "Title - EP": keep that, for the Discover type filter.
+        ep = bool(album) and album.lower().endswith(" - ep")
         if album:
             album = album.removesuffix(" - Single").removesuffix(" - EP")
         when = found.get("date") or posted
@@ -128,7 +130,7 @@ def scrape():
             "artist": artist,
             "album": album or song,
             "album_url": t.get("posturl"),
-            "primary_type": "Single" if single else "Album",
+            "primary_type": "Single" if single else "EP" if ep else "Album",
             "release_date": when,
             "normalized_date": when,
             "posted": posted,
