@@ -1763,18 +1763,58 @@ def owned_album_keys(links, available, item_mbid, title, alt_index=None):
     return candidates
 
 
+# {folded act name: [ids of library artists whose joint credit names that act]}
+# ("Aesop Rock × Blockhead" under both "aesop rock" and "blockhead"), rebuilt
+# every few minutes: owned_index runs for every artist in a refresh.
+_joint_cache = {"at": 0.0, "map": {}}
+_JOINT_TTL = 300
+
+
+def _fold_act(text):
+    from . import names  # names has no app imports; kept local all the same
+    return " ".join(names.tokens(text or "")) or (text or "").strip().lower()
+
+
+def _joint_credit_ids(artist_name):
+    from . import names
+    now = time.time()
+    if now - _joint_cache["at"] > _JOINT_TTL:
+        conn = get_connection()
+        try:
+            held = conn.execute(
+                "SELECT DISTINCT a.id, a.name FROM artists a "
+                "JOIN owned_albums o ON o.artist_id = a.id"
+            ).fetchall()
+        finally:
+            conn.close()
+        joint = {}
+        for r in held:
+            for part in names.split_credit(r["name"]):
+                joint.setdefault(_fold_act(part), []).append(r["id"])
+        _joint_cache.update(at=now, map=joint)
+    return _joint_cache["map"].get(_fold_act(artist_name), [])
+
+
 def owned_index(artist_id):
     """What the library holds for one artist, ready for matching.
 
     Returns (rows, links): rows is {album_key: {sources, formats, mbids}} and
     links the artist's manual matches, so one query answers "do I own this
     release group, from where, in what quality" for a whole discography.
+
+    Albums the library files under a joint credit naming this artist ("Aesop
+    Rock × Blockhead" for Aesop Rock) count as the artist's too: a library
+    tags a collaboration with the pairing, the discography lists it under each.
     """
     conn = get_connection()
     try:
+        name_row = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
+        ids = [artist_id]
+        if name_row:
+            ids += [i for i in _joint_credit_ids(name_row["name"]) if i != artist_id]
         owned = conn.execute(
             "SELECT album_key, rg_mbid, format, source, track_count FROM owned_albums "
-            "WHERE artist_id = ?", (artist_id,),
+            f"WHERE artist_id IN ({','.join('?' for _ in ids)})", ids,
         ).fetchall()
     finally:
         conn.close()
