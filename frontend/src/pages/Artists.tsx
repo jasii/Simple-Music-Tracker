@@ -11,11 +11,10 @@ import {
   ArtworkReviewDialog,
   useArtworkReviewCount,
 } from "../components/ArtworkReview";
-import { MergeSuggestions } from "../components/MergeSuggestions";
+import { MergeSuggestions, useDuplicateCount } from "../components/MergeSuggestions";
 import { FollowControl } from "../components/FollowControl";
 import { TableActionBar } from "../components/TableActionBar";
 import type { Artist, Stats, Subscription } from "../types";
-import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
@@ -37,7 +36,7 @@ import {
   Settings2,
   Zap,
 } from "lucide-react";
-import { LuEllipsis, LuEyeOff } from "react-icons/lu";
+import { LuEllipsis, LuEyeOff, LuLoaderCircle, LuPlus } from "react-icons/lu";
 
 const PAGE_SIZES: PageSizeOption[] = [
   { label: "25", value: "25" },
@@ -70,6 +69,11 @@ export default function Artists() {
   const [mbLink, setMbLink] = useState("");
   const [mbState, setMbState] = useState<Subscription>("subscribed");
   const [mbResult, setMbResult] = useState("");
+  // The add-by-MusicBrainz row and the duplicate review stay out of the way
+  // until asked for: they used to sit above the table on every visit.
+  const [adding, setAdding] = useState(false);
+  const [reviewingDups, setReviewingDups] = useState(false);
+  const dups = useDuplicateCount();
   const [mbBusy, setMbBusy] = useState(false);
 
   // One fetch per subscription filter; search and sort are applied below,
@@ -454,9 +458,28 @@ export default function Artists() {
         {stat("visible")} artists <Sep /> {stat("following")} following <Sep />{" "}
         {stat("upcoming_month")} upcoming this month <Sep />{" "}
         <RouterLink to="/ignored" className="hover:underline">{stat("ignored")} ignored</RouterLink>
+        {(dups.count > 0 || dups.dismissed > 0) && (
+          <>
+            {" "}<Sep />{" "}
+            <button
+              type="button"
+              className="text-foreground underline-offset-4 hover:underline"
+              aria-expanded={reviewingDups}
+              onClick={() => setReviewingDups((v) => !v)}
+            >
+              {dups.count > 0
+                ? `${dups.count} possible duplicate${dups.count === 1 ? "" : "s"}`
+                : `${dups.dismissed} duplicates set aside`}
+            </button>
+          </>
+        )}
       </p>
 
-      <MergeSuggestions onMerged={() => { reloadArtists(); reloadStats(); }} />
+      <MergeSuggestions
+        shown={reviewingDups}
+        onClose={() => setReviewingDups(false)}
+        onMerged={() => { reloadArtists(); reloadStats(); }}
+      />
       {/* Opened from the Tools menu; appears there once an artwork pass has run. */}
       <ArtworkReviewDialog open={artworkOpen} onOpenChange={setArtworkOpen} />
       {/* The same review, narrowed to the rows that are ticked. */}
@@ -497,6 +520,9 @@ export default function Artists() {
           onClick={() => setOnlyMissing((v) => !v)}
         >
           Has missing
+        </Button>
+        <Button variant="outline" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
+          <LuPlus aria-hidden /> Add artist
         </Button>
         {/* One menu for the jobs this page can start, each saying what it
             actually touches: two of them read local files and the third is the
@@ -561,8 +587,10 @@ export default function Artists() {
         </DropdownMenu>
       </div>
 
+      {(adding || mbResult) && (
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Input
+          autoFocus
           className="min-w-[18rem] flex-1"
           placeholder="Monitor an artist by MusicBrainz link or ID..."
           value={mbLink}
@@ -579,11 +607,14 @@ export default function Artists() {
         <Button onClick={addByLink} disabled={mbBusy}>Add</Button>
         <span className="text-muted-foreground">{mbResult}</span>
       </div>
+      )}
 
+      {/* A background job's progress: one quiet line, not a banner. */}
       {progress && (
-        <Alert className="mb-3">
-          <AlertDescription>{progress}</AlertDescription>
-        </Alert>
+        <p className="mb-3 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          <LuLoaderCircle aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />
+          <span className="truncate" title={progress}>{progress}</span>
+        </p>
       )}
 
       <TableActionBar open={selCount > 0} count={selCount} onClear={() => setRowSelection({})}>
