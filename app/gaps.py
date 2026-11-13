@@ -190,7 +190,7 @@ def _covered_maps():
 
 def _rows_for(artist, items, owned_by_key, owned_by_mbid,
               covered_by_artist=None, links_by_artist=None, track_maps=None,
-              tracklists=None, wanted=None):
+              tracklists=None, wanted=None, skipped=None):
     """Every gap for one artist: yields (kind, row-tuple) pairs.
 
     *track_maps* is (tracks by key, tracks by mbid) from _owned_maps and
@@ -212,6 +212,9 @@ def _rows_for(artist, items, owned_by_key, owned_by_mbid,
     for item in items:
         type_key = _TYPE_KEYS.get(item.get("primary_type"))
         if not type_key or type_key not in monitored:
+            continue
+        # Marked "not interested" on the artist page: never a gap.
+        if skipped and item.get("mbid") in skipped:
             continue
         title = item.get("title") or ""
         # The same matching the artist page shows, manual links included.
@@ -283,6 +286,7 @@ def rebuild():
         wanted = set()
         links_by_artist = db.all_album_links()
         covered_by_artist = _covered_maps() if exclusives.covered_enabled() else {}
+        skipped = db.skipped_release_ids()
         counts = {"missing": 0, "incomplete": 0}
         # Iterated, not fetchall()'d: the discographies are ~85MB of JSON and
         # only one artist's worth needs to be in memory at a time.
@@ -307,7 +311,8 @@ def rebuild():
                     for kind, row in _rows_for(artist, items, owned_by_key,
                                                owned_by_mbid,
                                                covered_by_artist, links_by_artist,
-                                               track_maps, tracklists, wanted):
+                                               track_maps, tracklists, wanted,
+                                               skipped):
                         counts[kind] += 1
                         batch.append(row)
                     if len(batch) >= 5000:

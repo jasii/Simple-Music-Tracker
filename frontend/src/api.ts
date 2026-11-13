@@ -204,6 +204,11 @@ export const api = {
     postJSON<{ id: number; image_url: string | null; locked: boolean }>(
       `/api/artists/${id}/artwork`, { url },
     ),
+  setNotInterested: (mbid: string, on: boolean) => {
+    const url = `/api/releases/${encodeURIComponent(mbid)}/not-interested`;
+    type R = { mbid: string; not_interested: boolean };
+    return on ? postJSON<R>(url, {}) : delJSON<R>(url);
+  },
   setAlbumOwned: (id: number, title: string, owned: boolean, mbid?: string | null) =>
     postJSON<{ title: string; owned: boolean }>(`/api/artists/${id}/albums/owned`, { title, owned, mbid }),
   scanArtist: (id: number) =>

@@ -199,8 +199,9 @@ def refresh_artist(artist_id, fire_webhooks=True):
                 # so this costs nothing and includes any new release.
                 items = musicbrainz.fetch_discography(mbid, max_age=disco_max_age)
                 groups, owned = album_detail.group_discography(artist_id, items)
+                totals = album_detail.counted_totals(groups)
                 db.set_discography_counts(
-                    artist_id, len(groups["album"]), len(groups["ep"]), len(groups["single"])
+                    artist_id, totals["album"], totals["ep"], totals["single"]
                 )
                 db.set_owned_counts(
                     artist_id, owned["album"], owned["ep"], owned["single"]

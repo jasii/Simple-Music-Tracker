@@ -98,6 +98,8 @@ export interface DiscographyItem {
   owned_formats?: string[];
   // Owned only because every song on it is already in the library elsewhere.
   owned_covered?: boolean;
+  // Marked "not interested": listed, but outside the counts and Missing.
+  not_interested?: boolean;
   [k: string]: unknown;
 }
 

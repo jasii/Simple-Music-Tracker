@@ -970,7 +970,8 @@ def api_discography(artist_id):
 
     # Cache the per-type totals + owned subset on the artist so the Artists list
     # can show owned/total ("missing") without re-fetching the discography.
-    db.set_discography_counts(artist_id, len(groups["album"]), len(groups["ep"]), len(groups["single"]))
+    totals = album_detail.counted_totals(groups)
+    db.set_discography_counts(artist_id, totals["album"], totals["ep"], totals["single"])
     db.set_owned_counts(artist_id, owned_counts["album"], owned_counts["ep"], owned_counts["single"])
 
     # Warm EP/single covers in the background: those tabs aren't visible when
@@ -1135,6 +1136,23 @@ def api_track_stream():
         if streamed is not None:
             return streamed
     return jsonify({"error": "no audio for that track", "paused": paused}), 404
+
+
+@app.route("/api/releases/<mbid>/not-interested", methods=["POST", "DELETE"])
+def api_release_not_interested(mbid):
+    """Mark a release group "not interested" (POST) or undo that (DELETE).
+
+    It stays on the artist page but leaves the owned/total counts and Missing.
+    The artist's cached counts catch up when the page next loads its
+    discography; Missing is rebuilt in the background.
+    """
+    mbid = (mbid or "").strip()
+    if not mbid:
+        return jsonify({"error": "mbid is required"}), 400
+    db.set_release_skipped(mbid, request.method == "POST")
+    gaps.invalidate()
+    gaps.rebuild_async(force=True)
+    return jsonify({"mbid": mbid, "not_interested": request.method == "POST"})
 
 
 @app.route("/api/artists/<int:artist_id>/album-links")
