@@ -171,6 +171,45 @@ export async function rowQueue(
   );
 }
 
+// How many rows past the one playing to have looked up ahead of time.
+const PRELOAD_AHEAD = 3;
+// The longest one preload waits on a release still resolving before moving on.
+const PRELOAD_WAIT_MS = 60_000;
+// Bumped by every new walk, so a walk from an earlier row stops where it is.
+let preloadToken = 0;
+
+/**
+ * Look up the next few rows after *index* while row *index* plays, so moving
+ * on to them starts at once. One release at a time, waiting for each to
+ * finish resolving before asking for the next, so this never piles several
+ * lookups onto the services at once. Rows the pre-load job (or an earlier
+ * play) already resolved come back ready and cost one cached request.
+ */
+export function preloadAhead(rows: PlayRow[], index: number, skip?: (row: PlayRow) => boolean) {
+  const mine = ++preloadToken;
+  const ahead = rows.slice(index + 1).filter((r) => r.artist && !skip?.(r)).slice(0, PRELOAD_AHEAD);
+  void (async () => {
+    for (const row of ahead) {
+      if (mine !== preloadToken) return;
+      try {
+        if (row.topTracksOnly || !row.album) {
+          await api.artistTopTracksByName(row.artist, TOP_TRACKS);
+          continue;
+        }
+        const until = Date.now() + PRELOAD_WAIT_MS;
+        const hot = samplerSize() > 0;
+        let found = await api.albumPlayable(row.artist, row.album, row.mbid || undefined, hot);
+        while (!found.ready && found.running && Date.now() < until && mine === preloadToken) {
+          await sleep(3000);
+          found = await api.albumPlayable(row.artist, row.album, row.mbid || undefined, hot);
+        }
+      } catch {
+        // A row that fails here just gets looked up again when it's reached.
+      }
+    }
+  })();
+}
+
 /** After row *index* of *rows*: the next row down that has anything to play. */
 export function continueFrom(
   rows: PlayRow[],
@@ -188,7 +227,10 @@ export function continueFrom(
         const row = rows[i]!;
         if (skip?.(row)) continue;
         const queue = await rowQueue(row).catch(() => []);
-        if (queue.length) return { queue, next: continueFrom(rows, i, skip) };
+        if (queue.length) {
+          preloadAhead(rows, i, skip);
+          return { queue, next: continueFrom(rows, i, skip) };
+        }
       }
       return null;
     },
@@ -225,6 +267,8 @@ export function useRowPlayer() {
           return;
         }
         player.toggle(queue, 0, continueFrom(rows, index, skip));
+        // Only once this row is playing, so its own lookup goes first.
+        if (index >= 0) preloadAhead(rows, index, skip);
       })
       .catch(() => {
         if (mine === token.current) toast.error(`Could not look up ${rowLabel(row)}.`);
