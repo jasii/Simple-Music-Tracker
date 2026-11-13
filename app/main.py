@@ -1935,6 +1935,10 @@ def _merge_discover_items(items):
         return " ".join(names.tokens(text)) or text.lower()
 
     for it in items:
+        # A KEXP session kept from before sessions were titled by their top
+        # song (see plugins/discovery/kexp.py): the fresh row replaces it.
+        if it.get("source") == "kexp" and (it.get("album") or "").strip().lower().startswith("live on kexp"):
+            continue
         artist = folded(it.get("artist"))
         album = folded(it.get("album"))
         src = {"key": it.get("source"), "label": it.get("source_label")}
@@ -2037,6 +2041,9 @@ def api_discover_releases():
         "refreshing": any(s.get("refreshing") for s in sources),
         # Rows first listed after this are "new since your last visit".
         "last_visit": _visit_setting("discover_prev_visit"),
+        # How far back the feed keeps releases (Settings > Discovery), so the
+        # page's "show past weeks" never offers more than is there.
+        "history_months": _discover_history_months(),
     })
 
 

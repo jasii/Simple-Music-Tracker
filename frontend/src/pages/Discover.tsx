@@ -21,6 +21,7 @@ import { AlbumArt } from "../components/AlbumArt";
 import { ArtistLink, linkArtistNames, useOpenArtist } from "../components/ArtistLink";
 import type {
   DiscoverItem,
+  DiscoverResponse,
   DiscoverSourceStatus,
   DiscoverSourceTag,
   LastfmArtist,
@@ -296,6 +297,12 @@ export default function Discover() {
   // New keys, so an old "show past weeks" choice doesn't carry over.
   const [showPast, setShowPast] = useState<boolean>(() => stored("discoverShowPastWeeks", "false") === "true");
   const [pastWeeks, setPastWeeks] = useState<number>(() => Number(stored("discoverPastWeeks", "2")) || 0);
+  // Settings > Discovery "History (months)": the feed keeps nothing older, so
+  // the past-weeks choice never reaches further back than this.
+  const [historyMonths, setHistoryMonths] = useState<number | null>(null);
+  const historyWeeks = historyMonths == null ? null : Math.ceil((historyMonths * 30.44) / 7);
+  // What's actually applied: the choice clamped to the history ("All" is it).
+  const weeksBack = historyWeeks == null ? pastWeeks : pastWeeks === 0 ? historyWeeks : Math.min(pastWeeks, historyWeeks);
   // Hide artists already followed. Artists followed *during this session* stay
   // visible (so the "Following" confirmation isn't yanked away mid-click);
   // they drop out on the next feed load.
@@ -330,7 +337,7 @@ export default function Discover() {
       if (!poll && !loaded) setLoadingMsg("Loading...");
       const q = refresh ? "?refresh=" + encodeURIComponent(refresh) : "";
       api
-        .getJSON<{ sources: DiscoverSourceStatus[]; items: DiscoverItem[]; count: number; refreshing: boolean }>(
+        .getJSON<DiscoverResponse>(
           "/api/discover/releases" + q,
         )
         .then((data) => {
@@ -341,6 +348,7 @@ export default function Discover() {
           }
           setSources(srcs);
           setItems(its);
+          if (data.history_months != null) setHistoryMonths(data.history_months);
           setLoaded(true);
           setLoadingMsg(null);
           // Persist across navigation so the next visit shows cached results.
@@ -587,14 +595,14 @@ export default function Discover() {
   // them. Undated ("TBA") items stay; the cutoff is the start of a week,
   // matching the Agenda buckets.
   const agendaItems = useMemo(() => {
-    if (showPast && pastWeeks === 0) return visible;
+    if (showPast && weeksBack === 0) return visible;
     const cutoff = new Date();
     cutoff.setHours(0, 0, 0, 0);
-    cutoff.setDate(cutoff.getDate() - cutoff.getDay() - (showPast ? pastWeeks * 7 : 0));
+    cutoff.setDate(cutoff.getDate() - cutoff.getDay() - (showPast ? weeksBack * 7 : 0));
     return visible.filter(
       (r) => !r.normalized_date || new Date(r.normalized_date + "T00:00:00") >= cutoff,
     );
-  }, [visible, showPast, pastWeeks]);
+  }, [visible, showPast, weeksBack]);
   // The list in the order it's shown: by date (the agenda's order), or ranked.
   const listed = useMemo(() => {
     if (sort === "date") return agendaItems;
@@ -615,7 +623,7 @@ export default function Discover() {
   }, [shownList, rowPlayer.activeKey]);
   const drawn = useDrawnRows(
     shownList.length,
-    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${[...hiddenTypes].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${showPast}|${pastWeeks}`,
+    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${[...hiddenTypes].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${showPast}|${weeksBack}`,
     playingAt,
   );
 
@@ -814,7 +822,7 @@ export default function Discover() {
                 >
                   Releases I've heard
                 </DropdownMenuCheckboxItem>
-                {view === "agenda" && (
+                {view === "agenda" && historyWeeks !== 0 && (
                   <DropdownMenuCheckboxItem
                     checked={showPast}
                     onCheckedChange={changeShowPast}
@@ -823,11 +831,11 @@ export default function Discover() {
                     Show past weeks
                   </DropdownMenuCheckboxItem>
                 )}
-                {view === "agenda" && showPast && (
+                {view === "agenda" && showPast && historyWeeks !== 0 && (
                   // How far back, right under the switch. Plain buttons, so
                   // picking one leaves the menu open.
                   <div role="radiogroup" aria-label="Past weeks to show" className="flex gap-1 px-2 pt-0.5 pb-1.5 pl-8">
-                    {PAST_WEEK_CHOICES.map(([n, label]) => (
+                    {PAST_WEEK_CHOICES.filter(([n]) => n === 0 || historyWeeks == null || n < historyWeeks).map(([n, label]) => (
                       <button
                         key={n}
                         type="button"
@@ -835,15 +843,32 @@ export default function Discover() {
                         aria-checked={pastWeeks === n}
                         onClick={() => changePastWeeks(n)}
                         className={
-                          "min-w-8 rounded-md border px-2 py-0.5 text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
+                          "min-w-8 whitespace-nowrap rounded-md border px-2 py-0.5 text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
                           (pastWeeks === n
                             ? "border-foreground/40 bg-accent text-foreground"
                             : "border-transparent text-muted-foreground hover:text-foreground")
                         }
                       >
-                        {label}
+                        {n === 0 && historyWeeks ? `All ${historyWeeks}` : label}
                       </button>
                     ))}
+                    {/* Or any number, up to what History keeps. Keys typed
+                        here mustn't reach the menu's own type-ahead. */}
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={historyWeeks ?? undefined}
+                      aria-label="Past weeks to show"
+                      placeholder="#"
+                      value={pastWeeks && !PAST_WEEK_CHOICES.some(([c]) => c === pastWeeks) ? pastWeeks : ""}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        const n = Math.floor(Number(e.target.value));
+                        if (n >= 1) changePastWeeks(historyWeeks ? Math.min(n, historyWeeks) : n);
+                      }}
+                      className="h-6 w-12 rounded-md border bg-transparent px-1.5 text-xs tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
+                    />
                   </div>
                 )}
                 <DropdownMenuSeparator />
