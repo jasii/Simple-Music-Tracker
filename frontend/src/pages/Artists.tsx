@@ -365,9 +365,14 @@ export default function Artists() {
         // when the photo is missing or its link has gone dead.
         <div className="flex items-center gap-3">
           <AlbumArt src={row.original.image_url} boxSize="40px" rounded="md" />
-          <RouterLink to={`/artist/${row.original.id}`} className="hover:underline">
-            {row.original.name}
-          </RouterLink>
+          <div className="min-w-0 max-md:max-w-[calc(100vw-15.75rem)]">
+            <RouterLink to={`/artist/${row.original.id}`} className="block truncate hover:underline">
+              {row.original.name}
+            </RouterLink>
+            {/* The count columns fold in here on a phone (they're hidden
+                there), so the table fits without scrolling sideways. */}
+            <PhoneCounts a={row.original} />
+          </div>
         </div>
       ),
     }),
@@ -379,7 +384,7 @@ export default function Artists() {
       cell: ({ row }) => (
         <OwnedTotal owned={row.original.owned_albums} total={row.original.disc_albums} monitored={monitorsType(row.original, "album")} />
       ),
-      meta: { width: "5.5rem", align: "end" },
+      meta: { width: "5.5rem", align: "end", phoneHidden: true },
     }),
     col.accessor((a) => (monitorsType(a, "ep") ? missingOf(a.owned_eps, a.disc_eps) : undefined), {
       id: "eps",
@@ -389,7 +394,7 @@ export default function Artists() {
       cell: ({ row }) => (
         <OwnedTotal owned={row.original.owned_eps} total={row.original.disc_eps} monitored={monitorsType(row.original, "ep")} />
       ),
-      meta: { width: "5rem", align: "end" },
+      meta: { width: "5rem", align: "end", phoneHidden: true },
     }),
     col.accessor((a) => (monitorsType(a, "single") ? missingOf(a.owned_singles, a.disc_singles) : undefined), {
       id: "singles",
@@ -399,7 +404,7 @@ export default function Artists() {
       cell: ({ row }) => (
         <OwnedTotal owned={row.original.owned_singles} total={row.original.disc_singles} monitored={monitorsType(row.original, "single")} />
       ),
-      meta: { width: "5.5rem", align: "end" },
+      meta: { width: "5.5rem", align: "end", phoneHidden: true },
     }),
     col.display({
       id: "follow",
@@ -411,6 +416,7 @@ export default function Artists() {
         return (
           <FollowControl
             className="justify-end"
+            compact
             name={a.name}
             following={following}
             notifying={notifying}
@@ -697,6 +703,29 @@ function hasMissing(a: Artist): boolean {
     (monitorsType(a, "album") ? (missingOf(a.owned_albums, a.disc_albums) ?? 0) : 0) > 0 ||
     (monitorsType(a, "ep") ? (missingOf(a.owned_eps, a.disc_eps) ?? 0) : 0) > 0 ||
     (monitorsType(a, "single") ? (missingOf(a.owned_singles, a.disc_singles) ?? 0) : 0) > 0
+  );
+}
+
+// The Albums / EPs / Singles counts as one line under the name, for phones.
+// Only the monitored types that have a discography yet.
+function PhoneCounts({ a }: { a: Artist }) {
+  const parts = (
+    [
+      ["album", "Albums", a.owned_albums, a.disc_albums],
+      ["ep", "EPs", a.owned_eps, a.disc_eps],
+      ["single", "Singles", a.owned_singles, a.disc_singles],
+    ] as const
+  ).filter(([type, , , total]) => monitorsType(a, type) && !!total);
+  if (!parts.length) return null;
+  return (
+    <p className="truncate text-sm text-muted-foreground md:hidden">
+      {parts.map(([type, label, owned, total], i) => (
+        <span key={type}>
+          {i > 0 && " · "}
+          {label} <OwnedTotal owned={owned} total={total} monitored />
+        </span>
+      ))}
+    </p>
   );
 }
 
