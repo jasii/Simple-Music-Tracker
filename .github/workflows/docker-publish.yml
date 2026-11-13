@@ -12,8 +12,18 @@ on:
       - master
     tags:
       - "v*"
-  # Allow building on demand from any branch via the Actions tab.
+  # Allow building on demand from any branch via the Actions tab. Test builds
+  # default to amd64 only (much faster: no QEMU-emulated arm64 leg); pushes to
+  # main and version tags always publish both architectures.
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Target platforms"
+        type: choice
+        default: linux/amd64
+        options:
+          - linux/amd64
+          - linux/amd64,linux/arm64
 
 env:
   REGISTRY: ghcr.io
@@ -63,7 +73,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ inputs.platforms || 'linux/amd64,linux/arm64' }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
