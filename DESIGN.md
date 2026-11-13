@@ -76,20 +76,21 @@ components:
 
 An operate-mode tool: dense, calm, scannable. Neutral greys carry everything; dark mode is true AMOLED black with slightly lifted cards. A single accent, the blue of a vinyl label, marks only the few places that need to say "here" or "new". Tables and rows do the work; chrome stays out of the way.
 
-Pages are one narrow column (max 60rem), a sticky header, a single toolbar row per page, and rows with one primary action plus a "…" overflow menu.
+Pages are one narrow column (max 60rem), a sticky header, a single toolbar row per page, and rows with one primary action plus a "…" overflow menu. On phones the header nav gives way to a bottom tab bar.
 
 **Key Characteristics:**
 - Neutral shadcn palette in oklch, zero chroma except brand, warning, success, destructive.
 - Pure black canvas in dark; depth by tonal step, not shadow.
 - One display voice, only on h1 and the header wordmark.
 - Booleans are Switches; state changes are undoable toasts, not confirm dialogs.
+- Quiet state, loud call to action: the common state is muted text, the decision is the outlined button.
 
 ## Colors
 
 Greyscale plus one blue. Values live in the frontmatter; light and AMOLED are separate sets.
 
 ### Primary
-- **Vinyl-Label Blue** (`--brand`): logo disc, current nav item underline, unseen count pill (tinted `--brand-muted`, 12% light / 16% dark), focus caret, text selection. Never a large fill.
+- **Vinyl-Label Blue** (`--brand`): logo disc, current nav item underline, active phone tab marker (2px bar), unseen count pill (tinted `--brand-muted`, 12% light / 16% dark; solid `bg-brand` on the tab bar), focus caret, text selection. Never a large fill.
 
 ### Secondary
 - **Warning Amber** (`--warning`): partial or incomplete counts, text only.
@@ -104,7 +105,7 @@ Greyscale plus one blue. Values live in the frontmatter; light and AMOLED are se
 
 ### Named Rules
 **The One Accent Rule.** Brand blue marks identity, location, newness, focus, selection. If it fills an area larger than a pill, it is wrong.
-**The Source Colour Exception.** Discover source chips keep each source's own brand colour (Last.fm red etc.) on purpose; they are identification, not theme.
+**The Source Colour Exception.** Discover sources keep their own colour on purpose, as a small dot beside muted source text (not a chip); they are identification, not theme. The Metascore stays a Badge.
 
 ## Typography
 
@@ -126,7 +127,9 @@ Greyscale plus one blue. Values live in the frontmatter; light and AMOLED are se
 
 ## Layout
 
-Single column, `max-w-[60rem]`, `px-4 py-4`, centred; header and footer share the width. Header is sticky with a bottom hairline and honours safe-area insets; nav scrolls horizontally on narrow screens, links are min 44px tall. Rhythm is gap-2 (8px) inside controls, gap-3 (12px) between row parts, gap-4 (16px) between blocks. Each page has one toolbar row (Discover: Filters and Playback dropdowns). Settings split into six sections.
+Single column, `max-w-[60rem]`, `px-4 py-4`, centred; header and footer share the width. Header is sticky with a bottom hairline and honours safe-area insets; header nav links are min 44px tall. A pre-load status button with a popover (PrewarmButton) lives in the header, not in a page banner.
+
+**Phone (<40rem).** Header nav is hidden. A fixed bottom tab bar (MobileTabBar) shows the first 4 visible nav pages in the user's own order plus a "More" menu holding the rest and the colour-mode toggle; the active tab gets a 2px brand marker, Discover carries the unseen badge. `--tabbar-h` (3.5rem + max(0, safe-area-bottom - 1rem); 0 from `sm` up) is the height every other fixed bottom element (preview player, TableActionBar, footer padding) stacks above. The document does not scroll on phones: html/body are overflow hidden and the page scrolls in `#scroll-root` (lib/scrollRoot.ts; scroll memory goes through its helpers) so the browser toolbar stays put and the fixed bar does not jump. Rhythm is gap-2 (8px) inside controls, gap-3 (12px) between row parts, gap-4 (16px) between blocks. Each page has one toolbar row (Discover: Filters and Playback dropdowns; Playback is icon-only on phones). Settings has seven sections: Monitoring (key `library`), Sources, Discovery, Downloads, Notifications, General, System. Card headings are h2, or h3 when nested under a GroupHeading (Nested in settings/shared.tsx).
 
 ## Elevation & Depth
 
@@ -143,25 +146,30 @@ Base radius 0.625rem (10px); scale sm 6, md 8, lg 10, xl 14. Buttons and inputs 
 - **Primary:** inverted neutral (`--primary`), not brand.
 - **Outline:** bordered, hover to `--accent`; the standard row action.
 - **Ghost / secondary / link / destructive** as shadcn.
-- **Canonical Follow/Notify control:** outline xs Button "Follow" / "Following"; sibling Notify toggle "Notify" / "Notifying" with `aria-pressed`.
+- **Canonical Follow/Notify control (FollowControl, the only one):** outline xs "+ Follow" is the call to action; "✓ Following" is ghost, muted text; a labelled Notify/Notifying toggle (bell, `aria-pressed`) appears only while following. Grows to h-9 on `pointer-coarse`.
 
 ### Rows and menus
-One primary action per row; everything else under a "…" overflow DropdownMenu.
+One primary action per row; everything else under a "…" overflow DropdownMenu (Ignore on Artists and Discover; service links under an "Open on" label on Discover). Secondary row text stays muted: source text with colour dot, a quiet "Heard" check button, at most 3 genre tags then a "+N" control.
+
+### Lists
+**Progressive lists.** Long lists draw in batches: Discover draws 30 rows (`PAGE_ROWS`), then more as a sentinel nears view (`useDrawnRows`); a new filter or sort resets it. Artists keeps secondary tools out of sight: duplicates open from a stats-line link, add-by-ID sits behind "+ Add artist", background progress is one muted line with a spinner, not an Alert.
 
 ### Inputs / Fields
 Switch for every boolean (Toggle helper); Checkbox only for multi-select. Focus: 3px ring. Invalid: destructive border and ring. Secondary explanations sit in LearnMore collapsibles.
 
 ### Navigation
-Text links, muted by default, foreground plus 2px brand underline when current, underline on hover. Unseen pill on Discover (99+ cap). Colour-mode button at the end.
+Desktop: text links, muted by default, foreground plus 2px brand underline when current, underline on hover. Unseen pill on Discover (99+ cap). Colour-mode button at the end. Phone: see Layout.
 
 ### Feedback
-Sonner toasts with Undo for reversible actions (e.g. ignoring an artist). Release art without an image uses the muted `.vinyl-art` placeholder.
+Sonner toasts with Undo for reversible actions (e.g. ignoring an artist). Tooltips stay closed on `(hover: none)` devices, so nothing may live only in a tooltip. Release art without an image uses the muted `.vinyl-art` placeholder.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** use semantic tokens (`bg-background`, `text-muted-foreground`, `text-brand`), never raw colours, except source chips.
+- **Do** use semantic tokens (`bg-background`, `text-muted-foreground`, `text-brand`), never raw colours, except source dots.
 - **Do** keep pointer cursor on anything clickable (global.css rule) and not-allowed on disabled.
+- **Do** make the common state quiet and the decision loud (muted "Following", outlined "Follow").
+- **Do** offset new fixed bottom UI by `--tabbar-h`.
 - **Do** give every new boolean a Switch and every reversible action an undo toast.
 
 ### Don't:
@@ -169,3 +177,5 @@ Sonner toasts with Undo for reversible actions (e.g. ignoring an artist). Releas
 - **Don't** use the display face outside h1 and the wordmark.
 - **Don't** put more than one primary action on a row; overflow the rest.
 - **Don't** add shadows beyond shadow-xs / shadow-sm, or lift dark surfaces with colour instead of the card step.
+- **Don't** rely on tooltips or hover for information a touch user needs.
+- **Don't** render a long list in full; draw it progressively.

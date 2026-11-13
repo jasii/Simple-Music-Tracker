@@ -4,28 +4,96 @@
   "title": "Design System: Simple Music Tracker",
   "extensions": {
     "colorMeta": {
-      "brand-light": { "role": "primary", "displayName": "Vinyl-Label Blue (light)", "canonical": "oklch(0.52 0.14 240)", "tonalRamp": ["oklch(0.2 0.05 240)","oklch(0.3 0.08 240)","oklch(0.4 0.11 240)","oklch(0.52 0.14 240)","oklch(0.62 0.12 238)","oklch(0.72 0.1 235)","oklch(0.85 0.06 232)","oklch(0.95 0.02 230)"] },
-      "brand-amoled": { "role": "primary", "displayName": "Vinyl-Label Blue (AMOLED)", "canonical": "oklch(0.78 0.11 230)", "tonalRamp": ["oklch(0.2 0.05 240)","oklch(0.3 0.08 240)","oklch(0.4 0.11 240)","oklch(0.52 0.14 240)","oklch(0.62 0.12 235)","oklch(0.78 0.11 230)","oklch(0.87 0.07 230)","oklch(0.95 0.02 230)"] },
-      "background-amoled": { "role": "neutral", "displayName": "AMOLED Black", "canonical": "oklch(0 0 0)", "tonalRamp": ["oklch(0 0 0)","oklch(0.16 0 0)","oklch(0.18 0 0)","oklch(0.24 0 0)","oklch(0.5 0 0)","oklch(0.708 0 0)","oklch(0.922 0 0)","oklch(0.985 0 0)"] }
+      "brand-light": {
+        "role": "primary",
+        "displayName": "Vinyl-Label Blue (light)",
+        "canonical": "oklch(0.52 0.14 240)",
+        "tonalRamp": [
+          "oklch(0.2 0.05 240)",
+          "oklch(0.3 0.08 240)",
+          "oklch(0.4 0.11 240)",
+          "oklch(0.52 0.14 240)",
+          "oklch(0.62 0.12 238)",
+          "oklch(0.72 0.1 235)",
+          "oklch(0.85 0.06 232)",
+          "oklch(0.95 0.02 230)"
+        ]
+      },
+      "brand-amoled": {
+        "role": "primary",
+        "displayName": "Vinyl-Label Blue (AMOLED)",
+        "canonical": "oklch(0.78 0.11 230)",
+        "tonalRamp": [
+          "oklch(0.2 0.05 240)",
+          "oklch(0.3 0.08 240)",
+          "oklch(0.4 0.11 240)",
+          "oklch(0.52 0.14 240)",
+          "oklch(0.62 0.12 235)",
+          "oklch(0.78 0.11 230)",
+          "oklch(0.87 0.07 230)",
+          "oklch(0.95 0.02 230)"
+        ]
+      },
+      "background-amoled": {
+        "role": "neutral",
+        "displayName": "AMOLED Black",
+        "canonical": "oklch(0 0 0)",
+        "tonalRamp": [
+          "oklch(0 0 0)",
+          "oklch(0.16 0 0)",
+          "oklch(0.18 0 0)",
+          "oklch(0.24 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.708 0 0)",
+          "oklch(0.922 0 0)",
+          "oklch(0.985 0 0)"
+        ]
+      }
     },
     "typographyMeta": {
-      "page-title": { "displayName": "Page title", "purpose": "h1 and wordmark only." },
-      "body": { "displayName": "Body", "purpose": "Tables, rows, forms." },
-      "label": { "displayName": "Label", "purpose": "Badges, xs buttons, metadata." }
+      "page-title": {
+        "displayName": "Page title",
+        "purpose": "h1 and wordmark only."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Tables, rows, forms."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Badges, xs buttons, metadata."
+      }
     },
     "shadows": [
-      { "name": "shadow-xs", "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)", "purpose": "Outline buttons." },
-      { "name": "shadow-sm", "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)", "purpose": "Cards." }
+      {
+        "name": "shadow-xs",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "Outline buttons."
+      },
+      {
+        "name": "shadow-sm",
+        "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+        "purpose": "Cards."
+      }
     ],
     "motion": [],
-    "breakpoints": [{ "name": "sm", "value": "640px" }]
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "phone",
+        "value": "40rem"
+      }
+    ]
   },
   "components": [
     {
       "name": "Outline Button (xs)",
       "kind": "button",
       "refersTo": "button-outline-xs",
-      "description": "Follow / Following row control.",
+      "description": "Follow call-to-action (Following is ghost muted text).",
       "html": "<button class=\"ds-btn-xs\">Follow</button>",
       "css": ".ds-btn-xs{height:24px;padding:0 8px;font-size:12px;font-weight:500;border:1px solid var(--border);border-radius:8px;background:var(--background);color:var(--foreground);box-shadow:0 1px 2px 0 rgb(0 0 0 / .05)} .ds-btn-xs:hover{background:var(--accent)} .ds-btn-xs:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 50%,transparent)}"
     },
@@ -59,19 +127,78 @@
       "description": "Bordered surface, lifted in dark by tone.",
       "html": "<div class=\"ds-card\">Content</div>",
       "css": ".ds-card{padding:24px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--card-foreground);box-shadow:0 1px 3px 0 rgb(0 0 0 / .1)}"
+    },
+    {
+      "name": "Phone Tab",
+      "kind": "nav",
+      "description": "Bottom tab bar item; active gets a 2px brand marker.",
+      "html": "<a class=\"ds-tab ds-tab-on\">Discover</a>",
+      "css": ".ds-tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;flex:1;font-size:11px;font-weight:500;color:var(--muted-foreground)} .ds-tab-on{color:var(--foreground)} .ds-tab-on::before{content:'';position:absolute;top:0;left:20px;right:20px;height:2px;border-radius:9999px;background:var(--brand)}"
     }
   ],
   "narrative": {
     "northStar": "The Quiet Record Shelf",
     "overview": "An operate-mode tool: dense, calm, scannable. Neutral greys carry everything; dark mode is true AMOLED black with slightly lifted cards. A single accent, the blue of a vinyl label, marks only the few places that need to say \"here\" or \"new\".",
-    "keyCharacteristics": ["Neutral shadcn palette in oklch with brand, warning, success, destructive as the only chroma.", "Pure black canvas in dark; depth by tonal step, not shadow.", "One display voice, only on h1 and the header wordmark.", "Booleans are Switches; state changes are undoable toasts."],
-    "rules": [
-      { "name": "The One Accent Rule", "body": "Brand blue marks identity, location, newness, focus, selection. If it fills an area larger than a pill, it is wrong.", "section": "colors" },
-      { "name": "The Source Colour Exception", "body": "Discover source chips keep each source's own brand colour on purpose; they are identification, not theme.", "section": "colors" },
-      { "name": "The One Display Voice Rule", "body": "Display face on h1 and the wordmark only.", "section": "typography" },
-      { "name": "The Tabular Rule", "body": "Tables use tabular-nums so counts and dates align.", "section": "typography" }
+    "keyCharacteristics": [
+      "Neutral shadcn palette in oklch with brand, warning, success, destructive as the only chroma.",
+      "Pure black canvas in dark; depth by tonal step, not shadow.",
+      "One display voice, only on h1 and the header wordmark.",
+      "Booleans are Switches; state changes are undoable toasts."
     ],
-    "dos": ["Do use semantic tokens, never raw colours, except source chips.", "Do keep pointer cursor on anything clickable and not-allowed on disabled.", "Do give every new boolean a Switch and every reversible action an undo toast."],
-    "donts": ["Don't use brand blue for large fills or body text.", "Don't use the display face outside h1 and the wordmark.", "Don't put more than one primary action on a row; overflow the rest.", "Don't add shadows beyond shadow-xs / shadow-sm, or lift dark surfaces with colour instead of the card step."]
+    "rules": [
+      {
+        "name": "The One Accent Rule",
+        "body": "Brand blue marks identity, location, newness, focus, selection. If it fills an area larger than a pill, it is wrong.",
+        "section": "colors"
+      },
+      {
+        "name": "The Source Colour Exception",
+        "body": "Discover sources keep their own colour as a dot beside muted text; identification, not theme.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Display Voice Rule",
+        "body": "Display face on h1 and the wordmark only.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Tables use tabular-nums so counts and dates align.",
+        "section": "typography"
+      },
+      {
+        "name": "Quiet state, loud call to action",
+        "body": "The common state is muted text (Following); the decision is the outlined button (Follow).",
+        "section": "components"
+      },
+      {
+        "name": "One primary action per row",
+        "body": "Everything else goes under the row's ... menu.",
+        "section": "components"
+      },
+      {
+        "name": "No tooltips on touch",
+        "body": "Tooltips stay closed on (hover: none) devices; never hide needed information in one.",
+        "section": "components"
+      },
+      {
+        "name": "Progressive lists",
+        "body": "Long lists draw 30 rows, then more on scroll.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do use semantic tokens, never raw colours, except source dots.",
+      "Do keep pointer cursor on anything clickable and not-allowed on disabled.",
+      "Do give every new boolean a Switch and every reversible action an undo toast.",
+      "Do offset new fixed bottom UI by --tabbar-h."
+    ],
+    "donts": [
+      "Don't use brand blue for large fills or body text.",
+      "Don't use the display face outside h1 and the wordmark.",
+      "Don't put more than one primary action on a row; overflow the rest.",
+      "Don't add shadows beyond shadow-xs / shadow-sm, or lift dark surfaces with colour instead of the card step.",
+      "Don't rely on tooltips or hover for information touch users need."
+    ]
   }
 }
