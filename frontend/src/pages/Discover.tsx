@@ -637,7 +637,13 @@ export default function Discover() {
       ? "" // empty state below carries the (linked) message instead
       : `${visible.length} releases from ${shownCount} ${shownCount === 1 ? "source" : "sources"}` +
         (newCount ? ` · ${newCount} new since your last visit` : "") +
-        (busy.length ? ` · refreshing ${busy.map((s) => s.label).join(", ")}...` : "") +
+        // Name at most two, then count the rest: the line is one row and the
+        // full list just got cut off mid-name.
+        (busy.length
+          ? ` · refreshing ${busy.slice(0, 2).map((s) => s.label).join(", ")}` +
+            (busy.length > 2 ? ` and ${busy.length - 2} more` : "") +
+            "…"
+          : "") +
         (errs.length ? ` · ${errs.map((s) => `${s.label}: ${s.error}`).join("; ")}` : "");
 
   const emptyState = (
@@ -701,7 +707,7 @@ export default function Discover() {
         )}
 
         <TabsContent value="releases" className="mt-1">
-          <div className="mb-2 flex flex-wrap items-center justify-end gap-2 text-sm">
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-sm sm:justify-end">
             {/* Genre pickers share one full-width row on a phone, so the
                 toolbar is two rows there instead of three staggered ones. */}
             <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto [&>*]:min-w-0">
