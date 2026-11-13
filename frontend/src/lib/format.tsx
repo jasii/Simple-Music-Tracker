@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LuSearch } from "react-icons/lu";
 import { api } from "../api";
@@ -100,6 +100,44 @@ export function SearchLinkIcon({ link, size, className }: {
       style={{ width: size, height: size }}
     />
   );
+}
+
+/**
+ * The same links ReleaseIcons draws, as a list: for a menu ("Open on ...")
+ * where a row of icons would be too much.
+ */
+export function useReleaseLinks(artist: string, album: string, mbid?: string | null) {
+  const searches = useSearchLinks();
+  const both = (artist || "") + " " + (album || "");
+  const links: { key: string; label: string; href: string; icon: ReactNode }[] = [
+    {
+      key: "lastfm",
+      label: "Last.fm",
+      href: `https://www.last.fm/music/${encodeURIComponent(artist || "")}/${encodeURIComponent(album || "")}`,
+      icon: <ServiceIcon name="last-fm" size={16} />,
+    },
+    {
+      key: "mb",
+      label: "MusicBrainz",
+      href: mbid
+        ? "https://musicbrainz.org/release-group/" + encodeURIComponent(mbid)
+        : "https://musicbrainz.org/search?type=release_group&method=indexed&query=" + encodeURIComponent(both),
+      icon: <ServiceIcon name="musicbrainz" size={16} />,
+    },
+    {
+      key: "yt",
+      label: "YouTube Music",
+      href: "https://music.youtube.com/search?q=" + encodeURIComponent(both),
+      icon: <ServiceIcon name="youtube" size={16} />,
+    },
+    ...searches.map((link, i) => ({
+      key: "s" + i,
+      label: `Search ${link.name}`,
+      href: searchUrl(link.url, artist || "", album || ""),
+      icon: <SearchLinkIcon link={link} size={16} />,
+    })),
+  ];
+  return links;
 }
 
 // External lookup icons (Last.fm / MusicBrainz / YouTube Music) for a release,

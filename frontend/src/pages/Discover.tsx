@@ -4,6 +4,7 @@ import { Link as RouterLink } from "react-router-dom";
 import {
   LuBookmark,
   LuBookmarkCheck,
+  LuCheck,
   LuDownload,
   LuEllipsis,
   LuEyeOff,
@@ -80,7 +81,7 @@ import { Separator } from "../components/ui/separator";
 import { Switch } from "../components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import { ReleaseIcons, formatDate, relativeDays } from "../lib/format";
+import { formatDate, relativeDays, useReleaseLinks } from "../lib/format";
 
 // Relative "time since" for a unix-epoch-seconds timestamp (mirrors Settings).
 function fmtAgo(epoch?: number | null): string {
@@ -94,14 +95,7 @@ function fmtAgo(epoch?: number | null): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-// Per-source badge colors (replaces the old Chakra colorPalette).
-const SRC_BADGE: Record<string, string> = {
-  lastfm: "bg-red-500/15 text-red-600 dark:text-red-400",
-  metacritic: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400",
-  aoty: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
-  iing: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
-};
-// Calendar day-dot colors per source.
+// Per-source dot colours: the agenda rows' source line and the calendar.
 const SRC_DOT: Record<string, string> = {
   lastfm: "bg-red-500",
   metacritic: "bg-yellow-500",
@@ -128,8 +122,6 @@ function paletteFor(key: string): [string, string] {
   for (const ch of key) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   return PALETTE[hash % PALETTE.length]!;
 }
-const srcBadge = (key?: string) =>
-  SRC_BADGE[key as string] ?? (key ? paletteFor(key)[0] : "bg-muted text-muted-foreground");
 const srcDot = (key?: string) =>
   SRC_DOT[key as string] ?? (key ? paletteFor(key)[1] : "bg-foreground");
 
@@ -206,6 +198,9 @@ function remember(key: string, value: string) {
 }
 
 /** Has this element come near the screen yet? Stays true once it has. */
+// Genre tags a row shows before "+N".
+const GENRES_SHOWN = 3;
+
 // Discover can list hundreds of releases, each with its cover and source
 // icons; drawing them all at once made switching to and from the page slow
 // (on a phone, seconds). It draws this many, then more as you near the end.
@@ -1023,6 +1018,12 @@ function AgendaRow({
   };
   const artistGenres = (known.length ? known : info?.genres ?? []).map(genreLabel).filter(fresh).slice(0, 6);
   const releaseGenres = (r.genres ?? []).map(genreLabel).filter(fresh);
+  const [allGenres, setAllGenres] = useState(false);
+  const genreRoom = allGenres ? Infinity : GENRES_SHOWN;
+  const shownArtistGenres = artistGenres.slice(0, genreRoom);
+  const shownReleaseGenres = releaseGenres.slice(0, Math.max(0, genreRoom - shownArtistGenres.length));
+  const moreGenres = artistGenres.length + releaseGenres.length - shownArtistGenres.length - shownReleaseGenres.length;
+  const links = useReleaseLinks(r.artist || "", r.album || "", r.mbid);
   const [busy, setBusy] = useState(false);
   // Seeded from the feed, which knows whether this artist is set to Notify --
   // a bell that starts "off" for an artist who already notifies is a lie.
@@ -1106,13 +1107,16 @@ function AgendaRow({
           {r.heard && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Badge
-                  asChild
-                  variant="outline"
-                  className="cursor-pointer font-medium text-muted-foreground"
+                {/* A quiet mark, not a badge: it's a status you can undo. */}
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground hover:text-foreground"
+                  aria-label="Heard. Mark as unheard"
+                  onClick={() => onUnheard(r)}
                 >
-                  <button type="button" onClick={() => onUnheard(r)}>Heard</button>
-                </Badge>
+                  <LuCheck aria-hidden className="size-3.5" />
+                  Heard
+                </button>
               </TooltipTrigger>
               <TooltipContent>You've played this. Click to mark it unheard.</TooltipContent>
             </Tooltip>
@@ -1141,23 +1145,35 @@ function AgendaRow({
           </p>
         )}
         {(artistGenres.length > 0 || releaseGenres.length > 0) && (
-          <div className="mt-1 flex flex-wrap gap-1.5">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {/* The artist's genres filled, the release's own outlined. Click
-                one to filter the list to it. */}
-            {artistGenres.map((g) => (
+                one to filter the list to it. Three show; the rest wait
+                behind "+N" so a row of tags doesn't outweigh the record. */}
+            {shownArtistGenres.map((g) => (
               <Badge key={"a:" + g} asChild variant="secondary" className="cursor-pointer capitalize">
                 <button type="button" title={`${r.artist}: ${g}. Click to show only ${g}.`} onClick={() => onGenre(g)}>
                   {g}
                 </button>
               </Badge>
             ))}
-            {releaseGenres.map((g) => (
+            {shownReleaseGenres.map((g) => (
               <Badge key={"r:" + g} asChild variant="outline" className="cursor-pointer capitalize text-muted-foreground">
                 <button type="button" title={`This release: ${g}. Click to show only ${g}.`} onClick={() => onGenre(g)}>
                   {g}
                 </button>
               </Badge>
             ))}
+            {moreGenres > 0 && (
+              <button
+                type="button"
+                className="text-xs text-muted-foreground hover:text-foreground"
+                aria-label={`Show ${moreGenres} more genres`}
+                title={[...artistGenres, ...releaseGenres].slice(GENRES_SHOWN).join(", ")}
+                onClick={() => setAllGenres(true)}
+              >
+                +{moreGenres}
+              </button>
+            )}
           </div>
         )}
         <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1168,15 +1184,15 @@ function AgendaRow({
               </a>
             </Badge>
           )}
+          {/* Where it was found: a footnote, so plain text with the source's
+              colour as a dot rather than a saturated chip. */}
           {itemSources(r).filter((s) => !hidden.has(s.key as string)).map((s) => (
-            <Badge key={s.key} variant="secondary" className={srcBadge(s.key as string)}>{s.label}</Badge>
+            <span key={s.key} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span aria-hidden className={"size-1.5 rounded-full " + srcDot(s.key as string)} />
+              {s.label}
+            </span>
           ))}
         </div>
-        {r.artist && r.album && (
-          <div className="-mt-0.5">
-            <ReleaseIcons artist={r.artist} album={r.album} mbid={r.mbid} />
-          </div>
-        )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {r.artist && (
             <FollowControl
@@ -1207,6 +1223,20 @@ function AgendaRow({
                 <TooltipContent>More actions</TooltipContent>
               </Tooltip>
               <DropdownMenuContent className="w-60">
+                {r.album && links.length > 0 && (
+                  <>
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Open on</DropdownMenuLabel>
+                    {links.map((l) => (
+                      <DropdownMenuItem key={l.key} asChild>
+                        <a href={l.href} target="_blank" rel="noopener noreferrer">
+                          {l.icon}
+                          {l.label}
+                        </a>
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 {r.album && (
                   <DropdownMenuItem disabled={saveBusy} onSelect={toggleSave}>
                     {r.saved ? <LuBookmarkCheck /> : <LuBookmark />}
