@@ -155,6 +155,7 @@ def group_discography(artist_id, items, src_labels=None):
     overrides = release_art_overrides([it.get("mbid") for it in items])
     groups = {"album": [], "ep": [], "single": []}
     owned_counts = {"album": 0, "ep": 0, "single": 0}
+    skipped = db.skipped_release_ids()
     for item in items:
         # Reuse a previously-resolved cover (Last.fm) instead of the seeded CAA
         # URL that 404s, so warmed art loads straight from cache with no lookup.
@@ -179,14 +180,22 @@ def group_discography(artist_id, items, src_labels=None):
         held = gaps.ranked_formats(formats)
         item["owned_formats"] = held
         item["owned_format"] = held[0] if held else None
+        # "Not interested" (a remix album, instrumentals): still listed, so it
+        # can be undone, but it doesn't count either way.
+        item["not_interested"] = bool(item.get("mbid")) and item["mbid"] in skipped
         key = _LABEL_TO_KEY.get(item["primary_type"])
         if key:
             groups[key].append(item)
-            if item["owned"]:
+            if item["owned"] and not item["not_interested"]:
                 owned_counts[key] += 1
     for key in groups:
         groups[key].sort(key=lambda r: r["release_date"] or "", reverse=True)
     return groups, owned_counts
+
+
+def counted_totals(groups):
+    """Per-type release counts, leaving out the ones marked not interested."""
+    return {k: sum(1 for it in items if not it.get("not_interested")) for k, items in groups.items()}
 
 
 def resolve_album_art(artist, title, mbid=None):

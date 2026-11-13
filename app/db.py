@@ -140,6 +140,14 @@ CREATE TABLE IF NOT EXISTS discover_ignores (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_discover_ignores
     ON discover_ignores (artist COLLATE NOCASE, album COLLATE NOCASE);
 
+-- Release groups the user isn't interested in owning (a remix album, an
+-- instrumental version, a live record): still listed on the artist page, but
+-- left out of its owned/total counts, the Artists list counts and Missing.
+CREATE TABLE IF NOT EXISTS release_skips (
+    rg_mbid    TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Discover releases the user has played in the player (lowercased keys;
 -- album '' for an artist-level row). Drives the "heard" dimming and lets the
 -- continue-to-next walk skip what's already been listened to.
@@ -1671,6 +1679,29 @@ def get_owned(artist_id):
     keys = {r["album_key"] for r in rows}
     mbids = {r["rg_mbid"] for r in rows if r["rg_mbid"]}
     return keys, mbids
+
+
+def skipped_release_ids():
+    """Release-group ids marked "not interested"."""
+    conn = get_connection()
+    try:
+        return {r["rg_mbid"] for r in conn.execute("SELECT rg_mbid FROM release_skips")}
+    finally:
+        conn.close()
+
+
+def set_release_skipped(rg_mbid, skipped):
+    """Mark (or unmark) one release group as "not interested"."""
+    with _write_lock:
+        conn = get_connection()
+        try:
+            if skipped:
+                conn.execute("INSERT OR IGNORE INTO release_skips (rg_mbid) VALUES (?)", (rg_mbid,))
+            else:
+                conn.execute("DELETE FROM release_skips WHERE rg_mbid = ?", (rg_mbid,))
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def get_album_links(artist_id):

@@ -4,8 +4,10 @@ import { createColumnHelper, type RowSelectionState } from "@tanstack/react-tabl
 import { Link as RouterLink, useParams } from "react-router-dom";
 import {
   LuArrowLeft,
+  LuBan,
   LuBell,
   LuBellRing,
+  LuEllipsis,
   LuFolderSearch,
   LuGitMerge,
   LuLink,
@@ -54,6 +56,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -344,7 +347,8 @@ export default function ArtistDetail() {
     ? CATS.flatMap(([key, label]) => (disco.groups[key] || []).map((it) => ({ it, type: key as string, label })))
     : [];
   // The headline count reflects only the release types you're monitoring.
-  const monitored = tagged.filter((t) => mtypes.has(t.type));
+  // Releases marked "not interested" stay listed but count for nothing.
+  const monitored = tagged.filter((t) => mtypes.has(t.type) && !t.it.not_interested);
   const totalCount = monitored.length;
   const ownedCount = monitored.filter((t) => t.it.owned).length;
 
@@ -352,11 +356,15 @@ export default function ArtistDetail() {
   const q = discoSearch.trim().toLowerCase();
   const matches = tagged
     .filter((t) => !q || t.it.title.toLowerCase().includes(q))
-    .filter((t) => ownedFilter === "all" || (ownedFilter === "owned" ? !!t.it.owned : !t.it.owned));
+    .filter(
+      (t) =>
+        ownedFilter === "all" ||
+        (ownedFilter === "owned" ? !!t.it.owned : !t.it.owned && !t.it.not_interested),
+    );
   const rowsFor = (type: string) =>
     matches.filter((t) => t.type === type).sort((a, b) => (b.it.release_date || "").localeCompare(a.it.release_date || ""));
   const statFor = (type: string) => {
-    const all = tagged.filter((t) => t.type === type);
+    const all = tagged.filter((t) => t.type === type && !t.it.not_interested);
     return { owned: all.filter((t) => t.it.owned).length, total: all.length };
   };
   // Accordions start open unless the type is auto-hidden in settings.
@@ -372,6 +380,10 @@ export default function ArtistDetail() {
   }
   function bulkOwned(owned: boolean) {
     tagged.filter((t) => rowSelection[rowKey(t.it)]).forEach((t) => toggleOwned(t.it, owned));
+    setRowSelection({});
+  }
+  function bulkNotInterested(on: boolean) {
+    tagged.filter((t) => rowSelection[rowKey(t.it)]).forEach((t) => setNotInterested(t.it, on));
     setRowSelection({});
   }
 
@@ -395,13 +407,18 @@ export default function ArtistDetail() {
       cell: ({ row }) => {
         const it = row.original.it;
         return (
-          <div className="flex min-w-0 items-center gap-2">
+          <div className={"flex min-w-0 items-center gap-2" + (it.not_interested ? " opacity-50" : "")}>
             <AlbumArt
               src={it.image_url}
               boxSize="100px"
               resolve={{ artist: artist?.name || "", title: it.title, mbid: it.mbid }}
             />
             <RouterLink to={albumHref(it)} className="hover:underline">{it.title}</RouterLink>
+            {it.not_interested && (
+              <Badge variant="outline" className="whitespace-nowrap text-muted-foreground">
+                Not interested
+              </Badge>
+            )}
             {/* EPs and singles: how much of this record the library hasn't
                 got. Nothing missing earns no tag -- the absence is the
                 answer. */}
@@ -492,6 +509,37 @@ export default function ArtistDetail() {
       },
       meta: { width: "10.5rem", align: "center" as const },
     }),
+    dcol.display({
+      id: "more",
+      header: () => <span className="sr-only">More</span>,
+      cell: ({ row }) => {
+        const it = row.original.it;
+        if (!it.mbid) return null;
+        return (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="text-muted-foreground pointer-coarse:size-9"
+                aria-label={`More actions for ${it.title}`}
+              >
+                <LuEllipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {/* A remix album, instrumentals, a live record: not one to
+                  chase, so it leaves the counts and Missing. */}
+              <DropdownMenuItem onSelect={() => setNotInterested(it, !it.not_interested)}>
+                <LuBan />
+                {it.not_interested ? "Interested again" : "Not interested"}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        );
+      },
+      meta: { width: "2.5rem", align: "center" as const },
+    }),
   ];
 
   function renderTable(rows: DiscoRow[]) {
@@ -519,6 +567,26 @@ export default function ArtistDetail() {
 
   const following = sub === "subscribed" || sub === "notify";
   const notifyOn = sub === "notify";
+
+  function setNotInterested(item: DiscographyItem, on: boolean) {
+    if (!item.mbid) return;
+    qc.setQueryData<DiscographyResponse>(["discography", id], (prev) => {
+      if (!prev) return prev;
+      const groups = { ...prev.groups };
+      (Object.keys(groups) as (keyof typeof groups)[]).forEach((k) => {
+        groups[k] = groups[k].map((it) => (it.mbid === item.mbid ? { ...it, not_interested: on } : it));
+      });
+      return { ...prev, groups };
+    });
+    api
+      .setNotInterested(item.mbid, on)
+      .then(() => {
+        // The Artists list and Missing read cached counts: refresh them.
+        qc.invalidateQueries({ queryKey: ["artists"] });
+        qc.invalidateQueries({ queryKey: ["libraryGaps"] });
+      })
+      .catch(() => qc.invalidateQueries({ queryKey: ["discography", id] }));
+  }
 
   function toggleOwned(item: DiscographyItem, owned: boolean) {
     // Optimistically flip the flag in the cached discography, then persist.
@@ -830,6 +898,7 @@ export default function ArtistDetail() {
           <TableActionBar open={selCount > 0} count={selCount} onClear={() => setRowSelection({})}>
             <Button size="sm" variant="outline" onClick={() => bulkOwned(true)}>Mark owned</Button>
             <Button size="sm" variant="outline" onClick={() => bulkOwned(false)}>Mark not owned</Button>
+            <Button size="sm" variant="outline" onClick={() => bulkNotInterested(true)}>Not interested</Button>
           </TableActionBar>
 
           <Accordion type="multiple" defaultValue={openCats}>
