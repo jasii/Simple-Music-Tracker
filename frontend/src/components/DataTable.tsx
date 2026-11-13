@@ -34,6 +34,8 @@ declare module "@tanstack/react-table" {
   interface ColumnMeta<TData extends RowData, TValue> {
     width?: string;
     align?: "start" | "center" | "end";
+    /** Hidden below md: the row shows it some other way on a phone. */
+    phoneHidden?: boolean;
   }
 }
 
@@ -43,6 +45,7 @@ const stickyFirst = "max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-backgroun
 
 const alignCls = (a?: "start" | "center" | "end") =>
   a === "center" ? "text-center" : a === "end" ? "text-right" : "";
+const phoneCls = (hidden?: boolean) => (hidden ? " max-md:hidden" : "");
 
 export interface PageSizeOption {
   label: string;
@@ -171,7 +174,7 @@ export function DataTable<T>({
                   <TableHead
                     key={header.id}
                     style={meta?.width ? { width: meta.width } : undefined}
-                    className={(hi === 0 ? stickyFirst + " " : "") + alignCls(meta?.align)}
+                    className={(hi === 0 ? stickyFirst + " " : "") + alignCls(meta?.align) + phoneCls(meta?.phoneHidden)}
                     aria-sort={
                       canSort
                         ? sortDir === "asc"
@@ -217,7 +220,7 @@ export function DataTable<T>({
                 {row.getVisibleCells().map((cell, ci) => {
                   const meta = cell.column.columnDef.meta;
                   return (
-                    <TableCell key={cell.id} className={(ci === 0 ? stickyFirst + " " : "") + alignCls(meta?.align)}>
+                    <TableCell key={cell.id} className={(ci === 0 ? stickyFirst + " " : "") + alignCls(meta?.align) + phoneCls(meta?.phoneHidden)}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   );
