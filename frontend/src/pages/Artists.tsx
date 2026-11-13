@@ -12,6 +12,7 @@ import {
   useArtworkReviewCount,
 } from "../components/ArtworkReview";
 import { MergeSuggestions } from "../components/MergeSuggestions";
+import { FollowControl } from "../components/FollowControl";
 import { TableActionBar } from "../components/TableActionBar";
 import type { Artist, Stats, Subscription } from "../types";
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -19,6 +20,7 @@ import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -35,6 +37,7 @@ import {
   Settings2,
   Zap,
 } from "lucide-react";
+import { LuEllipsis, LuEyeOff } from "react-icons/lu";
 
 const PAGE_SIZES: PageSizeOption[] = [
   { label: "25", value: "25" },
@@ -402,58 +405,44 @@ export default function Artists() {
         const following = a.subscription === "subscribed" || a.subscription === "notify";
         const notifying = a.subscription === "notify";
         return (
-          <div className="flex items-center justify-end gap-1.5">
-            <Button
-              size="xs"
-              variant="outline"
-              aria-label={`${following ? "Unfollow" : "Follow"} ${a.name}`}
-              onClick={() => toggleSub(a, !following)}
-            >
-              {following ? "Following" : "Follow"}
-            </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="xs"
-                  variant={notifying ? "default" : "outline"}
-                  aria-pressed={notifying}
-                  aria-label={`${notifying ? "Stop notifying for" : "Notify for"} ${a.name}`}
-                  onClick={() => toggleNotify(a, !notifying)}
-                >
-                  {notifying ? "Notifying" : "Notify"}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {notifying
-                  ? `You'll be notified when ${a.name} releases something. Click to stop.`
-                  : `Get notified when ${a.name} releases something.`}
-              </TooltipContent>
-            </Tooltip>
-          </div>
+          <FollowControl
+            className="justify-end"
+            name={a.name}
+            following={following}
+            notifying={notifying}
+            onToggleFollow={() => toggleSub(a, !following)}
+            onToggleNotify={() => toggleNotify(a, !notifying)}
+          />
         );
       },
       meta: { width: "14rem", align: "end" },
     }),
     col.display({
-      id: "ignore",
-      header: "Ignore",
+      // Ignore lives behind "…": it's rare, and a visible button on every
+      // one of thousands of rows sat right beside Follow.
+      id: "more",
+      header: () => <span className="sr-only">More</span>,
       cell: ({ row }) => (
-        <Tooltip>
-          <TooltipTrigger asChild>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
-              className="text-muted-foreground"
-              aria-label={`Ignore ${row.original.name}`}
-              onClick={() => ignoreOne(row.original.id, row.original.name)}
+              className="text-muted-foreground pointer-coarse:size-9"
+              aria-label={`More actions for ${row.original.name}`}
             >
-              Ignore
+              <LuEllipsis />
             </Button>
-          </TooltipTrigger>
-          <TooltipContent>Hide this artist (undo from the toast, or restore on the Ignored page)</TooltipContent>
-        </Tooltip>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => ignoreOne(row.original.id, row.original.name)}>
+              <LuEyeOff />
+              Ignore artist
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       ),
-      meta: { width: "4.5rem", align: "center" },
+      meta: { width: "2.5rem", align: "center" },
     }),
   ];
 

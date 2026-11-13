@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { Link as RouterLink } from "react-router-dom";
-import { LuBell, LuBellRing } from "react-icons/lu";
 import { api } from "../api";
+import { FollowControl } from "../components/FollowControl";
 import { useNav } from "../nav";
 import { AlbumArt } from "../components/AlbumArt";
 import { DataTable, type PageSizeOption } from "../components/DataTable";
@@ -12,7 +12,6 @@ import type { Artist, UpcomingRelease } from "../types";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 
 const PAGE_SIZES: PageSizeOption[] = [
   { label: "25", value: "25" },
@@ -141,30 +140,14 @@ export default function Following() {
         const a = row.original;
         const on = a.subscription === "notify";
         return (
-          <div className="flex items-center justify-end gap-1.5">
-            <Button size="xs" variant="outline" aria-label={`Unfollow ${a.name}`} onClick={() => unfollow(a.id)}>Following</Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* Labelled rather than a bare bell: two icon buttons side by
-                    side said nothing about which state they were in. */}
-                <Button
-                  aria-label={on ? "Notifications on for this artist" : "Notify me about this artist"}
-                  aria-pressed={on}
-                  size="xs"
-                  variant={on ? "default" : "outline"}
-                  onClick={() => setNotify(a.id, !on)}
-                >
-                  {on ? <LuBellRing /> : <LuBell />}
-                  {on ? "Notifying" : "Notify"}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {on
-                  ? `You'll be notified when ${a.name} releases something. Click to stop.`
-                  : `Get notified when ${a.name} releases something.`}
-              </TooltipContent>
-            </Tooltip>
-          </div>
+          <FollowControl
+            className="justify-end"
+            name={a.name}
+            following
+            notifying={on}
+            onToggleFollow={() => unfollow(a.id)}
+            onToggleNotify={() => setNotify(a.id, !on)}
+          />
         );
       },
       meta: { width: "14rem", align: "end" },

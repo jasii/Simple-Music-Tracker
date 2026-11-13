@@ -18,9 +18,30 @@ function TooltipProvider({
   )
 }
 
+// Touch screens have no hover, so a tooltip there only flashes open on a tap
+// and vanishes again. Every trigger is labelled (aria-label or its own text),
+// so on those devices tooltips simply stay closed.
+const NO_HOVER = "(hover: none)"
+
+function useNoHover() {
+  return React.useSyncExternalStore(
+    (onChange) => {
+      const mq = window.matchMedia(NO_HOVER)
+      mq.addEventListener("change", onChange)
+      return () => mq.removeEventListener("change", onChange)
+    },
+    () => window.matchMedia(NO_HOVER).matches,
+    () => false
+  )
+}
+
 function Tooltip({
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
+  const noHover = useNoHover()
+  if (noHover && props.open === undefined) {
+    return <TooltipPrimitive.Root data-slot="tooltip" {...props} open={false} />
+  }
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
