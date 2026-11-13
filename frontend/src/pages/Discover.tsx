@@ -197,6 +197,9 @@ function remember(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* not remembered */ }
 }
 
+// How many past weeks "Show past weeks" reaches back; 0 is all of them.
+const PAST_WEEK_CHOICES = [[1, "1"], [2, "2"], [4, "4"], [8, "8"], [0, "All"]] as const;
+
 // Release types the Filters menu can switch off, as the feed labels them.
 const RELEASE_TYPES = [["album", "Albums"], ["ep", "EPs"], ["single", "Singles"]] as const;
 const releaseType = (r: { primary_type?: string | null }) => (r.primary_type || "album").toLowerCase();
@@ -289,7 +292,10 @@ export default function Discover() {
   );
   const [tab, setTab] = useState<string>(() => stored("discoverTab", "releases"));
   // Agenda only: whether weeks before the current one are shown.
-  const [showPast, setShowPast] = useState<boolean>(() => stored("discoverShowPast", "true") !== "false");
+  // Past weeks start hidden; when shown, only this many back (0 = all).
+  // New keys, so an old "show past weeks" choice doesn't carry over.
+  const [showPast, setShowPast] = useState<boolean>(() => stored("discoverShowPastWeeks", "false") === "true");
+  const [pastWeeks, setPastWeeks] = useState<number>(() => Number(stored("discoverPastWeeks", "2")) || 0);
   // Hide artists already followed. Artists followed *during this session* stay
   // visible (so the "Following" confirmation isn't yanked away mid-click);
   // they drop out on the next feed load.
@@ -417,7 +423,11 @@ export default function Discover() {
   }
   function changeShowPast(v: boolean) {
     setShowPast(v);
-    remember("discoverShowPast", String(v));
+    remember("discoverShowPastWeeks", String(v));
+  }
+  function changePastWeeks(n: number) {
+    setPastWeeks(n);
+    remember("discoverPastWeeks", String(n));
   }
   function changeHideFollowed(v: boolean) {
     setHideFollowed(v);
@@ -573,17 +583,18 @@ export default function Discover() {
       return !want.length || want.some((g) => have.has(g));
     });
   }, [unfiltered, genres, hideGenres]);
-  // Agenda list with past weeks optionally dropped. Undated ("TBA") items stay;
-  // the cutoff is the start of the current week, matching the Agenda buckets.
+  // Agenda list with past weeks dropped, or all but the last *pastWeeks* of
+  // them. Undated ("TBA") items stay; the cutoff is the start of a week,
+  // matching the Agenda buckets.
   const agendaItems = useMemo(() => {
-    if (showPast) return visible;
+    if (showPast && pastWeeks === 0) return visible;
     const cutoff = new Date();
     cutoff.setHours(0, 0, 0, 0);
-    cutoff.setDate(cutoff.getDate() - cutoff.getDay());
+    cutoff.setDate(cutoff.getDate() - cutoff.getDay() - (showPast ? pastWeeks * 7 : 0));
     return visible.filter(
       (r) => !r.normalized_date || new Date(r.normalized_date + "T00:00:00") >= cutoff,
     );
-  }, [visible, showPast]);
+  }, [visible, showPast, pastWeeks]);
   // The list in the order it's shown: by date (the agenda's order), or ranked.
   const listed = useMemo(() => {
     if (sort === "date") return agendaItems;
@@ -604,7 +615,7 @@ export default function Discover() {
   }, [shownList, rowPlayer.activeKey]);
   const drawn = useDrawnRows(
     shownList.length,
-    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${[...hiddenTypes].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${showPast}`,
+    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${[...hiddenTypes].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${showPast}|${pastWeeks}`,
     playingAt,
   );
 
@@ -645,7 +656,7 @@ export default function Discover() {
     (hideOwned ? 1 : 0) +
     (hideHeard ? 1 : 0) +
     RELEASE_TYPES.filter(([t]) => hiddenTypes.has(t)).length +
-    (view === "agenda" && !showPast ? 1 : 0) +
+    (view === "agenda" && showPast ? 1 : 0) +
     configuredSources.filter((s) => hidden.has(s.key as string)).length;
 
   // Live status line: counts reflect the source checkboxes (client-side filter),
@@ -811,6 +822,29 @@ export default function Discover() {
                   >
                     Show past weeks
                   </DropdownMenuCheckboxItem>
+                )}
+                {view === "agenda" && showPast && (
+                  // How far back, right under the switch. Plain buttons, so
+                  // picking one leaves the menu open.
+                  <div role="radiogroup" aria-label="Past weeks to show" className="flex gap-1 px-2 pt-0.5 pb-1.5 pl-8">
+                    {PAST_WEEK_CHOICES.map(([n, label]) => (
+                      <button
+                        key={n}
+                        type="button"
+                        role="radio"
+                        aria-checked={pastWeeks === n}
+                        onClick={() => changePastWeeks(n)}
+                        className={
+                          "min-w-8 rounded-md border px-2 py-0.5 text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
+                          (pastWeeks === n
+                            ? "border-foreground/40 bg-accent text-foreground"
+                            : "border-transparent text-muted-foreground hover:text-foreground")
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel>Release types</DropdownMenuLabel>
