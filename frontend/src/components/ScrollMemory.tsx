@@ -11,6 +11,7 @@
 // A new page (a link, not back/forward) starts at the top.
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { onPageScroll, scrollRoom, scrollToY, scrollTop } from "../lib/scrollRoot";
 
 type Entry = { pathname: string; search: string };
 
@@ -58,11 +59,11 @@ function restore(y: number) {
   let settled = 0;
   const tick = () => {
     if (stopped) return;
-    const room = document.documentElement.scrollHeight - window.innerHeight;
-    window.scrollTo(0, Math.min(y, Math.max(0, room)));
+    const room = scrollRoom();
+    scrollToY(Math.min(y, Math.max(0, room)));
     // Reached, and held for a few frames (late images and rows can still
     // shift things): done.
-    if (room >= y && Math.abs(window.scrollY - y) < 2) settled += 1;
+    if (room >= y && Math.abs(scrollTop() - y) < 2) settled += 1;
     else settled = 0;
     if (settled < 10 && Date.now() < until) requestAnimationFrame(tick);
     else events.forEach((e) => window.removeEventListener(e, stop));
@@ -93,7 +94,7 @@ export function ScrollMemory() {
       const y = positions[location.key];
       if (y) restore(y);
     } else if (navType === "PUSH") {
-      window.scrollTo(0, 0);
+      scrollToY(0);
     }
   }, [location.key, location.pathname, location.search, navType]);
 
@@ -110,14 +111,14 @@ export function ScrollMemory() {
         // page scrolled to the top, or clamped shorter) must not overwrite
         // where this page was left.
         if (current?.key !== key) return;
-        positions[key] = window.scrollY;
+        positions[key] = scrollTop();
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => write(POSITIONS_KEY, positions), 300);
       });
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
+    const unlisten = onPageScroll(onScroll);
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      unlisten();
       cancelAnimationFrame(frame);
       clearTimeout(saveTimer);
       write(POSITIONS_KEY, positions);

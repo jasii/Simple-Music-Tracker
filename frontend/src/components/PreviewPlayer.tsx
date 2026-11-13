@@ -633,7 +633,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
       {current && (
         <div
           ref={barRef}
-          className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur"
+          className="fixed inset-x-0 bottom-[var(--tabbar-h)] z-20 border-t bg-background/95 px-4 pt-2 pb-2 backdrop-blur sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
           <div className="mx-auto flex max-w-[60rem] flex-wrap items-center gap-x-3 gap-y-1">
             <div className="min-w-[8rem] flex-1">

@@ -126,4 +126,18 @@
   html {
     scrollbar-color: var(--muted) transparent;
   }
+  /* Height of the phone tab bar (Layout's MobileTabBar); 0 where the nav sits
+     in the header. Fixed bottom UI (the player, the bulk-action bar) stacks on
+     top of it. */
+  :root {
+    /* Less 1rem of the bottom inset: Firefox on Android reports the gesture
+       bar's inset while drawing its own strip under the page, so the full
+       inset doubled the gap; an iPhone's home indicator still clears. */
+    --tabbar-h: calc(3.5rem + max(0px, env(safe-area-inset-bottom) - 1rem));
+  }
+  @media (width >= 40rem) {
+    :root {
+      --tabbar-h: 0px;
+    }
+  }
 }

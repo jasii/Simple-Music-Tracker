@@ -7,7 +7,7 @@ import {
   LuDownload,
   LuEllipsis,
   LuEyeOff,
-  LuListFilter,
+  LuListFilter, LuListMusic,
   LuLoaderCircle,
   LuPause,
   LuPlay,
@@ -16,7 +16,6 @@ import {
 } from "react-icons/lu";
 import { toast } from "sonner";
 import { api } from "../api";
-import { PrewarmNotice } from "../components/PrewarmNotice";
 import { AlbumArt } from "../components/AlbumArt";
 import { ArtistLink, linkArtistNames, useOpenArtist } from "../components/ArtistLink";
 import type {
@@ -206,6 +205,53 @@ function remember(key: string, value: string) {
 }
 
 /** Has this element come near the screen yet? Stays true once it has. */
+// Discover can list hundreds of releases, each with its cover and source
+// icons; drawing them all at once made switching to and from the page slow
+// (on a phone, seconds). It draws this many, then more as you near the end.
+const PAGE_ROWS = 30;
+// Remembered across visits, so coming back to the page (and its scroll
+// position) finds as many rows drawn as when you left.
+let drawnRows = PAGE_ROWS;
+
+/**
+ * How many of a long list to draw: *PAGE_ROWS* at first, another batch each
+ * time the returned sentinel comes within a couple of screens of view. *reset*
+ * starts over (a new filter or sort); *need* is a row index that must be drawn
+ * (the one playing, as the player walks down the list).
+ */
+function useDrawnRows(total: number, reset: unknown, need: number) {
+  const [count, setCount] = useState(drawnRows);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    setCount(PAGE_ROWS);
+  }, [reset]);
+  useEffect(() => {
+    if (need >= count) setCount(need + PAGE_ROWS);
+  }, [need, count]);
+  useEffect(() => {
+    drawnRows = count;
+  }, [count]);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const more = count < total;
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !more || typeof IntersectionObserver === "undefined") return;
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setCount((n) => n + PAGE_ROWS);
+      },
+      { rootMargin: "1500px 0px" },
+    );
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [more, count]);
+  return { count, sentinel, more };
+}
+
 function useSeen<T extends Element>() {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);
@@ -539,6 +585,17 @@ export default function Discover() {
     );
   }, [agendaItems, sort]);
   const playRows = useMemo(() => listed.filter((r) => r.artist).map(toPlayRow), [listed]);
+  // Draw the list a batch at a time (see useDrawnRows).
+  const shownList = sort === "date" ? agendaItems : listed;
+  const playingAt = useMemo(() => {
+    const key = rowPlayer.activeKey;
+    return key ? shownList.findIndex((r) => toPlayRow(r).key === key) : -1;
+  }, [shownList, rowPlayer.activeKey]);
+  const drawn = useDrawnRows(
+    shownList.length,
+    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${showPast}`,
+    playingAt,
+  );
 
   // Genre lookup for the rows that have none, when a genre filter is in use.
   const filtering = genres.length > 0 || hideGenres.length > 0;
@@ -627,11 +684,13 @@ export default function Discover() {
 
   return (
     <div>
-      <PrewarmNotice />
       <Tabs value={tab} onValueChange={changeTab}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Discover</h1>
-          <TabsList>
+          {/* On a phone the tabs get their own row and scroll sideways, with
+              the edges faded so the cut-off tab reads as "more this way". */}
+          <div className="-mx-4 w-[calc(100%+2rem)] overflow-x-auto px-4 [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-1.5rem),transparent)] [scrollbar-width:none] sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0 sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
+          <TabsList className="w-max">
             <TabsTrigger value="releases">New Releases</TabsTrigger>
             <TabsTrigger value="saved">
               Saved{saved?.items.length ? ` (${saved.items.length})` : ""}
@@ -639,6 +698,7 @@ export default function Discover() {
             <TabsTrigger value="similar">Similar Artists</TabsTrigger>
             <TabsTrigger value="scrobbles">Your Last.fm</TabsTrigger>
           </TabsList>
+          </div>
         </div>
         {!nav.hide_page_descriptions && (
           <p className="text-muted-foreground">Find new music to track that may not be in your library yet.</p>
@@ -646,6 +706,9 @@ export default function Discover() {
 
         <TabsContent value="releases" className="mt-1">
           <div className="mb-2 flex flex-wrap items-center justify-end gap-2 text-sm">
+            {/* Genre pickers share one full-width row on a phone, so the
+                toolbar is two rows there instead of three staggered ones. */}
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto [&>*]:min-w-0">
             <GenrePicker
               anchor={genreAnchor}
               options={genreLabels}
@@ -662,6 +725,7 @@ export default function Discover() {
               onChange={changeHideGenres}
               placeholder="Hide genres"
             />
+            </div>
             {filtering && (
               <Button size="xs" variant="ghost" onClick={() => { changeGenres([]); changeHideGenres([]); }}>
                 Clear genres
@@ -754,7 +818,11 @@ export default function Discover() {
             {view === "agenda" && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button size="sm" variant="outline">Playback</Button>
+                  <Button size="sm" variant="outline" aria-label="Playback">
+                    <LuListMusic />
+                    {/* Icon only on a phone, so the toolbar stays two rows. */}
+                    <span className="hidden sm:inline">Playback</span>
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="w-64">
                   <DropdownMenuCheckboxItem
@@ -807,9 +875,19 @@ export default function Discover() {
               renderEvent={(r, k) => <CalEvent key={k} r={r} hidden={hidden} />}
             />
           ) : sort === "date" ? (
-            <Agenda items={agendaItems} renderItem={(r, k) => renderRow(r, k)} emptyMsg={emptyState} />
+            <>
+              <Agenda
+                items={agendaItems.slice(0, drawn.count)}
+                renderItem={(r, k) => renderRow(r, k)}
+                emptyMsg={emptyState}
+              />
+              {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
+            </>
           ) : listed.length ? (
-            <div className="flex flex-col">{listed.map((r, k) => renderRow(r, k, true))}</div>
+            <div className="flex flex-col">
+              {listed.slice(0, drawn.count).map((r, k) => renderRow(r, k, true))}
+              {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
+            </div>
           ) : (
             emptyState
           )}

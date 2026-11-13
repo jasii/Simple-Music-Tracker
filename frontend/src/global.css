@@ -9,6 +9,21 @@ body,
 body {
   margin: 0;
 }
+/* On a phone the document itself never scrolls: Layout's #scroll-root does
+   (see lib/scrollRoot.ts). That keeps the browser's toolbar from sliding, which
+   is what made the fixed tab bar jump in Firefox on Android. */
+@media (width < 40rem) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+  html,
+  body,
+  #root {
+    min-height: 0;
+  }
+}
 /* Paint AMOLED black on <html> too (covers overscroll past the body). The body
    background itself comes from the shadcn base layer (bg-background). */
 html.dark,
