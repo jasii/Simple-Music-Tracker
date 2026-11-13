@@ -368,8 +368,11 @@ def _worker():
             # Run the refresh in a helper thread so we can bound how long it may
             # take; join() returns early if it finishes, or on timeout.
             box = {}
+            # Bound now, not looked up when the refresh returns: one that
+            # outlives the timeout would otherwise write into the next
+            # artist's box.
             job = threading.Thread(
-                target=lambda: box.__setitem__("result", refresh_artist(artist_id)),
+                target=lambda box=box, aid=artist_id: box.__setitem__("result", refresh_artist(aid)),
                 daemon=True,
             )
             job.start()

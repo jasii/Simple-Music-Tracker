@@ -1,0 +1,78 @@
+"""Shared test setup.
+
+Each test gets its own empty database (a temp file), and the app is imported
+with SMT_NO_BACKGROUND=1 so no scheduler or warm-up thread starts. Both env
+vars must be set before anything under app/ is imported.
+"""
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+os.environ["SMT_NO_BACKGROUND"] = "1"
+os.environ.setdefault("SMT_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="smt-boot-"), "boot.db"))
+sys.path.insert(0, str(ROOT))
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def db(tmp_path, monkeypatch):
+    """A fresh, initialised database for every test."""
+    from app import db as dbmod
+
+    monkeypatch.setattr(dbmod, "DB_PATH", str(tmp_path / "tracker.db"))
+    dbmod.invalidate_settings_cache()
+    dbmod._joint_cache.update(at=0.0, map={})
+    dbmod.init_db()
+    yield dbmod
+    dbmod.invalidate_settings_cache()
+
+
+@pytest.fixture()
+def client():
+    from app.main import app
+
+    app.config["TESTING"] = True
+    return app.test_client()
+
+
+@pytest.fixture()
+def make_artist(db):
+    """make_artist(name, subscription="subscribed", track_count=10) -> id"""
+
+    def make(name, subscription="subscribed", track_count=10, monitor_types="album,ep", mbid=None):
+        conn = db.get_connection()
+        try:
+            cur = conn.execute(
+                "INSERT INTO artists (name, sort_name, subscription, track_count, monitor_types, mbid) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (name, name.lower(), subscription, track_count, monitor_types, mbid),
+            )
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+    return make
+
+
+@pytest.fixture()
+def make_release(db):
+    """make_release(artist_id, title, release_date, mbid=None, primary_type="Album") -> id"""
+
+    def make(artist_id, title, release_date, mbid=None, primary_type="Album"):
+        conn = db.get_connection()
+        try:
+            cur = conn.execute(
+                "INSERT INTO releases (artist_id, title, release_date, mbid, primary_type) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (artist_id, title, release_date, mbid, primary_type),
+            )
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+    return make

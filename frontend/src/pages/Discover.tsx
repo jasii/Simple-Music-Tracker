@@ -33,6 +33,7 @@ import { useNav } from "../nav";
 import { Agenda, Calendar, ViewToggle } from "../components/RelView";
 import { useAppEvent } from "../lib/events";
 import { useRowPlayer, type PlayRow, type Starting } from "../lib/listPlay";
+import { weekStart } from "../lib/weeks";
 import { FollowControl } from "../components/FollowControl";
 import {
   continueOn,
@@ -597,9 +598,7 @@ export default function Discover() {
   // matching the Agenda buckets.
   const agendaItems = useMemo(() => {
     if (showPast && weeksBack === 0) return visible;
-    const cutoff = new Date();
-    cutoff.setHours(0, 0, 0, 0);
-    cutoff.setDate(cutoff.getDate() - cutoff.getDay() - (showPast ? weeksBack * 7 : 0));
+    const cutoff = weekStart(showPast ? weeksBack : 0);
     return visible.filter(
       (r) => !r.normalized_date || new Date(r.normalized_date + "T00:00:00") >= cutoff,
     );
@@ -1573,7 +1572,7 @@ function SimilarRankings() {
   const genreAnchor = useComboboxAnchor();
   const rowPlayer = useRowPlayer();
 
-  const ranked = data?.artists ?? [];
+  const ranked = useMemo(() => data?.artists ?? [], [data]);
   // Genre -> how many ranked artists carry it, most common first: the filter
   // options, and a hint at what the list is actually made of.
   const genreCounts = useMemo(() => {
@@ -1796,6 +1795,16 @@ function Scrobbles() {
     try { localStorage.setItem("discoverScrobbleUnowned", String(v)); } catch {}
   }
 
+  const artists = (data?.artists ?? []).filter((a) => !justIgnored.has(a.name.toLowerCase()));
+  const playRows: PlayRow[] = artists.map((a) => ({
+    key: "lastfm:" + a.name.toLowerCase(),
+    artist: a.name,
+    artistId: a.artist_id,
+    topTracksOnly: true,
+  }));
+  // Above the early return below: useDrawnRows is a hook. A thousand rows is
+  // too many to draw at once.
+  const drawn = useDrawnRows(artists.length, `${period}|${unowned}`, -1);
   if (data && !data.configured) {
     return (
       <p className="text-muted-foreground">
@@ -1806,15 +1815,6 @@ function Scrobbles() {
       </p>
     );
   }
-  const artists = (data?.artists ?? []).filter((a) => !justIgnored.has(a.name.toLowerCase()));
-  const playRows: PlayRow[] = artists.map((a) => ({
-    key: "lastfm:" + a.name.toLowerCase(),
-    artist: a.name,
-    artistId: a.artist_id,
-    topTracksOnly: true,
-  }));
-  // A thousand rows is too many to draw at once (see useDrawnRows).
-  const drawn = useDrawnRows(artists.length, `${period}|${unowned}`, -1);
   // Off the list at once, with an Undo. The rule is the same one New Releases
   // uses, so the artist leaves that feed too; it's listed (and removable)
   // under Settings > Discovery.

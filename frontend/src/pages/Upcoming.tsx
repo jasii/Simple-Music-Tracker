@@ -4,6 +4,8 @@ import { Link as RouterLink } from "react-router-dom";
 import { api } from "../api";
 import { AlbumArt } from "../components/AlbumArt";
 import type { UpcomingRelease } from "../types";
+import { mergeShared, type UpcomingRow } from "../lib/upcoming";
+import { isoDay, weekStart } from "../lib/weeks";
 import { useNav } from "../nav";
 import { Agenda, Calendar, ViewToggle } from "../components/RelView";
 import { usePreviewPlayer } from "../components/PreviewPlayer";
@@ -183,31 +185,6 @@ function HypeButtons() {
   );
 }
 
-// A release by two artists you follow ("Aesop Rock × Blockhead") arrives once
-// per artist. Rows sharing a MusicBrainz release group (else title and date)
-// show once, with the other artists alongside. The same artist's record listed
-// twice (two release groups) shows once too.
-type UpcomingRow = UpcomingRelease & { coArtists?: { id: number; name: string }[] };
-
-function mergeShared(items: UpcomingRelease[]): UpcomingRow[] {
-  const out: UpcomingRow[] = [];
-  const seen = new Map<string, UpcomingRow>();
-  for (const it of items) {
-    // Either key finds it: MusicBrainz sometimes holds one record as two
-    // release groups, which still share a title and a date.
-    const keys = [it.mbid ? `mb:${it.mbid}` : "", `t:${it.title.toLowerCase()}|${it.normalized_date}`].filter(Boolean);
-    const lead = keys.map((k) => seen.get(k)).find(Boolean);
-    if (!lead) {
-      const row: UpcomingRow = { ...it };
-      keys.forEach((k) => seen.set(k, row));
-      out.push(row);
-    } else if (lead.artist_id !== it.artist_id && !lead.coArtists?.some((a) => a.id === it.artist_id)) {
-      lead.coArtists = [...(lead.coArtists ?? []), { id: it.artist_id, name: it.artist_name }];
-    }
-  }
-  return out;
-}
-
 function toPlayRow(r: UpcomingRelease): PlayRow {
   return {
     key: `upcoming:${r.artist_name.toLowerCase()}|${r.title.toLowerCase()}`,
@@ -328,10 +305,7 @@ export default function Upcoming() {
   }
   const from = useMemo(() => {
     if (!pastWeeks) return null;
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() - d.getDay() - pastWeeks * 7);
-    return d.toISOString().slice(0, 10);
+    return isoDay(weekStart(pastWeeks));
   }, [pastWeeks]);
   const [view, setView] = useState<"agenda" | "calendar">(() => {
     try {
@@ -348,7 +322,7 @@ export default function Upcoming() {
     queryKey: rangeFrom ? ["upcomingReleases", rangeFrom] : ["upcomingReleases"],
     queryFn: () =>
       (rangeFrom
-        ? api.upcomingRange(rangeFrom, new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10))
+        ? api.upcomingRange(rangeFrom, isoDay(new Date(Date.now() + 366 * 86400000)))
         : api.upcomingReleases()
       ).then((d) => d.releases || []),
   });

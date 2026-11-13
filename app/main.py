@@ -33,7 +33,6 @@ from . import (
     artistart,
     artwork,
     calendar_feed,
-    critics,
     db,
     digest,
     downloads,
@@ -82,18 +81,21 @@ app = Flask(__name__)
 # Initialise database and start the background scheduler at import time so it
 # works under any WSGI server as well as the built-in dev server.
 db.init_db()
-tracker.start_worker()
-scheduler.start()
-# Pick a similar-artist library scan (and genre lookup) back up if a restart
-# killed one mid-run.
-similar_scan.maybe_resume()
-similar_enrich.maybe_resume()
-# Build the missing/incomplete table in the background if it's stale, so the first
-# visit to the Missing page doesn't pay for it.
-gaps.rebuild_async()
-# Same for artwork: a page of fifty artists shouldn't mean fifty downloads
-# happening while someone waits.
-artcache.start()
+# SMT_NO_BACKGROUND=1 (the test suite) imports the app without the scheduler,
+# the refresh worker or any warm-up thread: tests drive those directly.
+if os.environ.get("SMT_NO_BACKGROUND") != "1":
+    tracker.start_worker()
+    scheduler.start()
+    # Pick a similar-artist library scan (and genre lookup) back up if a
+    # restart killed one mid-run.
+    similar_scan.maybe_resume()
+    similar_enrich.maybe_resume()
+    # Build the missing/incomplete table in the background if it's stale, so
+    # the first visit to the Missing page doesn't pay for it.
+    gaps.rebuild_async()
+    # Same for artwork: a page of fifty artists shouldn't mean fifty downloads
+    # happening while someone waits.
+    artcache.start()
 
 VALID_STATES = {"none", "subscribed", "notify"}
 
@@ -3219,7 +3221,7 @@ def api_settings():
             pwd = (value or "").strip()
             if pwd:
                 salt = secrets.token_hex(8)
-                token = hashlib.md5((pwd + salt).encode("utf-8")).hexdigest()
+                token = hashlib.md5((pwd + salt).encode("utf-8")).hexdigest()  # noqa: S324 - the Subsonic auth scheme is md5(password + salt)
                 db.set_setting("subsonic_salt", salt)
                 db.set_setting("subsonic_token", token)
                 updated["subsonic_connected"] = True

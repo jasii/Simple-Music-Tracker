@@ -14,8 +14,6 @@ all of them nobody's business, so this source keeps only:
 The same feed also drives "New from your library" (librarynew.py).
 """
 
-import time
-from datetime import date
 
 from ... import db
 from . import DiscoveryPlugin, register

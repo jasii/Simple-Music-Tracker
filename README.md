@@ -492,3 +492,24 @@ Dockerfile, docker-compose.yml, docker-compose.example.yml, requirements.txt
 ## License
 
 [MIT](LICENSE)
+
+## Development
+
+Backend tests and lint (a temp database per test; no background jobs start):
+
+```sh
+uv venv .venv && uv pip install -p .venv/bin/python -r requirements-dev.txt
+.venv/bin/pytest -q
+.venv/bin/ruff check app tests
+```
+
+Frontend (from `frontend/`):
+
+```sh
+npm ci
+npx tsc -b      # typecheck
+npm run lint    # ESLint (hooks rules, unused code)
+npm test        # Vitest
+```
+
+CI runs all of these on Forgejo (`.forgejo/workflows/ci.yaml`).

@@ -1,0 +1,41 @@
+# Lint and test on every push and PR (Forgejo runner `unraid-dind`, label
+# `docker` = node:24-bookworm). The image build stays on GitHub
+# (.github/workflows/docker-publish.yml), which the Forgejo mirror triggers.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      # uv brings its own Python, so nothing depends on the image's system pip.
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Lint
+        run: uv run --python 3.11 --with-requirements requirements-dev.txt ruff check app tests
+      - name: Test
+        run: uv run --python 3.11 --with-requirements requirements-dev.txt pytest -q
+
+  frontend:
+    runs-on: docker
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc -b
+      - name: Lint
+        run: npm run lint
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npx vite build
