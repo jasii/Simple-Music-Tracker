@@ -3007,7 +3007,8 @@ def api_upcoming():
 def api_upcoming_releases():
     """Releases for followed artists within an explicit date range.
 
-    Params: from=YYYY-MM-DD (default today), to=YYYY-MM-DD (default +366 days).
+    Params: from=YYYY-MM-DD (default today; "history" = the History setting),
+    to=YYYY-MM-DD (default +366 days).
     Powers the agenda (week-by-week) and calendar views. Includes past dates
     when the range asks for them (so a calendar month grid can be filled).
     """
@@ -3019,7 +3020,13 @@ def api_upcoming_releases():
         except ValueError:
             return fallback
 
-    start = _parse(request.args.get("from"), today)
+    # from=history: as far back as Settings > Discovery "History (months)"
+    # keeps, for the calendar view's past months.
+    if request.args.get("from") == "history":
+        months = _discover_history_months()
+        start = _months_ago(months) if months else today
+    else:
+        start = _parse(request.args.get("from"), today)
     end = _parse(request.args.get("to"), today + timedelta(days=366))
     items = upcoming_between(start, end)
     return jsonify({

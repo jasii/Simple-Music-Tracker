@@ -323,12 +323,22 @@ export default function Upcoming() {
     d.setDate(d.getDate() - d.getDay() - pastWeeks * 7);
     return d.toISOString().slice(0, 10);
   }, [pastWeeks]);
+  const [view, setView] = useState<"agenda" | "calendar">(() => {
+    try {
+      return (localStorage.getItem("upcomingView") as "agenda" | "calendar") || "agenda";
+    } catch {
+      return "agenda";
+    }
+  });
+  // The calendar reaches back as far as History (Settings > Discovery) keeps,
+  // so earlier months can be browsed; the list uses the past-weeks choice.
+  const rangeFrom = view === "calendar" ? "history" : from;
   const { data: items } = useQuery({
     // The plain key is the one the nav prefetches; a past range is its own.
-    queryKey: from ? ["upcomingReleases", from] : ["upcomingReleases"],
+    queryKey: rangeFrom ? ["upcomingReleases", rangeFrom] : ["upcomingReleases"],
     queryFn: () =>
-      (from
-        ? api.upcomingRange(from, new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10))
+      (rangeFrom
+        ? api.upcomingRange(rangeFrom, new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10))
         : api.upcomingReleases()
       ).then((d) => d.releases || []),
   });
@@ -337,13 +347,6 @@ export default function Upcoming() {
       return new Set(JSON.parse(localStorage.getItem("upcomingHiddenTypes") || "[]"));
     } catch {
       return new Set();
-    }
-  });
-  const [view, setView] = useState<"agenda" | "calendar">(() => {
-    try {
-      return (localStorage.getItem("upcomingView") as "agenda" | "calendar") || "agenda";
-    } catch {
-      return "agenda";
     }
   });
 
