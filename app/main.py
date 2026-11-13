@@ -1432,6 +1432,9 @@ def api_set_album_owned(artist_id):
     rg_mbid = (payload.get("mbid") or "").strip() or None
     db.set_owned(artist_id, title, owned, rg_mbid)
     gaps.invalidate()
+    # Marked owned by hand: off the Wanted list too.
+    if owned:
+        wishlist.prune_owned()
     return jsonify({"title": title, "owned": owned})
 
 
@@ -3345,7 +3348,7 @@ def api_db_compact():
     return jsonify(db.compact())
 
 
-BACKUP_SECTIONS = ("settings", "artists", "artwork")
+BACKUP_SECTIONS = ("settings", "artists", "lists", "artwork")
 
 
 @app.route("/api/backup")
@@ -3354,6 +3357,7 @@ def api_backup():
 
     - settings: your settings
     - artists:  artist information (artists + tracked releases)
+    - lists:    Wanted, Discover ignores, not interested, album matches, heard
     - artwork:  the cached album-art/artist-image files on disk
     """
     requested = (request.args.get("sections") or "").strip()
@@ -3370,6 +3374,8 @@ def api_backup():
             z.writestr("settings.json", json.dumps(db.export_settings()))
         if "artists" in sections:
             z.writestr("artists.json", json.dumps(db.export_artists()))
+        if "lists" in sections:
+            z.writestr("lists.json", json.dumps(db.export_lists()))
         if "artwork" in sections:
             art = artwork.art_dir()
             for name in os.listdir(art):
@@ -3416,6 +3422,10 @@ def api_import():
                 if want("artists") and "artists.json" in names:
                     info = json.loads(z.read("artists.json"))
                     result.update(db.import_artists(info.get("artists"), info.get("releases")))
+                # After artists: album matches are looked up by artist name.
+                if want("lists") and "lists.json" in names:
+                    result["lists"] = db.import_lists(json.loads(z.read("lists.json")))
+                    gaps.invalidate()
                 art_names = [n for n in names if n.startswith("artwork/") and not n.endswith("/")]
                 if want("artwork") and art_names:
                     art = artwork.art_dir()

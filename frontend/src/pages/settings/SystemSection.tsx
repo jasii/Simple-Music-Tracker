@@ -87,8 +87,8 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
   const [compactResult, setCompactResult] = useState("");
   const [calendarUrl, setCalendarUrl] = useState("");
   const [calendarResult, setCalendarResult] = useState("");
-  const [backupSections, setBackupSections] = useState(new Set(["settings", "artists", "artwork"]));
-  const [importSections, setImportSections] = useState(new Set(["settings", "artists", "artwork"]));
+  const [backupSections, setBackupSections] = useState(new Set(["settings", "artists", "lists", "artwork"]));
+  const [importSections, setImportSections] = useState(new Set(["settings", "artists", "lists", "artwork"]));
   const [importResult, setImportResult] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -173,6 +173,11 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
         if ("settings" in c) parts.push(c.settings + " settings");
         if ("artists" in c) parts.push(c.artists + " artists");
         if ("releases" in c) parts.push(c.releases + " releases");
+        if ("lists" in c) {
+          const l = c.lists as Record<string, number>;
+          const n = Object.values(l).reduce((a, b) => a + b, 0);
+          parts.push(`${n} list entries${l.wishlist ? ` (${l.wishlist} wanted)` : ""}`);
+        }
         if ("artwork" in c) parts.push(c.artwork + " artwork files");
         setImportResult(`Imported ${parts.join(", ") || "nothing"}. Reloading...`);
         setTimeout(() => window.location.reload(), 1000);
@@ -318,7 +323,7 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
         <Legend>Backup &amp; restore</Legend>
         <Hint>A backup is a ZIP file. Choose what to include (default: everything).</Hint>
         <div className="flex flex-wrap gap-4">
-          {[["settings", "Settings"], ["artists", "Artist information"], ["artwork", "Artwork"]].map(([v, l]) => (
+          {[["settings", "Settings"], ["artists", "Artist information"], ["lists", "Lists (Wanted, ignores, not interested, matches)"], ["artwork", "Artwork"]].map(([v, l]) => (
             <Check key={v} checked={backupSections.has(v)} onChange={(c) => toggleSet(setBackupSections, v, c)}>{l}</Check>
           ))}
         </div>
@@ -327,7 +332,7 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
         <Label htmlFor="backup-file">Restore from a backup file</Label>
         <div className="mt-1"><input ref={fileRef} id="backup-file" type="file" accept=".zip,application/zip,application/json,.json" /></div>
         <div className="mt-2 flex flex-wrap gap-4">
-          {[["settings", "Settings"], ["artists", "Artist information"], ["artwork", "Artwork"]].map(([v, l]) => (
+          {[["settings", "Settings"], ["artists", "Artist information"], ["lists", "Lists (Wanted, ignores, not interested, matches)"], ["artwork", "Artwork"]].map(([v, l]) => (
             <Check key={v} checked={importSections.has(v)} onChange={(c) => toggleSet(setImportSections, v, c)}>{l}</Check>
           ))}
         </div>

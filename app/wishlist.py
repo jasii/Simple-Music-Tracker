@@ -60,6 +60,40 @@ def run_due():
         _running.release()
 
 
+def prune_owned():
+    """Drop Wanted albums the library now has. Returns the ones removed.
+
+    Run after a library scan (and after marking an album owned by hand), with
+    the same matching the artist page's owned checks use, so an album leaves
+    Wanted exactly when it would show as owned there.
+    """
+    removed = []
+    conn = db.get_connection()
+    try:
+        ids = {r["name"].lower(): r["id"] for r in conn.execute("SELECT id, name FROM artists")}
+    finally:
+        conn.close()
+    indexes = {}
+    for item in db.list_wishlist():
+        aid = ids.get((item["artist"] or "").lower())
+        if aid is None:
+            continue
+        if aid not in indexes:
+            indexes[aid] = db.owned_index(aid)
+        rows, links = indexes[aid]
+        keys, _sources, _formats = db.match_owned(rows, links, item.get("mbid"), item["album"])
+        if keys:
+            db.remove_wishlist(item["id"])
+            removed.append(item)
+            notifier.notify(
+                "wanted_found",
+                f"Found: {item['artist']} - {item['album']}",
+                "An album on your Wanted list is in your library now, so it came off the list.",
+                url=_album_link(item),
+            )
+    return removed
+
+
 def run_due_async():
     """run_due in a daemon thread: a grab can take a Soulseek search's time."""
     threading.Thread(target=run_due, daemon=True).start()
