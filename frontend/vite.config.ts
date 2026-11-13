@@ -35,8 +35,9 @@ export default defineConfig(({ command }) => ({
       "/api": "http://127.0.0.1:8080",
       // Anchored: a bare "/art" prefix also catches /artists, which then
       // gets the backend's built page (and its service worker) instead of
-      // this dev server's.
-      "^/art/": "http://127.0.0.1:8080",
+      // this dev server's. The image proxy is /art?url=..., so "/art" then
+      // a query string or a slash, never more letters.
+      "^/art(?:[/?]|$)": "http://127.0.0.1:8080",
       // Static assets (vinyl.svg placeholder, service icons) live in app/static.
       "/static": "http://127.0.0.1:8080",
       "/manifest.webmanifest": "http://127.0.0.1:8080",

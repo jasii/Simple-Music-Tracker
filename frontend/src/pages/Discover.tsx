@@ -20,6 +20,7 @@ import { api } from "../api";
 import { AlbumArt } from "../components/AlbumArt";
 import { ArtistLink, linkArtistNames, useOpenArtist } from "../components/ArtistLink";
 import type {
+  Artist,
   DiscoverItem,
   DiscoverResponse,
   DiscoverSourceStatus,
@@ -1769,6 +1770,15 @@ function Scrobbles() {
   const [unowned, setUnowned] = useState<boolean>(() => {
     try { return localStorage.getItem("discoverScrobbleUnowned") !== "false"; } catch { return true; }
   });
+  const rowPlayer = useRowPlayer();
+  // The library's rows (same query the Artists page fills), for the owned /
+  // released counts on artists you already have.
+  const { data: library } = useQuery({
+    queryKey: ["artists", { filter: "" }],
+    queryFn: () => api.artists({}).then((d) => d.artists),
+    staleTime: 5 * 60_000,
+  });
+  const libraryById = useMemo(() => new Map((library ?? []).map((x) => [x.id, x])), [library]);
   const { data, isPending } = useQuery({
     queryKey: ["lastfmTop", period, unowned],
     queryFn: () => api.lastfmTopArtists(period, unowned),
@@ -1795,6 +1805,14 @@ function Scrobbles() {
     );
   }
   const artists = (data?.artists ?? []).filter((a) => !justIgnored.has(a.name.toLowerCase()));
+  const playRows: PlayRow[] = artists.map((a) => ({
+    key: "lastfm:" + a.name.toLowerCase(),
+    artist: a.name,
+    artistId: a.artist_id,
+    topTracksOnly: true,
+  }));
+  // A thousand rows is too many to draw at once (see useDrawnRows).
+  const drawn = useDrawnRows(artists.length, `${period}|${unowned}`, -1);
   // Off the list at once, with an Undo. The rule is the same one New Releases
   // uses, so the artist leaves that feed too; it's listed (and removable)
   // under Settings > Discovery.
@@ -1861,9 +1879,22 @@ function Scrobbles() {
         {unowned ? ", none of which are in your library" : ""}
       </p>
       <div className="divide-y">
-        {artists.map((a) => (
-          <ScrobbleRow key={a.name} a={a} onIgnore={() => ignore(a.name)} />
-        ))}
+        {artists.slice(0, drawn.count).map((a, i) => {
+          const row = playRows[i]!;
+          return (
+            <ScrobbleRow
+              key={a.name}
+              a={a}
+              owned={a.artist_id != null ? libraryById.get(a.artist_id) : undefined}
+              onIgnore={() => ignore(a.name)}
+              onPlay={() => rowPlayer.play(row, playRows)}
+              starting={rowPlayer.starting?.key === row.key}
+              active={rowPlayer.activeKey === row.key}
+              playing={rowPlayer.activeKey === row.key && rowPlayer.playing}
+            />
+          );
+        })}
+        {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
       </div>
       {!isPending && !artists.length && (
         <p className="text-muted-foreground">
@@ -1874,7 +1905,66 @@ function Scrobbles() {
   );
 }
 
-function ScrobbleRow({ a, onIgnore }: { a: LastfmArtist; onIgnore: () => void }) {
+// "Albums 3/10 · EPs 1/4" for an artist you have, the missing part in the
+// warning colour and linked to their page, where the gaps are listed.
+function OwnedSummary({ artist: x }: { artist: Artist }) {
+  const parts = (
+    [
+      ["Albums", x.owned_albums, x.disc_albums],
+      ["EPs", x.owned_eps, x.disc_eps],
+      ["Singles", x.owned_singles, x.disc_singles],
+    ] as const
+  ).filter(([, , total]) => !!total);
+  if (!parts.length) return null;
+  const missing = parts.reduce((n, [, owned, total]) => n + Math.max((total ?? 0) - (owned ?? 0), 0), 0);
+  return (
+    <p className="text-sm text-muted-foreground">
+      {parts.map(([label, owned, total], i) => (
+        <span key={label}>
+          {i > 0 && " · "}
+          {label} <span className="tabular-nums">{owned ?? 0}/{total}</span>
+        </span>
+      ))}
+      {missing > 0 && (
+        <>
+          {" · "}
+          <RouterLink to={`/artist/${x.id}`} className="text-warning hover:underline">
+            {missing} missing
+          </RouterLink>
+        </>
+      )}
+    </p>
+  );
+}
+
+function ScrobbleRow({
+  a,
+  owned,
+  onIgnore,
+  onPlay,
+  starting,
+  active,
+  playing,
+}: {
+  a: LastfmArtist;
+  /** The library's own row for this artist, when they're in it. */
+  owned?: Artist;
+  onIgnore: () => void;
+  onPlay: () => void;
+  starting: boolean;
+  active: boolean;
+  playing: boolean;
+}) {
+  // Last.fm stopped serving artist photos: look one up (the same queued
+  // lookup Similar Artists uses) once the row comes near the screen.
+  const [rowRef, seen] = useSeen<HTMLDivElement>();
+  const { data: info } = useQuery({
+    queryKey: ["similarInfo", a.name.toLowerCase()],
+    queryFn: () => queuedSimilarInfo(a.name),
+    staleTime: Infinity,
+    enabled: seen && !a.image_url && !owned?.image_url,
+  });
+  const playLabel = active && playing ? "Pause" : active ? "Resume" : `Play ${a.name}'s top tracks`;
   const [following, setFollowing] = useState(
     a.subscription === "subscribed" || a.subscription === "notify",
   );
@@ -1887,16 +1977,36 @@ function ScrobbleRow({ a, onIgnore }: { a: LastfmArtist; onIgnore: () => void })
       .finally(() => setBusy(false));
   }
   return (
-    <div className="flex items-center gap-3 py-2.5">
-      <AlbumArt src={a.image_url} boxSize="64px" rounded="md" />
+    <div
+      ref={rowRef}
+      className={
+        "-mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
+        (active ? " bg-primary/10 ring-1 ring-primary/40" : "")
+      }
+    >
+      <div className="relative flex-none">
+        <AlbumArt src={owned?.image_url || a.image_url || info?.image_url} boxSize="64px" rounded="md" />
+        <Button
+          size="icon-xs"
+          variant={active ? "default" : "secondary"}
+          aria-label={playLabel}
+          title={playLabel}
+          disabled={starting}
+          onClick={onPlay}
+          className="absolute right-1 bottom-1 rounded-full shadow-md"
+        >
+          {starting ? <LuLoaderCircle className="animate-spin" /> : active && playing ? <LuPause /> : <LuPlay />}
+        </Button>
+      </div>
       <div className="min-w-0 flex-1">
         <p className="font-semibold">
           <ArtistLink name={a.name} artistId={a.artist_id} />
         </p>
         <p className="text-sm text-muted-foreground">
           {a.playcount.toLocaleString()} plays
-          {a.owned ? " · in your library" : ""}
+          {a.owned && !owned ? " · in your library" : ""}
         </p>
+        {owned && <OwnedSummary artist={owned} />}
       </div>
       <div className="flex flex-none items-center gap-1">
         <FollowControl name={a.name} following={following} busy={busy} onToggleFollow={toggleFollow} />

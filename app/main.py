@@ -2476,14 +2476,17 @@ def api_lastfm_top_artists():
     a few hours, so switching periods is cheap.
     """
     period = request.args.get("period") or "overall"
+    unowned = request.args.get("unowned") == "1"
+    # Asking for the ones not in the library digs deeper (up to Last.fm's
+    # 1000): most of a top 200 is usually owned, which left a handful.
     try:
-        limit = min(int(request.args.get("limit", 200)), 1000)
+        limit = min(int(request.args.get("limit", 1000 if unowned else 200)), 1000)
     except ValueError:
         limit = 200
     artists = lastfm.top_artists(period=period, limit=limit)
     _attach_local_artist_ids(artists)
-    if request.args.get("unowned") == "1":
-        artists = [a for a in artists if not a.get("owned")]
+    if unowned:
+        artists = [a for a in artists if not a.get("owned") and not _credit_owned(a.get("name"))]
     # Artists ignored on Discover (a podcast, a band's old name) stay out of
     # this list too.
     ignored, _albums = db.discover_ignore_sets()
@@ -2628,6 +2631,23 @@ def api_similar_enrich():
 @app.route("/api/similar/enrich/status")
 def api_similar_enrich_status():
     return jsonify(similar_enrich.get_state())
+
+
+def _credit_owned(name):
+    """Is any act in a joint credit ("Moby & India Carney", "DJ Snake with
+    Bantu") in the library? Last.fm counts those plays under the full credit,
+    which reads as an artist you don't own when you have the lead act."""
+    parts = names.split_credit(name)
+    # A long guest list ("Gorillaz feat. A, B, C and D") is too comma-ridden
+    # to split; whoever comes before the "feat." is still the lead act.
+    lead = re.split(r"\s+(?:feat\.?|ft\.?|featuring|with)\s+", name or "", maxsplit=1, flags=re.IGNORECASE)
+    if len(lead) == 2 and lead[0].strip():
+        parts = [*parts, lead[0].strip()]
+    if not parts:
+        return False
+    entries = [{"name": p} for p in parts]
+    _attach_local_artist_ids(entries)
+    return any(e.get("owned") for e in entries)
 
 
 def _attach_local_artist_ids(entries):
