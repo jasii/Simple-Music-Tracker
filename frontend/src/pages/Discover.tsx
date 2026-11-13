@@ -737,7 +737,7 @@ export default function Discover() {
           <TabsList className="w-max">
             <TabsTrigger value="releases">New Releases</TabsTrigger>
             <TabsTrigger value="saved">
-              Saved{saved?.items.length ? ` (${saved.items.length})` : ""}
+              Wanted{saved?.items.length ? ` (${saved.items.length})` : ""}
             </TabsTrigger>
             <TabsTrigger value="similar">Similar Artists</TabsTrigger>
             <TabsTrigger value="scrobbles">Your Last.fm</TabsTrigger>
@@ -1342,7 +1342,7 @@ function AgendaRow({
                 {r.album && (
                   <DropdownMenuItem disabled={saveBusy} onSelect={toggleSave}>
                     {r.saved ? <LuBookmarkCheck /> : <LuBookmark />}
-                    {r.saved ? "Saved for later" : "Save for later"}
+                    {r.saved ? "Remove from Wanted" : "Want"}
                   </DropdownMenuItem>
                 )}
                 {r.album && <DropdownMenuSeparator />}
@@ -1392,7 +1392,8 @@ function AgendaRow({
 
 // The saved-for-later list: soonest first, each announced on its release day
 // (and grabbed then, when that's switched on).
-function SavedReleases({ items, autograb }: { items?: WishlistItem[]; autograb: boolean }) {
+/** The Wanted list (the wishlist): also shown under Missing > Wanted. */
+export function SavedReleases({ items, autograb }: { items?: WishlistItem[]; autograb: boolean }) {
   const qc = useQueryClient();
   const rowPlayer = useRowPlayer();
   const { data: downloaderData } = useQuery({
@@ -1406,8 +1407,9 @@ function SavedReleases({ items, autograb }: { items?: WishlistItem[]; autograb: 
   if (!items.length) {
     return (
       <p className="text-muted-foreground">
-        Nothing saved yet. Press the bookmark on a release (or thumbs up in the player) to keep
-        it here without following the artist; you'll be told on its release day.
+        Nothing wanted yet. Choose "Want" on a release (in its … menu, on its album page, or
+        thumbs up in the player) to keep it here without following the artist; you'll be told
+        on its release day.
       </p>
     );
   }
@@ -1445,7 +1447,7 @@ function SavedReleases({ items, autograb }: { items?: WishlistItem[]; autograb: 
   return (
     <div>
       <p className="mb-3 text-sm text-muted-foreground">
-        {items.length} saved. Each is announced on its release day to the notifiers with
+        {items.length} wanted. Each is announced on its release day to the notifiers with
         "Saved release out today" ticked
         {autograb ? ", and sent to the download client" : ""} (Settings).
       </p>

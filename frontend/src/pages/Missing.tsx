@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api } from "../api";
 import { AlbumArt } from "../components/AlbumArt";
 import { DownloadsPanel } from "../components/DownloadsPanel";
+import { SavedReleases } from "./Discover";
 import type { LibraryGap } from "../types";
 import { useNav } from "../nav";
 import { Button } from "../components/ui/button";
@@ -31,11 +32,12 @@ function albumHref(r: LibraryGap): string {
   return "/album?" + qs.toString();
 }
 
-type Kind = "missing" | "incomplete" | "downloads";
-const KINDS: Kind[] = ["missing", "incomplete", "downloads"];
+type Kind = "missing" | "wanted" | "incomplete" | "downloads";
+const KINDS: Kind[] = ["missing", "wanted", "incomplete", "downloads"];
 
 const DESCRIPTIONS: Record<Kind, string> = {
   missing: "Releases your artists put out that the library doesn't have, from their cached discographies.",
+  wanted: "Albums you've marked Want: not out yet, or nowhere to get them for now. Announced on release day, and grabbed when automatic grabbing is on.",
   incomplete: "Albums the library holds fewer tracks of than MusicBrainz lists - a download that stopped short, usually.",
   downloads: "Soulseek downloads, followed file by file. Failed files are retried, then fetched from another peer.",
 };
@@ -48,7 +50,12 @@ export default function Missing() {
       return KINDS.includes(saved) ? saved : "missing";
     } catch { return "missing"; }
   });
-  const isGaps = kind !== "downloads";
+  const isGaps = kind === "missing" || kind === "incomplete";
+  const { data: wanted } = useQuery({
+    queryKey: ["wishlist"],
+    queryFn: () => api.wishlist(),
+    staleTime: 60_000,
+  });
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [types, setTypes] = useState("album,ep,single");
@@ -117,6 +124,9 @@ export default function Missing() {
                 Incomplete{data?.incomplete_total != null ? ` (${data.incomplete_total})` : ""}
               </TabsTrigger>
             )}
+            <TabsTrigger value="wanted">
+              Wanted{wanted?.items.length ? ` (${wanted.items.length})` : ""}
+            </TabsTrigger>
             <TabsTrigger value="downloads">Downloads</TabsTrigger>
           </TabsList>
           </div>
@@ -213,7 +223,11 @@ export default function Missing() {
             </Button>
           </div>
         )}
-        </>) : (
+        </>) : kind === "wanted" ? (
+          <TabsContent value="wanted" className="mt-3">
+            <SavedReleases items={wanted?.items} autograb={!!wanted?.autograb} />
+          </TabsContent>
+        ) : (
           <TabsContent value="downloads" className="mt-3">
             <DownloadsPanel />
           </TabsContent>
