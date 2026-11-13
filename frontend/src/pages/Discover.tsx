@@ -18,7 +18,7 @@ import {
 import { toast } from "sonner";
 import { api } from "../api";
 import { AlbumArt } from "../components/AlbumArt";
-import { ArtistLink, linkArtistNames, useOpenArtist } from "../components/ArtistLink";
+import { ArtistLink, linkArtistNames } from "../components/ArtistLink";
 import type {
   Artist,
   DiscoverItem,
@@ -2125,31 +2125,25 @@ function SimilarRow({
 
 // Row in the selected-day list under the calendar: source dot(s) + "Artist -- Album".
 function CalEvent({ r, hidden }: { r: DiscoverItem; hidden: Set<string> }) {
+  // Artist and record are separate links: the artist's page (created if we
+  // don't have them yet), or the album page.
   const inApp = albumHref(r);
-  const { open, opening } = useOpenArtist();
   const srcs = itemSources(r).filter((s) => !hidden.has(s.key as string));
-  const label = (r.artist ? r.artist + " - " : "") + (r.album || "");
-  const inner = (
-    <span className="flex items-center gap-2">
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-sm">
       {srcs.map((s) => (
-        <span key={s.key} className={"size-2 shrink-0 rounded-full " + srcDot(s.key as string)} />
+        <span key={s.key} aria-hidden className={"size-2 shrink-0 rounded-full " + srcDot(s.key as string)} />
       ))}
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 truncate">
+        {r.artist && <ArtistLink name={r.artist} artistId={r.artist_id} className="hover:underline" />}
+        {r.artist && r.album && " - "}
+        {r.album &&
+          (inApp ? (
+            <RouterLink to={inApp} className="hover:underline">{r.album}</RouterLink>
+          ) : (
+            r.album
+          ))}
+      </span>
     </span>
-  );
-  // No album page to open (the source gave no title): fall back to the
-  // artist's page here rather than leaving the app, creating them if we
-  // don't have them yet.
-  return inApp ? (
-    <RouterLink to={inApp} className="block text-sm hover:underline">{inner}</RouterLink>
-  ) : (
-    <button
-      type="button"
-      onClick={() => open(r.artist, r.artist_id)}
-      disabled={opening === (r.artist || "").trim()}
-      className="block w-full text-left text-sm hover:underline disabled:opacity-60"
-    >
-      {inner}
-    </button>
   );
 }

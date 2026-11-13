@@ -293,15 +293,25 @@ function AgendaRow({
 
 // Row in the selected-day list under the calendar: "Artist -- Title".
 function CalEvent({ r }: { r: UpcomingRow }) {
-  const artists = [r.artist_name, ...(r.coArtists ?? []).map((a) => a.name)].join(" × ");
+  // Each artist and the record are their own links.
+  const artists = [{ id: r.artist_id, name: r.artist_name }, ...(r.coArtists ?? [])];
   return (
-    <RouterLink to={`/artist/${r.artist_id}`} className="flex items-center gap-1.5 text-sm hover:underline">
-      <span className="min-w-0">{artists} - {r.title}</span>
+    <span className="flex items-center gap-1.5 text-sm">
+      <span className="min-w-0">
+        {artists.map((a, i) => (
+          <span key={a.id}>
+            {i > 0 && " × "}
+            <RouterLink to={`/artist/${a.id}`} className="hover:underline">{a.name}</RouterLink>
+          </span>
+        ))}
+        {" - "}
+        <RouterLink to={albumHref(r)} className="hover:underline">{r.title}</RouterLink>
+      </span>
       {/* Out and in the library: the same mark the agenda rows carry. */}
       {r.owned && (
         <LuCircleCheck aria-label="In your library" className="size-4 shrink-0 text-success" />
       )}
-    </RouterLink>
+    </span>
   );
 }
 
