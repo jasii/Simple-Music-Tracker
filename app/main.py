@@ -3012,11 +3012,6 @@ def api_upcoming_releases():
     })
 
 
-def _fold_name(text):
-    """An act's name as compared: case, accents and punctuation ignored."""
-    return " ".join(names.tokens(text or "")) or (text or "").strip().lower()
-
-
 def upcoming_between(start, end):
     """Followed artists' releases dated *start* to *end*, soonest first."""
     today = date.today()
@@ -3034,23 +3029,6 @@ def upcoming_between(start, end):
 
     items = []
     owned_by_artist = {}
-    joint = {}
-
-    def joint_artists():
-        # {folded act name: [library artist ids whose credit names that act]},
-        # built once per call and only when something past needs it.
-        if not joint:
-            joint[None] = True
-            conn = db.get_connection()
-            try:
-                held = conn.execute("SELECT id, name FROM artists WHERE track_count > 0").fetchall()
-            finally:
-                conn.close()
-            for r in held:
-                for part in names.split_credit(r["name"]):
-                    joint.setdefault(_fold_name(part), []).append(r["id"])
-        return joint
-
     for row in rows:
         nd = _normalize_date(row["release_date"])
         if nd is None or nd < start or nd > end:
@@ -3061,18 +3039,13 @@ def upcoming_between(start, end):
         # Already out: say whether the library has it, so past weeks on the
         # Upcoming page show what was missed. One library read per artist.
         if nd <= today:
-            # The library may file a joint record under the joint credit
-            # ("Aesop Rock × Blockhead") rather than either act, so those
-            # artists' albums count too.
-            item["owned"] = False
-            for aid in [item["artist_id"], *joint_artists().get(_fold_name(item["artist_name"]), [])]:
-                if aid not in owned_by_artist:
-                    owned_by_artist[aid] = db.owned_index(aid)
-                lib_rows, links = owned_by_artist[aid]
-                keys, _sources, _formats = db.match_owned(lib_rows, links, item.get("mbid"), item.get("title") or "")
-                if keys:
-                    item["owned"] = True
-                    break
+            # (owned_index counts albums filed under a joint credit too.)
+            aid = item["artist_id"]
+            if aid not in owned_by_artist:
+                owned_by_artist[aid] = db.owned_index(aid)
+            lib_rows, links = owned_by_artist[aid]
+            keys, _sources, _formats = db.match_owned(lib_rows, links, item.get("mbid"), item.get("title") or "")
+            item["owned"] = bool(keys)
         items.append(item)
     items.sort(key=lambda r: r["normalized_date"])
     _apply_art_overrides(items)
