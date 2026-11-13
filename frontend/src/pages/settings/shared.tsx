@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LuChevronDown, LuEye, LuEyeOff } from "react-icons/lu";
 import { api } from "../../api";
@@ -88,8 +88,16 @@ export function LearnMore({ children }: { children: React.ReactNode }) {
 export function Label({ htmlFor, children }: { htmlFor?: string; children: React.ReactNode }) {
   return <UiLabel htmlFor={htmlFor} className="mt-3 mb-1.5 font-semibold">{children}</UiLabel>;
 }
+// Card headings are h2 on their own, h3 under a GroupHeading (see Nested), so
+// a screen reader's heading list nests the way the page does.
+const HeadingDepth = createContext<2 | 3>(2);
+/** Wrap the cards that follow a GroupHeading: their Legends become h3. */
+export function Nested({ children }: { children: React.ReactNode }) {
+  return <HeadingDepth.Provider value={3}>{children}</HeadingDepth.Provider>;
+}
 export function Legend({ children }: { children: React.ReactNode }) {
-  return <h2 className="mb-2 text-lg font-semibold">{children}</h2>;
+  const Tag = useContext(HeadingDepth) === 3 ? "h3" : "h2";
+  return <Tag className="mb-2 text-lg font-semibold">{children}</Tag>;
 }
 // A heading over several cards: names the part of a pane they belong to.
 export function GroupHeading({ children, note }: { children: React.ReactNode; note?: React.ReactNode }) {
@@ -477,7 +485,7 @@ export function PluginList({
   const plugins = data?.plugins ?? [];
   return (
     <div>
-      {heading && <h2 className="mb-1 text-lg font-semibold">{heading}</h2>}
+      {heading && <Legend>{heading}</Legend>}
       {hint && <Hint more={more}>{hint}</Hint>}
       {plugins.map((p) => (
         <PluginCard key={p.key} p={p} on={pluginOn(p, get)} get={get} set={set}

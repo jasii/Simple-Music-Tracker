@@ -11,9 +11,9 @@ const MTYPES = [
   ["single", "Singles"],
 ];
 
-// What you own, which artists are watched, and where information about them
-// comes from.
-export function LibrarySection({ get, set, flush }: SettingsProps) {
+// Which artists are watched and how: refresh cadence, release types, what
+// counts as owned, and the upcoming playlist.
+export function MonitoringSection({ get, set }: SettingsProps) {
   const csvHas = (k: string, value: string) => (get(k) || "").split(",").includes(value);
   function toggleCsv(k: string, value: string, checked: boolean) {
     const cur = new Set((get(k) || "").split(",").filter(Boolean));
@@ -101,10 +101,18 @@ export function LibrarySection({ get, set, flush }: SettingsProps) {
         </div>
       </Section>
 
-      <LibrarySources get={get} set={set} flush={flush} />
-
       <HypePlaylist get={get} set={set} />
+    </>
+  );
+}
 
+// Where things come from: the libraries that say what you own, and the
+// metadata sources and accounts that describe it. Split from Monitoring,
+// which on its own was a 4,000px scroll.
+export function SourcesSection({ get, set, flush }: SettingsProps) {
+  return (
+    <>
+      <LibrarySources get={get} set={set} flush={flush} />
       <MetadataGroup get={get} set={set} flush={flush} />
     </>
   );

@@ -197,7 +197,6 @@ function remember(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* not remembered */ }
 }
 
-/** Has this element come near the screen yet? Stays true once it has. */
 // Genre tags a row shows before "+N".
 const GENRES_SHOWN = 3;
 
@@ -248,6 +247,7 @@ function useDrawnRows(total: number, reset: unknown, need: number) {
   return { count, sentinel, more };
 }
 
+/** Has this element come near the screen yet? Stays true once it has. */
 function useSeen<T extends Element>() {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);

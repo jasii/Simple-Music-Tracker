@@ -4,7 +4,7 @@ import { api } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Progress } from "../../components/ui/progress";
-import { Check, fmtBytes, GroupHeading, Hint, Label, Legend, Section, SubHeading, Toggle } from "./shared";
+import { Check, fmtBytes, GroupHeading, Hint, Label, Legend, Nested, Section, SubHeading, Toggle } from "./shared";
 import type { SettingsProps } from "./shared";
 import { About } from "./About";
 
@@ -339,7 +339,9 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
       </Section>
 
       <GroupHeading>About</GroupHeading>
-      <About />
+      <Nested>
+        <About />
+      </Nested>
     </>
   );
 }

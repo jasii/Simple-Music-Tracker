@@ -10,6 +10,7 @@ import {
   fmtAgo,
   FoldedCard,
   GroupHeading,
+  Nested,
   Hint,
   Label,
   Legend,
@@ -107,6 +108,7 @@ function DiscoverySources({ get, set, flush }: SettingsProps) {
     <div>
       <GroupHeading>Sources</GroupHeading>
       <Hint>New-release sources for the Discover page. Turn one off to stop scraping it.</Hint>
+      <Nested>
 
       {isLoading ? (
         <p className="text-muted-foreground">Loading plugins...</p>
@@ -189,6 +191,7 @@ function DiscoverySources({ get, set, flush }: SettingsProps) {
           </div>
         ))
       )}
+      </Nested>
     </div>
   );
 }
