@@ -3028,6 +3028,7 @@ def upcoming_between(start, end):
         conn.close()
 
     items = []
+    owned_by_artist = {}
     for row in rows:
         nd = _normalize_date(row["release_date"])
         if nd is None or nd < start or nd > end:
@@ -3035,6 +3036,15 @@ def upcoming_between(start, end):
         item = _row_to_dict(row)
         item["normalized_date"] = nd.isoformat()
         item["days_until"] = (nd - today).days
+        # Already out: say whether the library has it, so past weeks on the
+        # Upcoming page show what was missed. One library read per artist.
+        if nd <= today:
+            aid = item["artist_id"]
+            if aid not in owned_by_artist:
+                owned_by_artist[aid] = db.owned_index(aid)
+            lib_rows, links = owned_by_artist[aid]
+            keys, _sources, _formats = db.match_owned(lib_rows, links, item.get("mbid"), item.get("title") or "")
+            item["owned"] = bool(keys)
         items.append(item)
     items.sort(key=lambda r: r["normalized_date"])
     _apply_art_overrides(items)
