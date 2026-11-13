@@ -2,6 +2,7 @@
 // Upcoming and Discover pages. Ported from app/static/relview.js. Items each
 // carry a `normalized_date` (YYYY-MM-DD); callers supply how to render a row.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import { LuCalendarDays, LuChevronLeft, LuChevronRight, LuListTree } from "react-icons/lu";
 import { Button } from "./ui/button";
 import { Calendar as DayCalendar, CalendarDayButton } from "./ui/calendar";
@@ -118,6 +119,30 @@ export function Agenda<T extends DatedItem>({
   );
 }
 
+// The day picked on a calendar, per history entry (sessionStorage), so opening
+// a record and coming back lands on the same highlighted day rather than
+// jumping back to today.
+const CAL_DAYS_KEY = "smtCalendarDays";
+function readCalDays(): Record<string, string> {
+  try {
+    return JSON.parse(sessionStorage.getItem(CAL_DAYS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+function rememberCalDay(entry: string, day: string) {
+  try {
+    const days = readCalDays();
+    days[entry] = day;
+    // Newest last; keep the store small.
+    const keys = Object.keys(days);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete days[k];
+    sessionStorage.setItem(CAL_DAYS_KEY, JSON.stringify(days));
+  } catch {
+    /* blocked storage: the calendar just opens on today */
+  }
+}
+
 export function Calendar<T extends DatedItem>({
   items,
   renderEvent,
@@ -130,9 +155,14 @@ export function Calendar<T extends DatedItem>({
   itemDots?: (item: T) => string[];
 }) {
   const now = new Date();
+  const entry = useLocation().key;
   const [month, setMonth] = useState(() => new Date());
-  const [selected, setSelected] = useState<Date | undefined>(undefined);
+  const [selected, setSelectedState] = useState<Date | undefined>(undefined);
   const didInit = useRef(false);
+  function setSelected(d: Date | undefined) {
+    setSelectedState(d);
+    if (d) rememberCalDay(entry, iso(d));
+  }
 
   // Bucket releases by YYYY-MM-DD, then collapse each day to its distinct dots.
   const byDay: Record<string, T[]> = {};
@@ -169,6 +199,15 @@ export function Calendar<T extends DatedItem>({
   // today and select it, so the list below isn't empty on arrival.
   useEffect(() => {
     if (didInit.current || !dataDays.length) return;
+    // Back on a page visited before: its day, as it was left.
+    const saved = readCalDays()[entry];
+    if (saved) {
+      const dt = parseISO(saved);
+      setSelectedState(dt);
+      setMonth(dt);
+      didInit.current = true;
+      return;
+    }
     const todayMs = parseISO(iso(now)).getTime();
     let best = dataDays[0];
     let bestDiff = Infinity;
@@ -177,7 +216,7 @@ export function Calendar<T extends DatedItem>({
       if (diff < bestDiff) { bestDiff = diff; best = d; }
     }
     const dt = parseISO(best);
-    setSelected(dt);
+    setSelectedState(dt);
     setMonth(dt);
     didInit.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
