@@ -56,6 +56,8 @@ export interface UpcomingRelease extends Release {
   subscription: Subscription;
   normalized_date: string;
   days_until: number;
+  /** Only on releases already out: whether the library has it. */
+  owned?: boolean;
 }
 
 export interface ArtistDetail extends Artist {

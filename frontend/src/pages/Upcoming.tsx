@@ -21,7 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { LuLoaderCircle, LuPause, LuPlay, LuRadio } from "react-icons/lu";
+import { LuCheck, LuCircleAlert, LuHistory, LuLoaderCircle, LuPause, LuPlay, LuRadio } from "react-icons/lu";
 import { toast } from "sonner";
 import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
@@ -269,7 +269,20 @@ function AgendaRow({
             </span>
           ))}
         </div>
-        {r.primary_type && <Badge variant="outline" className="mt-1.5">{r.primary_type}</Badge>}
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          {r.primary_type && <Badge variant="outline">{r.primary_type}</Badge>}
+          {/* Out already: did it reach the library? */}
+          {r.owned === true && (
+            <span className="inline-flex items-center gap-1 text-xs text-success">
+              <LuCheck aria-hidden className="size-3.5" /> In your library
+            </span>
+          )}
+          {r.owned === false && (
+            <span className="inline-flex items-center gap-1 text-xs text-warning">
+              <LuCircleAlert aria-hidden className="size-3.5" /> Not in your library
+            </span>
+          )}
+        </div>
       </div>
       <div className="flex-none self-start">
         <ReleaseIcons artist={r.artist_name} album={r.title} mbid={r.mbid} />
@@ -289,9 +302,30 @@ function CalEvent({ r }: { r: UpcomingRelease }) {
 
 export default function Upcoming() {
   const nav = useNav();
+  // Past weeks: off by default; on, the feed reaches back this many weeks so
+  // a record that came out (and maybe never turned up) is still in view.
+  const [pastWeeks, setPastWeeks] = useState<number>(() => {
+    try { return Number(localStorage.getItem("upcomingPastWeeks") || "0") || 0; } catch { return 0; }
+  });
+  function changePastWeeks(n: number) {
+    setPastWeeks(n);
+    try { localStorage.setItem("upcomingPastWeeks", String(n)); } catch {}
+  }
+  const from = useMemo(() => {
+    if (!pastWeeks) return null;
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - d.getDay() - pastWeeks * 7);
+    return d.toISOString().slice(0, 10);
+  }, [pastWeeks]);
   const { data: items } = useQuery({
-    queryKey: ["upcomingReleases"],
-    queryFn: () => api.upcomingReleases().then((d) => d.releases || []),
+    // The plain key is the one the nav prefetches; a past range is its own.
+    queryKey: from ? ["upcomingReleases", from] : ["upcomingReleases"],
+    queryFn: () =>
+      (from
+        ? api.upcomingRange(from, new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10))
+        : api.upcomingReleases()
+      ).then((d) => d.releases || []),
   });
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(() => {
     try {
@@ -361,6 +395,41 @@ export default function Upcoming() {
               <Label htmlFor="upcoming-continue">Continue to next artist</Label>
             </div>
           )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant={pastWeeks ? "secondary" : "outline"} aria-label="Past weeks">
+                <LuHistory />
+                <span className="hidden sm:inline">{pastWeeks ? `Past ${pastWeeks} wk` : "Past weeks"}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel>Show releases from</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={String(pastWeeks)} onValueChange={(v) => changePastWeeks(Number(v))}>
+                <DropdownMenuRadioItem value="0">This week on</DropdownMenuRadioItem>
+                {[1, 2, 4, 8].map((n) => (
+                  <DropdownMenuRadioItem key={n} value={String(n)}>
+                    {n} week{n === 1 ? "" : "s"} back
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
+                <label htmlFor="upcoming-past-n" className="text-muted-foreground">Weeks back</label>
+                <input
+                  id="upcoming-past-n"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={52}
+                  value={pastWeeks || ""}
+                  placeholder="0"
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onChange={(e) => changePastWeeks(Math.max(0, Math.min(52, Math.floor(Number(e.target.value) || 0))))}
+                  className="h-7 w-14 rounded-md border bg-transparent px-1.5 text-center tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
+                />
+              </div>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <ViewToggle view={view} onChange={changeView} />
         </div>
       </div>
