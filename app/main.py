@@ -49,6 +49,7 @@ from . import (
     metadata,
     metascan,
     musicbrainz,
+    names,
     playable,
     plugins,
     prewarm,
@@ -1916,16 +1917,26 @@ def _library_error(key):
 def _merge_discover_items(items):
     """Collapse the same album seen from multiple sources into one row.
 
-    Keyed by (artist, album) case-insensitively. The merged row keeps every
+    Keyed by (artist, album), ignoring case, accents and punctuation. The
+    merged row keeps every
     source in a `sources` list (so the agenda can show both tags) and fills any
     missing image/genres/date/context/mbid from whichever source has them.
     Items lacking an artist or album are never merged.
     """
     merged = []
     by_key = {}
+
+    def folded(text):
+        # Spelling-only differences don't make a second album: "Nature's
+        # Pill" from one source and "Nature\u2019s Pill" from another are the
+        # same record. names.tokens folds case, accents and apostrophes; a
+        # name that's all punctuation ("!!!") keeps its plain lowercase form.
+        text = (text or "").strip()
+        return " ".join(names.tokens(text)) or text.lower()
+
     for it in items:
-        artist = (it.get("artist") or "").strip().lower()
-        album = (it.get("album") or "").strip().lower()
+        artist = folded(it.get("artist"))
+        album = folded(it.get("album"))
         src = {"key": it.get("source"), "label": it.get("source_label")}
         key = (artist, album) if artist and album else None
         existing = by_key.get(key) if key else None
@@ -1955,7 +1966,46 @@ def _merge_discover_items(items):
         nd = it.get("normalized_date")
         if nd and (not existing.get("normalized_date") or nd < existing["normalized_date"]):
             existing["normalized_date"] = nd
-    return merged
+    return _group_blog_posts(merged, folded)
+
+
+def _group_blog_posts(rows, folded):
+    """One row per artist per day for songs only Hype Machine has.
+
+    A blog often posts several songs from one record the same day, and when
+    no catalogue knows the record yet each song arrives as its own "album" --
+    the same artist three times in a row. Those fold into the first row: every
+    song kept (so play runs through them all), the context naming them.
+    """
+    out = []
+    first = {}
+    for row in rows:
+        keys = {s.get("key") for s in row.get("sources") or []}
+        artist = folded(row.get("artist"))
+        when = row.get("normalized_date")
+        if keys != {"hypem"} or not artist or not when:
+            out.append(row)
+            continue
+        lead = first.get((artist, when))
+        if lead is None:
+            first[(artist, when)] = row
+            out.append(row)
+            continue
+        named = {(s.get("title") or "").lower() for s in lead.get("songs") or []}
+        for song in row.get("songs") or []:
+            if (song.get("title") or "").lower() not in named:
+                lead["songs"] = [*(lead.get("songs") or []), song]
+                named.add((song.get("title") or "").lower())
+        if not lead.get("image") and row.get("image"):
+            lead["image"] = row["image"]
+    for lead in first.values():
+        songs = lead.get("songs") or []
+        if len(songs) > 1:
+            titles = [f"\u201c{s.get('title')}\u201d" for s in songs]
+            listed = ", ".join(titles[:-1]) + " and " + titles[-1]
+            by = (lead.get("context") or "").split(" posted by ", 1)
+            lead["context"] = f"{listed} posted by {by[1]}" if len(by) == 2 else f"{listed} posted"
+    return out
 
 
 @app.route("/api/discover/sources")

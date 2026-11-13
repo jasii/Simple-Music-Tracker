@@ -197,6 +197,10 @@ function remember(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* not remembered */ }
 }
 
+// Release types the Filters menu can switch off, as the feed labels them.
+const RELEASE_TYPES = [["album", "Albums"], ["ep", "EPs"], ["single", "Singles"]] as const;
+const releaseType = (r: { primary_type?: string | null }) => (r.primary_type || "album").toLowerCase();
+
 // Genre tags a row shows before "+N".
 const GENRES_SHOWN = 3;
 
@@ -292,6 +296,8 @@ export default function Discover() {
   const [hideFollowed, setHideFollowed] = useState<boolean>(() => stored("discoverHideFollowed", "false") === "true");
   // Hide releases the library already owns (album-level, not just the artist).
   const [hideOwned, setHideOwned] = useState<boolean>(() => stored("discoverHideOwned", "false") === "true");
+  // Release types switched off in Filters ("album" / "ep" / "single").
+  const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(() => new Set(storedList("discoverHiddenTypes")));
   // Hide releases already played. Like follows, ones heard this visit stay.
   const [hideHeard, setHideHeard] = useState<boolean>(() => stored("discoverHideHeard", "false") === "true");
   const [sort, setSort] = useState<SortMode>(() => stored("discoverSort", "date") as SortMode);
@@ -417,6 +423,14 @@ export default function Discover() {
     setHideFollowed(v);
     remember("discoverHideFollowed", String(v));
   }
+  function toggleType(type: string, shown: boolean) {
+    setHiddenTypes((prev) => {
+      const next = new Set(prev);
+      if (shown) next.delete(type); else next.add(type);
+      remember("discoverHiddenTypes", JSON.stringify([...next]));
+      return next;
+    });
+  }
   function changeHideOwned(v: boolean) {
     setHideOwned(v);
     remember("discoverHideOwned", String(v));
@@ -526,8 +540,9 @@ export default function Discover() {
             justFollowed.has((r.artist || "").toLowerCase()),
         )
         .filter((r) => !hideOwned || !r.owned)
+        .filter((r) => !hiddenTypes.has(releaseType(r)))
         .filter((r) => !hideHeard || !r.heard || justHeard.has(heardKey(r.artist || "", r.album))),
-    [items, hidden, hideFollowed, hideOwned, hideHeard, justFollowed, justHeard],
+    [items, hidden, hideFollowed, hideOwned, hiddenTypes, hideHeard, justFollowed, justHeard],
   );
   // Genre -> how many rows carry it, most common first.
   const genreOptions = useMemo(() => {
@@ -589,7 +604,7 @@ export default function Discover() {
   }, [shownList, rowPlayer.activeKey]);
   const drawn = useDrawnRows(
     shownList.length,
-    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${showPast}`,
+    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${[...hiddenTypes].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${showPast}`,
     playingAt,
   );
 
@@ -618,11 +633,18 @@ export default function Discover() {
   }
 
   const noSources = loaded && !configuredAny;
+  // How many of each release type the feed holds, beside each type in Filters.
+  const typeCounts = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const r of items) n[releaseType(r)] = (n[releaseType(r)] ?? 0) + 1;
+    return n;
+  }, [items]);
   // Shown on the Filters trigger: how many of its options are off the default.
   const activeFilters =
     (hideFollowed ? 1 : 0) +
     (hideOwned ? 1 : 0) +
     (hideHeard ? 1 : 0) +
+    RELEASE_TYPES.filter(([t]) => hiddenTypes.has(t)).length +
     (view === "agenda" && !showPast ? 1 : 0) +
     configuredSources.filter((s) => hidden.has(s.key as string)).length;
 
@@ -790,6 +812,19 @@ export default function Discover() {
                     Show past weeks
                   </DropdownMenuCheckboxItem>
                 )}
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Release types</DropdownMenuLabel>
+                {RELEASE_TYPES.map(([type, label]) => (
+                  <DropdownMenuCheckboxItem
+                    key={type}
+                    checked={!hiddenTypes.has(type)}
+                    onCheckedChange={(c) => toggleType(type, !!c)}
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    <span className="flex-1">{label}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">{typeCounts[type] ?? 0}</span>
+                  </DropdownMenuCheckboxItem>
+                ))}
                 {configuredSources.length > 0 && (
                   <>
                     <DropdownMenuSeparator />
