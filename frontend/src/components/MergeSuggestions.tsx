@@ -13,7 +13,7 @@ import type { DuplicateGroup, DuplicateMember } from "../types";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
 import { Badge } from "./ui/badge";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+import { Collapsible, CollapsibleContent } from "./ui/collapsible";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 
 function describe(m: DuplicateMember): string {
@@ -27,16 +27,35 @@ function describe(m: DuplicateMember): string {
   return bits.join(" · ");
 }
 
-export function MergeSuggestions({ onMerged }: { onMerged: () => void }) {
+/** How many duplicate groups there are to review, and how many were set aside. */
+export function useDuplicateCount() {
+  const { data } = useQuery({
+    queryKey: ["duplicates"],
+    queryFn: () => api.duplicates(),
+    staleTime: 5 * 60_000,
+  });
+  return { count: data?.groups.length ?? 0, dismissed: data?.dismissed ?? 0 };
+}
+
+/**
+ * The duplicate review. The Artists page opens it from a link in its stats
+ * line (*shown*), so a standing card no longer pushes the table down; closed,
+ * it renders nothing.
+ */
+export function MergeSuggestions({ onMerged, shown, onClose }: {
+  onMerged: () => void;
+  shown: boolean;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const { data } = useQuery({
     queryKey: ["duplicates"],
     queryFn: () => api.duplicates(),
     staleTime: 5 * 60_000,
   });
   const groups = data?.groups ?? [];
-  if (!groups.length && !(data?.dismissed ?? 0)) return null;
+  if (!shown || (!groups.length && !(data?.dismissed ?? 0))) return null;
 
   return (
     <Card className="mb-3">
@@ -68,11 +87,7 @@ export function MergeSuggestions({ onMerged }: { onMerged: () => void }) {
                   Review the ones I set aside
                 </Button>
               )}
-              {groups.length > 0 && (
-                <CollapsibleTrigger asChild>
-                  <Button size="xs" variant="outline">{open ? "Hide" : "Review"}</Button>
-                </CollapsibleTrigger>
-              )}
+              <Button size="xs" variant="outline" onClick={onClose}>Done</Button>
             </div>
           </div>
           <CollapsibleContent>
