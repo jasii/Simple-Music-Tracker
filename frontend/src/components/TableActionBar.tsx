@@ -22,7 +22,7 @@ export function TableActionBar({
 }) {
   if (!open) return null;
   return createPortal(
-    <div className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom)+var(--player-h,0px))] left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg border bg-popover px-3 py-2 shadow-lg">
+    <div className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom)+var(--player-h,0px)+var(--tabbar-h,0px))] left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg border bg-popover px-3 py-2 shadow-lg">
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-medium whitespace-nowrap">{count} {label}</span>
         <Separator orientation="vertical" className="h-5" />

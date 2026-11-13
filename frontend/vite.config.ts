@@ -33,7 +33,10 @@ export default defineConfig(({ command }) => ({
     // Dev server proxies the API + asset routes to the Flask backend.
     proxy: {
       "/api": "http://127.0.0.1:8080",
-      "/art": "http://127.0.0.1:8080",
+      // Anchored: a bare "/art" prefix also catches /artists, which then
+      // gets the backend's built page (and its service worker) instead of
+      // this dev server's.
+      "^/art/": "http://127.0.0.1:8080",
       // Static assets (vinyl.svg placeholder, service icons) live in app/static.
       "/static": "http://127.0.0.1:8080",
       "/manifest.webmanifest": "http://127.0.0.1:8080",
