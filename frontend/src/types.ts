@@ -199,6 +199,8 @@ export interface DiscoverResponse {
   count: number;
   items: DiscoverItem[];
   refreshing: boolean;
+  /** Settings > Discovery "History (months)": 0 keeps no past releases. */
+  history_months?: number;
 }
 
 // One Discover ignore rule (album null = whole artist hidden).

@@ -22,6 +22,11 @@ SOURCE = "kexp"
 # Enough pages for about a week of airplay at 200 plays each.
 _MAX_PAGES = 15
 _ROTATIONS = ("Heavy", "Medium", "Light", "R/N", "R")
+def _is_session(album):
+    """KEXP files every song from an in-studio session as "Live on KEXP"."""
+    return (album or "").strip().lower().startswith("live on kexp")
+
+
 # A guest on the song, not an author of the record: "Bonobo feat. Joy Crookes"
 # is a Bonobo album, and no catalogue files it under the full credit.
 _GUEST = re.compile(r"\s+(?:feat|ft|featuring)\b\.?\s*\S.*$", re.I)
@@ -84,19 +89,29 @@ def scrape():
         if p.get("is_local"):
             why += " · local artist"
         released = (p.get("release_date") or "")[:10] or None
+        album = p["album"]
+        played = [t for t, _n in songs[key].most_common()]
+        # An in-studio session is logged with the album "Live on KEXP": no
+        # record to name, so the row takes the session's most played song.
+        if _is_session(album) and played:
+            why = why.replace("Played", "Live session on KEXP: played", 1)
+            album = played[0]
         items.append({
             "artist": _album_artist(p["artist"]),
-            "album": p["album"],
+            "album": album,
             "release_date": released,
             "normalized_date": released,
             "posted": (p.get("airdate") or "")[:10] or None,
             "image": p.get("image_uri") or p.get("thumbnail_uri"),
             "context": why,
             "mbid": p.get("release_group_id"),
-            "songs": [{"title": t} for t, _n in songs[key].most_common()],
+            "songs": [{"title": t} for t in played],
+            "_plays": n,
         })
     # Most played first, so the cache holds the station's favourites up top.
-    items.sort(key=lambda it: -counts[(it["artist"].lower(), it["album"].lower())])
+    # (Keyed by the play count kept alongside: a session's row no longer
+    # carries the album name its count was filed under.)
+    items.sort(key=lambda it: -it.pop("_plays", 0))
     return items
 
 
