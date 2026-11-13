@@ -834,22 +834,23 @@ export default function Discover() {
                 {view === "agenda" && showPast && historyWeeks !== 0 && (
                   // How far back, right under the switch. Plain buttons, so
                   // picking one leaves the menu open.
-                  <div role="radiogroup" aria-label="Past weeks to show" className="flex gap-1 px-2 pt-0.5 pb-1.5 pl-8">
+                  <div role="radiogroup" aria-label="Past weeks to show" className="flex flex-wrap items-center gap-0.5 pt-0.5 pr-2 pb-1.5 pl-7">
                     {PAST_WEEK_CHOICES.filter(([n]) => n === 0 || historyWeeks == null || n < historyWeeks).map(([n, label]) => (
                       <button
                         key={n}
                         type="button"
                         role="radio"
                         aria-checked={pastWeeks === n}
+                        title={n === 0 && historyWeeks ? `All ${historyWeeks} weeks History keeps` : undefined}
                         onClick={() => changePastWeeks(n)}
                         className={
-                          "min-w-8 whitespace-nowrap rounded-md border px-2 py-0.5 text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
+                          "min-w-7 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
                           (pastWeeks === n
                             ? "border-foreground/40 bg-accent text-foreground"
                             : "border-transparent text-muted-foreground hover:text-foreground")
                         }
                       >
-                        {n === 0 && historyWeeks ? `All ${historyWeeks}` : label}
+                        {label}
                       </button>
                     ))}
                     {/* Or any number, up to what History keeps. Keys typed
@@ -867,7 +868,7 @@ export default function Discover() {
                         const n = Math.floor(Number(e.target.value));
                         if (n >= 1) changePastWeeks(historyWeeks ? Math.min(n, historyWeeks) : n);
                       }}
-                      className="h-6 w-12 rounded-md border bg-transparent px-1.5 text-xs tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
+                      className="ml-0.5 h-6 w-10 rounded-md border bg-transparent px-1 text-center text-xs tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
                     />
                   </div>
                 )}
