@@ -181,8 +181,13 @@ def _run_next():
             # quality, so the missing/incomplete table is stale. Imported here,
             # not at the top: gaps reaches the library plugins, which import
             # this module.
-            from . import gaps
+            from . import gaps, wishlist
             gaps.invalidate()
+            # Anything on Wanted that this scan found comes off the list.
+            try:
+                wishlist.prune_owned()
+            except Exception:  # noqa: BLE001 - a scan's result stands regardless
+                pass
     except Cancelled:
         _record(job["key"], "cancelled", "Cancelled.")
     except Exception as exc:  # noqa: BLE001 - one bad scan must not kill the worker

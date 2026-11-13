@@ -2109,6 +2109,84 @@ def export_artists():
         conn.close()
 
 
+def export_lists():
+    """The user's own lists (the backup's "lists" section).
+
+    Wanted, the Discover ignore rules, releases marked not interested, manual
+    album matches and heard releases: things only the user can recreate, so
+    a restore onto a fresh instance shouldn't lose them. Album matches carry
+    the artist's name, so they land on the right artist even where ids differ.
+    """
+    conn = get_connection()
+    try:
+        return {
+            "wishlist": _rows(conn, "SELECT artist, album, mbid, release_date, image, added_at, "
+                                    "notified_at, grabbed_at FROM wishlist"),
+            "discover_ignores": _rows(conn, "SELECT artist, album FROM discover_ignores"),
+            "release_skips": _rows(conn, "SELECT rg_mbid FROM release_skips"),
+            "album_links": _rows(conn, "SELECT a.name AS artist, l.album_key, l.rg_mbid, l.linked "
+                                       "FROM album_links l JOIN artists a ON a.id = l.artist_id"),
+            "heard_releases": _rows(conn, "SELECT artist, album, heard_at FROM heard_releases"),
+        }
+    finally:
+        conn.close()
+
+
+def import_lists(lists):
+    """Merge the lists from a backup into this instance. Returns counts added.
+
+    Merged, not replaced: anything already here stays, and an entry that
+    exists already is left as it is.
+    """
+    lists = lists or {}
+    added = {}
+    with _write_lock:
+        conn = get_connection()
+        try:
+            def run(name, sql, rows, values):
+                before = conn.total_changes
+                for row in rows or []:
+                    vals = values(row)
+                    if vals is not None:
+                        conn.execute(sql, vals)
+                added[name] = conn.total_changes - before
+
+            run("wishlist",
+                "INSERT OR IGNORE INTO wishlist (artist, album, mbid, release_date, image, "
+                "added_at, notified_at, grabbed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                lists.get("wishlist"),
+                lambda r: (r.get("artist"), r.get("album"), r.get("mbid"), r.get("release_date"),
+                           r.get("image"), r.get("added_at") or time.time(),
+                           r.get("notified_at"), r.get("grabbed_at"))
+                if r.get("artist") and r.get("album") else None)
+            run("discover_ignores",
+                "INSERT OR IGNORE INTO discover_ignores (artist, album) VALUES (?, ?)",
+                lists.get("discover_ignores"),
+                lambda r: (r.get("artist"), r.get("album") or "") if r.get("artist") else None)
+            run("release_skips",
+                "INSERT OR IGNORE INTO release_skips (rg_mbid) VALUES (?)",
+                lists.get("release_skips"),
+                lambda r: (r.get("rg_mbid"),) if r.get("rg_mbid") else None)
+            ids = {row["name"].lower(): row["id"] for row in conn.execute("SELECT id, name FROM artists")}
+            run("album_links",
+                "INSERT OR IGNORE INTO album_links (artist_id, album_key, rg_mbid, linked) "
+                "VALUES (?, ?, ?, ?)",
+                lists.get("album_links"),
+                lambda r: (ids[(r.get("artist") or "").lower()], r.get("album_key"), r.get("rg_mbid"),
+                           r.get("linked", 1))
+                if (r.get("artist") or "").lower() in ids and r.get("album_key") and r.get("rg_mbid")
+                else None)
+            run("heard_releases",
+                "INSERT OR IGNORE INTO heard_releases (artist, album, heard_at) VALUES (?, ?, ?)",
+                lists.get("heard_releases"),
+                lambda r: (r.get("artist"), r.get("album") or "", r.get("heard_at") or time.time())
+                if r.get("artist") else None)
+            conn.commit()
+        finally:
+            conn.close()
+    return added
+
+
 def import_settings(settings):
     """Upsert settings from a backup. Returns how many keys were written."""
     settings = settings or {}

@@ -31,7 +31,8 @@ EVENTS = {
     "download_partial": "Soulseek download ended incomplete",
     "scan_done": "Library scan finished",
     "discover_digest": "Weekly Discover picks",
-    "wishlist_release_day": "Saved release out today",
+    "wishlist_release_day": "Wanted release out today",
+    "wanted_found": "Wanted album found in library",
 }
 
 
