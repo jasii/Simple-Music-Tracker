@@ -2484,6 +2484,10 @@ def api_lastfm_top_artists():
     _attach_local_artist_ids(artists)
     if request.args.get("unowned") == "1":
         artists = [a for a in artists if not a.get("owned")]
+    # Artists ignored on Discover (a podcast, a band's old name) stay out of
+    # this list too.
+    ignored, _albums = db.discover_ignore_sets()
+    artists = [a for a in artists if (a.get("name") or "").lower() not in ignored]
     return jsonify({
         "user": lastfm.username(),
         "period": period,

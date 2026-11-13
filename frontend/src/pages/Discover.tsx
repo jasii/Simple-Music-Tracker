@@ -1760,6 +1760,9 @@ const PERIODS: [string, string][] = [
 // The artists the user actually plays, from their Last.fm scrobbles. The point
 // of the tab is the gap: what they listen to constantly and don't own.
 function Scrobbles() {
+  const qc = useQueryClient();
+  // Ignored just now: hidden before the server list catches up.
+  const [justIgnored, setJustIgnored] = useState<Set<string>>(() => new Set());
   const [period, setPeriod] = useState<string>(() => {
     try { return localStorage.getItem("discoverScrobblePeriod") || "overall"; } catch { return "overall"; }
   });
@@ -1791,7 +1794,45 @@ function Scrobbles() {
       </p>
     );
   }
-  const artists = data?.artists ?? [];
+  const artists = (data?.artists ?? []).filter((a) => !justIgnored.has(a.name.toLowerCase()));
+  // Off the list at once, with an Undo. The rule is the same one New Releases
+  // uses, so the artist leaves that feed too; it's listed (and removable)
+  // under Settings > Discovery.
+  function ignore(name: string) {
+    const key = name.toLowerCase();
+    setJustIgnored((prev) => new Set(prev).add(key));
+    api
+      .addDiscoverIgnore(name)
+      .then((r) => {
+        qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
+        const rule = r.ignores.find((i) => !i.album && i.artist.toLowerCase() === key);
+        toast(`Ignored ${name}`, {
+          action: rule
+            ? {
+                label: "Undo",
+                onClick: () =>
+                  api.removeDiscoverIgnore(rule.id).then(() => {
+                    setJustIgnored((prev) => {
+                      const next = new Set(prev);
+                      next.delete(key);
+                      return next;
+                    });
+                    qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
+                    qc.invalidateQueries({ queryKey: ["lastfmTop"] });
+                  }),
+              }
+            : undefined,
+        });
+      })
+      .catch(() => {
+        setJustIgnored((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+        toast.error(`Couldn't ignore ${name}.`);
+      });
+  }
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-sm">
@@ -1821,7 +1862,7 @@ function Scrobbles() {
       </p>
       <div className="divide-y">
         {artists.map((a) => (
-          <ScrobbleRow key={a.name} a={a} />
+          <ScrobbleRow key={a.name} a={a} onIgnore={() => ignore(a.name)} />
         ))}
       </div>
       {!isPending && !artists.length && (
@@ -1833,7 +1874,7 @@ function Scrobbles() {
   );
 }
 
-function ScrobbleRow({ a }: { a: LastfmArtist }) {
+function ScrobbleRow({ a, onIgnore }: { a: LastfmArtist; onIgnore: () => void }) {
   const [following, setFollowing] = useState(
     a.subscription === "subscribed" || a.subscription === "notify",
   );
@@ -1857,8 +1898,26 @@ function ScrobbleRow({ a }: { a: LastfmArtist }) {
           {a.owned ? " · in your library" : ""}
         </p>
       </div>
-      <div className="flex-none">
+      <div className="flex flex-none items-center gap-1">
         <FollowControl name={a.name} following={following} busy={busy} onToggleFollow={toggleFollow} />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              className="text-muted-foreground pointer-coarse:size-9"
+              aria-label={`More actions for ${a.name}`}
+            >
+              <LuEllipsis />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={onIgnore}>
+              <LuUserX />
+              Ignore artist
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );
