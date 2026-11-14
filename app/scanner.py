@@ -21,6 +21,7 @@ import time
 from mutagen import File as MutagenFile
 
 from . import db, gaps, scans
+from .log import caught
 
 AUDIO_EXTENSIONS = {
     ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus",
@@ -132,11 +133,13 @@ def _extract(path, prefer_album=True):
     try:
         audio = MutagenFile(path, easy=True)
     except Exception:
+        caught("failed", expected=True)
         audio = None
     if audio is None:
         try:
             audio = MutagenFile(path)
         except Exception:
+            caught("failed", expected=True)
             return None, None, None, None, None
     if audio is None:
         return None, None, None, None, None
@@ -357,6 +360,7 @@ def scan_directory(directory, quick=False):
         return summary
 
     except Exception as exc:  # noqa: BLE001 - report any failure to the UI
+        caught("report any failure to the UI")
         if log_id is not None:
             try:
                 conn.execute(
@@ -366,6 +370,7 @@ def scan_directory(directory, quick=False):
                 )
                 conn.commit()
             except Exception:
+                caught("couldn't record the scan error")
                 pass
         _set_scan_state(running=False, message=f"error: {exc}")
         return {"error": str(exc)}
@@ -547,6 +552,7 @@ def scan_artist(artist_id):
                 continue
             res = plug.albums_for_artist(row["name"])
         except Exception:  # noqa: BLE001 - a flaky source must not fail the scan
+            caught("a flaky source must not fail the scan")
             res = None
         if res is not None:
             remote.append((plug.key, plug.label, res))

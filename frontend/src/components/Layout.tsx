@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { NavLink, Link as RouterLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import type { IconType } from "react-icons";
 import {
@@ -109,7 +110,9 @@ export default function Layout() {
       </header>
 
       <main className="mx-auto w-full max-w-[60rem] flex-1 px-4 py-4">
-        <Outlet />
+        <ErrorBoundary key={pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
 
       <footer className="mx-auto mt-8 w-full max-w-[60rem] border-t px-4 pt-4 pb-[calc(3rem+var(--tabbar-h)+var(--player-h,0px))] sm:pb-[calc(3rem+env(safe-area-inset-bottom))]">

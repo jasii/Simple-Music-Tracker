@@ -14,6 +14,7 @@ only way to stop work that is mid-request against someone else's server.
 
 import threading
 import time
+from .log import caught
 
 
 class Cancelled(RuntimeError):
@@ -187,10 +188,12 @@ def _run_next():
             try:
                 wishlist.prune_owned()
             except Exception:  # noqa: BLE001 - a scan's result stands regardless
+                caught("a scan's result stands regardless")
                 pass
     except Cancelled:
         _record(job["key"], "cancelled", "Cancelled.")
     except Exception as exc:  # noqa: BLE001 - one bad scan must not kill the worker
+        caught("one bad scan must not kill the worker")
         _record(job["key"], "error", str(exc))
     finally:
         with _lock:

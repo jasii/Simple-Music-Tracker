@@ -1,7 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Provider } from "./components/ui/provider";
 import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -17,7 +18,21 @@ import "./shadcn.css";
 // minutes, coming back to a page you'd looked at earlier meant a cold fetch and
 // a "Loading...". An hour keeps a session's worth of pages resident, which for
 // this app is a few hundred KB.
+// A failed load says so once, not once per retry or poll: the toast is keyed
+// by the query, and a query that errors again while its toast is up just
+// replaces it. Pages that show their own error pass meta: { quietErrors: true }.
+const queryCache = new QueryCache({
+  onError: (error, query) => {
+    if (query.meta?.quietErrors) return;
+    toast.error("Couldn't load data from the server.", {
+      id: `query:${query.queryHash}`,
+      description: error instanceof Error ? error.message : undefined,
+    });
+  },
+});
+
 const queryClient = new QueryClient({
+  queryCache,
   defaultOptions: {
     queries: {
       staleTime: 60_000,

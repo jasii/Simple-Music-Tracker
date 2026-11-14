@@ -13,6 +13,7 @@ every bundled search plugin.
 import hashlib
 import json
 from urllib.parse import urljoin, urlsplit
+from ...log import caught
 
 import requests
 
@@ -89,6 +90,7 @@ def all_sites():
         try:
             out.extend(plugin.sites())
         except Exception:  # noqa: BLE001 - one bad plugin can't hide the rest
+            caught("one bad plugin can't hide the rest")
             continue
     return out
 

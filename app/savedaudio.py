@@ -21,6 +21,7 @@ import requests
 from flask import send_file
 
 from . import db, preview, ratelimit
+from .log import caught
 
 _DIR_NAME = "previews"
 _MIME = {"mp3": "audio/mpeg", "m4a": "audio/mp4"}
@@ -181,6 +182,7 @@ def _quietly(fn, *args, **kwargs):
     try:
         fn(*args, **kwargs)
     except Exception:  # noqa: BLE001 - a file that won't save is no loss
+        caught("a file that won't save is no loss", expected=True)
         pass
 
 

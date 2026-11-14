@@ -19,6 +19,7 @@ import requests
 
 from ... import db, gaps, names, quality, scans
 from . import LibraryPlugin, merge_albums, register
+from ...log import caught
 
 CLIENT = "SimpleMusicTracker"
 PAGE_SIZE = 500
@@ -159,6 +160,7 @@ def _machine_id(cfg):
     try:
         found = (_get(cfg, "/identity") or {}).get("machineIdentifier")
     except Exception:  # noqa: BLE001 - without it we just link to the server
+        caught("without it we just link to the server")
         found = None
     if found:
         db.set_setting(MACHINE_SETTING, found)

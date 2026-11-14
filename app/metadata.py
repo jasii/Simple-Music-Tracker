@@ -11,6 +11,7 @@ See app/plugins/metadata for the plugin contract.
 
 from . import artwork, names
 from .plugins import metadata as registry
+from .log import caught
 
 # Fields an artist lookup can fill, and the capability that answers each.
 _ARTIST_FIELDS = (
@@ -48,6 +49,7 @@ def artist_info(name, artist_id=None, cached_only=False):
                 answers[plugin.key] = plugin.artist_info(
                     name, artist_id=artist_id, cached_only=cached_only) or {}
             except Exception:  # noqa: BLE001 - one broken source isn't a failure
+                caught("one broken source isn't a failure")
                 answers[plugin.key] = {}
         return answers[plugin.key]
 
@@ -75,6 +77,7 @@ def _images_for(name, artist_id, cached_only, credit=None):
             found = plugin.artist_images(name, artist_id=artist_id,
                                          cached_only=cached_only) or []
         except Exception:  # noqa: BLE001 - skip a source that's misbehaving
+            caught("skip a source that's misbehaving")
             continue
         for url in found:
             url = (url or "").strip()
@@ -165,6 +168,7 @@ def album_info(artist, title, mbid=None, cached_only=False):
                 answers[plugin.key] = plugin.album_info(
                     artist, title, mbid, cached_only=cached_only) or {}
             except Exception:  # noqa: BLE001 - one broken source isn't a failure
+                caught("one broken source isn't a failure")
                 answers[plugin.key] = {}
         return answers[plugin.key]
 
@@ -194,6 +198,7 @@ def album_art(artist, title, mbid=None, known=None):
             try:
                 found = plugin.album_art(artist, title, mbid)
             except Exception:  # noqa: BLE001 - try the next source
+                caught("try the next source")
                 continue
         if found:
             return found

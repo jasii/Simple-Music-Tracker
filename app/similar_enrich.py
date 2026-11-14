@@ -15,6 +15,7 @@ import threading
 import time
 
 from . import db, similar
+from .log import caught
 
 # Pause between artists that had to be fetched (cache misses). Last.fm is
 # forgiving; a second apart is plenty.
@@ -70,6 +71,7 @@ def _run(limit, names=None):
                 if not was_cached:
                     _set(fetched=get_state()["fetched"] + 1)
             except Exception:  # noqa: BLE001 - one bad artist must not kill the
+                caught("one bad artist must not kill the")
                 pass           # run; they're simply left without tags
             _set(done=get_state()["done"] + 1,
                  skipped_cached=get_state()["skipped_cached"] + (1 if was_cached else 0))
@@ -81,6 +83,7 @@ def _run(limit, names=None):
                      f": genres looked up for {state['fetched']} artists"
                      f" ({state['done']} of {state['total']} checked).")
     except Exception as exc:  # noqa: BLE001
+        caught("genre enrichment run failed")
         _set(running=False, current="", message=f"Failed: {exc}")
     finally:
         db.set_json_cache(_ACTIVE_KEY, {"running": False})

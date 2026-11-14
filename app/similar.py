@@ -22,6 +22,7 @@ Discover, the bulk genre enrichment, and artist creation from a suggestion.
 """
 
 from . import db
+from .log import caught
 
 # How long a merged lookup stays good for.
 
@@ -46,6 +47,7 @@ def collect(name, record=True):
         try:
             found = plugin.similar_artists(name) or []
         except Exception:  # noqa: BLE001 - a flaky source can't break the page
+            caught("a flaky source can't break the page")
             found = []
         if not found:
             continue

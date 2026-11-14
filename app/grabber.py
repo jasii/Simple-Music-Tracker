@@ -27,6 +27,7 @@ import time
 from . import db, downloads, gaps, quality
 from .plugins import downloader
 from .plugins import notifier
+from .log import caught
 
 # How long before a failed attempt is worth retrying.
 RETRY_AFTER = 6 * 3600
@@ -112,6 +113,7 @@ def _client_holds(client, artist, title):
     try:
         return bool(check(artist, title))
     except Exception:  # noqa: BLE001 - a client that can't answer isn't a veto
+        caught("a client that can't answer isn't a veto")
         return False
 
 
@@ -213,6 +215,7 @@ def missing_tracks(artist, title, mbid=None):
         try:
             return librarytrack.locate(artist, name)[1] is not None
         except Exception:  # noqa: BLE001 - an unreachable library can't say "missing"
+            caught("library unreachable; treating the album as missing")
             return True
 
     with ThreadPoolExecutor(max_workers=4) as pool:

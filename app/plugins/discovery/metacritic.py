@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 
 from ... import db, lastfm, musicbrainz, ratelimit
 from . import DiscoveryPlugin, normalize_items, register
+from ...log import caught
 
 BASE = "https://www.metacritic.com"
 LIST_PATH = "/browse/albums/release-date/coming-soon/date"
@@ -68,6 +69,7 @@ def _enrich(artist, album):
         image = info.get("image_url")
         genres = info.get("genres") or []
     except Exception:  # noqa: BLE001
+        caught("failed", expected=True)
         pass
 
     # Fallback to MusicBrainz cover art + genres if Last.fm came up short.
@@ -78,6 +80,7 @@ def _enrich(artist, album):
             if not genres:
                 genres = mb.get("genres") or []
         except Exception:  # noqa: BLE001
+            caught("failed", expected=True)
             pass
 
     # Last resort for the image: the artist's own Last.fm photo.
@@ -85,6 +88,7 @@ def _enrich(artist, album):
         try:
             image = (lastfm.get_artist_info(artist) or {}).get("image_url")
         except Exception:  # noqa: BLE001
+            caught("failed", expected=True)
             pass
 
     # Tidy genres: dedupe case-insensitively, keep order, cap the count.

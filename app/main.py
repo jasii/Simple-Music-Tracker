@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import secrets
@@ -18,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode
 
+from werkzeug.exceptions import HTTPException
 from flask import (
     Flask,
     abort,
@@ -78,11 +80,29 @@ from .plugins import downloader  # noqa: F401 - registers download clients (and 
 from .plugins import solver  # noqa: F401 - registers challenge solvers
 from .plugins import notifier  # noqa: F401 - registers notification services
 from .plugins import search as search_plugins  # registers search-link plugins
+from . import log
+from .log import caught
 
+log.setup()
 app = Flask(__name__)
 # Largest request body accepted (a backup ZIP being imported is the big one).
 app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("SMT_MAX_UPLOAD_MB", "512")) * 1024 * 1024
 access.register(app)
+
+
+@app.errorhandler(Exception)
+def _unhandled(exc):
+    """Log any error a route didn't handle; API callers get JSON, not a page.
+
+    Aborts (404, 401, 413, ...) pass through as they are.
+    """
+    if isinstance(exc, HTTPException):
+        return exc
+    logging.getLogger(__name__).error(
+        "%s %s failed", request.method, request.path, exc_info=exc)
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "internal error"}), 500
+    return "Internal Server Error", 500
 
 # Initialise database and start the background scheduler at import time so it
 # works under any WSGI server as well as the built-in dev server.
@@ -482,6 +502,7 @@ def api_album():
         try:
             hot_job.result()
         except Exception:  # noqa: BLE001 - hot marks are decoration
+            caught("hot marks are decoration", expected=True)
             pass
     # Live (uncached) library status for this artist, so the page can show a
     # follow toggle and link the name to the artist page when it's tracked.
@@ -658,6 +679,7 @@ def _purge_on_unfollow(artist_ids):
         try:
             maintenance.purge_artist(aid)
         except Exception:  # noqa: BLE001 - cleanup must never break the request
+            caught("cleanup must never break the request", expected=True)
             pass
 
 
@@ -972,6 +994,7 @@ def api_discography(artist_id):
 
         items = musicbrainz.fetch_discography(mbid, force=request.args.get("refresh") == "1")
     except Exception as exc:  # noqa: BLE001 - report fetch failures to the UI
+        caught("report fetch failures to the UI")
         return jsonify({"error": str(exc), "mbid": mbid,
                         "groups": {"album": [], "ep": [], "single": []}}), 502
 
@@ -1123,6 +1146,7 @@ def api_track_stream():
         if found:
             return librarytrack.respond(found, request.headers.get("Range"))
     except Exception:  # noqa: BLE001 - a sick library shouldn't kill playback
+        caught("a sick library shouldn't kill playback")
         pass
     saved = savedaudio.find(artist, title)
     if saved:
@@ -1415,6 +1439,7 @@ def api_scan_artists():
         try:
             summary = scanner.scan_artist(aid)
         except Exception as exc:  # noqa: BLE001 - one bad artist isn't the run
+            caught("one bad artist isn't the run")
             summary = {"error": str(exc)}
         (failed if summary.get("error") else done).append(aid)
     return jsonify({"scanned": len(done), "failed": len(failed)})
@@ -1774,6 +1799,7 @@ def api_add_artist_from_similar():
         try:
             mbid = musicbrainz.resolve_mbid(name)
         except Exception:  # noqa: BLE001 - the page matters more than the id
+            caught("the page matters more than the id", expected=True)
             mbid = None
         if mbid:
             with db._write_lock:
@@ -1922,6 +1948,7 @@ def _kick_refresh(key, plugin):
                 plugin.fetch(force=True)
                 _discover_errors[key] = None
             except Exception as exc:  # noqa: BLE001 - surfaced to the UI instead
+                caught("surfaced to the UI instead")
                 _discover_errors[key] = str(exc)
 
         thread = threading.Thread(target=worker, daemon=True)
@@ -3130,6 +3157,7 @@ def api_upcoming_playlist_state():
         try:
             tracks = plugin.playlist_tracks(hype.PLAYLIST_NAME)
         except Exception:  # noqa: BLE001 - an unreachable server has no playlist
+            caught("an unreachable server has no playlist")
             tracks = []
     return jsonify({
         "available": bool(plugin),

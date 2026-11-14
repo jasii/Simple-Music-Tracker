@@ -14,6 +14,7 @@ import requests
 from flask import Response, send_file
 
 from . import db, plugins
+from .log import caught
 
 # How long a "this library has that track" answer is trusted comes from
 # settings (store_marker_days): the stream route looks again for real when
@@ -91,6 +92,7 @@ def locate(artist, title):
         try:
             found = plugin.find_track(artist, title)
         except Exception:  # noqa: BLE001 - one unreachable source can't stop the rest
+            caught("one unreachable source can't stop the rest")
             found = None
         if found:
             return plugin, found

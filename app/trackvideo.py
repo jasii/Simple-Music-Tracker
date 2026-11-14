@@ -18,6 +18,7 @@ import requests
 
 from . import db, ratelimit
 from .plugins import solver
+from .log import caught
 
 try:  # optional: the same impersonating client the AOTY scraper uses
     from curl_cffi import requests as cffi_requests
@@ -75,6 +76,7 @@ def _fetch(url):
             except ratelimit.Throttled:
                 raise
             except Exception:  # noqa: BLE001 - transport failure, try the solver
+                caught("transport failure, try the solver", expected=True)
                 break
             if resp.status_code == 200 and len(resp.text) > 20_000:
                 return resp.text
@@ -93,6 +95,7 @@ def _fetch(url):
     except ratelimit.Throttled:
         raise
     except Exception:  # noqa: BLE001 - a solver failure is just a miss
+        caught("a solver failure is just a miss", expected=True)
         solved = None
     return (solved or {}).get("html")
 

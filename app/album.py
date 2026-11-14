@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import db, deezer, exclusives, gaps, lastfm, metadata, musicbrainz, names, preview
 from .plugins import metadata as metadata_plugins
+from .log import caught
 
 ITUNES_SEARCH = "https://itunes.apple.com/search"
 
@@ -322,18 +323,22 @@ def _resolve_album_detail(key, artist, title, mbid):
         try:
             mb_tracks = mb_job.result() if mb_job else []
         except Exception:  # noqa: BLE001 - fall back to the catalogues
+            caught("fall back to the catalogues")
             mb_tracks = []
         try:
             archive_cover = cover_job.result() if cover_job else None
         except Exception:  # noqa: BLE001 - no cover is not an error
+            caught("no cover is not an error", expected=True)
             archive_cover = None
         try:
             lf = lf_job.result() or {}
         except Exception:  # noqa: BLE001
+            caught("Last.fm album lookup failed")
             lf = {}
         try:
             itunes = itunes_job.result()
         except Exception:  # noqa: BLE001
+            caught("iTunes album lookup failed")
             itunes = None
     answered = itunes is not None
     itunes = itunes or []

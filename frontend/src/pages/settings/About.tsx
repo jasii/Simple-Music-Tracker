@@ -10,6 +10,7 @@ import { fmtAgo, fmtBytes, fmtEvery, fmtIn, Hint, Legend, Section } from "./shar
 export function About() {
   const { data, isError } = useQuery({
     queryKey: ["system"],
+    meta: { quietErrors: true }, // shows its own error
     queryFn: () => api.system(),
     refetchInterval: 30_000,
   });

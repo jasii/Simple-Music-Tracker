@@ -14,6 +14,7 @@ Importing this package registers every bundled notifier.
 """
 
 import threading
+from ...log import caught
 
 from .. import Plugin, register, get_plugins, get_plugin  # noqa: F401 - re-exported
 
@@ -120,6 +121,7 @@ def notify(event, title, message, url=None, background=True):
             try:
                 plugin.send(title, message, url=url, event=event)
             except Exception:  # noqa: BLE001 - one bad service can't break the rest
+                caught("one bad service can't break the rest")
                 pass
 
     if background:

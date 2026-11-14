@@ -29,6 +29,7 @@ import threading
 import time
 
 from . import db
+from .log import caught
 
 # A failed file is asked for again from the same peer this many times.
 SAME_PEER_RETRIES = 2
@@ -345,6 +346,7 @@ def start_tracks(client, artist, title, tracks, formats=None, prefer=None):
         try:
             _fill_tracks(client, job, wanted, formats, prefer)
         except Exception as exc:  # noqa: BLE001 - the job records why, the thread lives
+            caught("the job records why, the thread lives")
             with _lock:
                 job["status"] = "failed"
                 job["message"] = str(exc)
@@ -570,6 +572,7 @@ def _rescan(artist_id):
     try:
         scanner.scan_artist(artist_id)
     except Exception:  # noqa: BLE001 - a rescan is a courtesy
+        caught("a rescan is a courtesy")
         return
     grabber.invalidate_library_index()
     gaps.invalidate()
