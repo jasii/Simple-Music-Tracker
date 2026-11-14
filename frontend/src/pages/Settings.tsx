@@ -7,6 +7,7 @@ import {
   LuLibrary,
   LuRadar,
   LuSettings,
+  LuShieldCheck,
   LuWrench,
 } from "react-icons/lu";
 import { api } from "../api";
@@ -19,6 +20,7 @@ import { DiscoverySection } from "./settings/DiscoverySection";
 import { DownloadsSection } from "./settings/DownloadsSection";
 import { NotificationsSection } from "./settings/NotificationsSection";
 import { SystemSection } from "./settings/SystemSection";
+import { SecuritySection } from "./settings/SecuritySection";
 
 // The settings panes, in sidebar order: the ones changed most come first, the
 // ones set once and left alone last. Each is one screenful of related settings
@@ -31,6 +33,7 @@ const SECTIONS = [
   { key: "downloads", label: "Downloads", icon: LuDownload },
   { key: "notifications", label: "Notifications", icon: LuBell },
   { key: "general", label: "General", icon: LuSettings },
+  { key: "security", label: "Security", icon: LuShieldCheck },
   { key: "system", label: "System", icon: LuWrench },
 ];
 const SECTION_KEYS = SECTIONS.map((s) => s.key);
@@ -173,6 +176,7 @@ export default function Settings() {
           {section === "downloads" && <DownloadsSection {...props} />}
           {section === "notifications" && <NotificationsSection {...props} />}
           {section === "general" && <GeneralSection {...props} queue={queueSave} />}
+          {section === "security" && <SecuritySection {...props} />}
           {section === "system" && <SystemSection get={get} set={set} />}
         </div>
       </div>

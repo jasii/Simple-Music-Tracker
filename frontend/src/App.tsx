@@ -1,6 +1,8 @@
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import Layout from "./components/Layout";
 import { NavProvider, useNav, useNavLoaded } from "./nav";
+import { loginPath, useAuth } from "./lib/auth";
+import Login from "./pages/Login";
 import {
   AlbumDetail,
   ArtistDetail,
@@ -21,26 +23,51 @@ function HomeRedirect() {
   return <Navigate to={nav.home_path} replace />;
 }
 
-export default function App() {
+/**
+ * The app behind sign-in. Nothing in it loads (not even the nav config)
+ * until the server says this browser may see it; a new install goes to the
+ * setup wizard first.
+ */
+function SignedIn() {
+  const { data, isPending, isError, refetch } = useAuth();
+  const { pathname, search } = useLocation();
+  if (isPending) return null;
+  if (isError || !data) {
+    return (
+      <div className="flex min-h-[100svh] flex-col items-center justify-center gap-3 px-4 text-center">
+        <p>Can't reach the server.</p>
+        <button type="button" className="text-sm underline" onClick={() => void refetch()}>Try again</button>
+      </div>
+    );
+  }
+  if (data.needs_setup) return <Navigate to="/setup" replace />;
+  if (!data.signed_in) return <Navigate to={loginPath(pathname + search)} replace />;
   return (
     <NavProvider>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route index element={<HomeRedirect />} />
-          <Route path="/artists" element={<Artists />} />
-          <Route path="/missing" element={<Missing />} />
-          <Route path="/following" element={<Following />} />
-          {/* The page's old address, kept for bookmarks. */}
-          <Route path="/subscriptions" element={<Navigate to="/following" replace />} />
-          <Route path="/upcoming" element={<Upcoming />} />
-          <Route path="/discover" element={<Discover />} />
-          <Route path="/ignored" element={<Ignored />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/artist/:id" element={<ArtistDetail />} />
-          <Route path="/album" element={<AlbumDetail />} />
-          <Route path="*" element={<HomeRedirect />} />
-        </Route>
-      </Routes>
+      <Layout />
     </NavProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route element={<SignedIn />}>
+        <Route index element={<HomeRedirect />} />
+        <Route path="/artists" element={<Artists />} />
+        <Route path="/missing" element={<Missing />} />
+        <Route path="/following" element={<Following />} />
+        {/* The page's old address, kept for bookmarks. */}
+        <Route path="/subscriptions" element={<Navigate to="/following" replace />} />
+        <Route path="/upcoming" element={<Upcoming />} />
+        <Route path="/discover" element={<Discover />} />
+        <Route path="/ignored" element={<Ignored />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/artist/:id" element={<ArtistDetail />} />
+        <Route path="/album" element={<AlbumDetail />} />
+        <Route path="*" element={<HomeRedirect />} />
+      </Route>
+    </Routes>
   );
 }

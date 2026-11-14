@@ -96,15 +96,21 @@ def api_auth_state():
     mode = auth.mode()
     session = g.get("session")
     user = auth.get_user(session["user_id"]) if session else None
+    # With the login off there's no session, but the mode switch still needs
+    # to know whether turning passwords back on would work.
+    owner = user or (auth.first_user() if mode == "none" else None)
     return jsonify({
         "mode": mode,
         "mode_locked": bool(auth.env_mode()),
+        # False for an install that is open only because it predates
+        # accounts (it gets a "set up a login" banner), true once chosen.
+        "mode_chosen": bool(auth.env_mode() or db.get_setting("auth_mode")),
         "needs_setup": mode == "setup",
         "signed_in": bool(session) or mode == "none",
         "username": user["username"] if user else None,
         "method": session["method"] if session else None,
-        "has_password": bool(user and user.get("password_hash")),
-        "has_sso": bool(user and user.get("oidc_subject")),
+        "has_password": bool(owner and owner.get("password_hash")),
+        "has_sso": bool(owner and owner.get("oidc_subject")),
         "accounts": auth.user_count(),
         "password_min": auth.PASSWORD_MIN,
         "oidc": _oidc_state(),
