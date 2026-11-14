@@ -91,8 +91,11 @@ export function watchForSignOut(onSignedOut: () => void) {
   };
 }
 
-/** Sign out, then load the sign-in page fresh (no cached data survives). */
-export async function signOut() {
+/**
+ * Sign out, then load the sign-in page fresh (no cached data survives), or
+ * the provider's own sign-out page when ending the SSO session too.
+ */
+export async function signOut(providerLogout?: string) {
   await authCall("/api/auth/logout").catch(() => {});
-  window.location.assign("/login");
+  window.location.assign(providerLogout || "/login");
 }

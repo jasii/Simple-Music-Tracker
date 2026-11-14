@@ -44,6 +44,11 @@ export function AccountMenu() {
         <DropdownMenuItem onSelect={() => void signOut()}>
           <LuLogOut aria-hidden /> Sign out
         </DropdownMenuItem>
+        {data.method === "oidc" && data.oidc.logout_url && (
+          <DropdownMenuItem onSelect={() => void signOut(data.oidc.logout_url!)}>
+            <LuLogOut aria-hidden /> Sign out of {data.oidc.label.replace(/^Sign in with /, "") || "SSO"} too
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

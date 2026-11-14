@@ -17,6 +17,7 @@ import logging
 import os
 import secrets
 import threading
+import time
 
 from . import auth, db
 
@@ -124,3 +125,33 @@ def restart():
     """Settings > System > "Run setup again": the steps after the account."""
     db.set_setting("setup_complete", "")
     db.set_setting("setup_step", STEPS[0])
+
+
+# --- single sign-on during setup ------------------------------------------------
+# The wizard's SSO path saves the provider (with the setup code), then sends
+# the browser through the provider with a one-time ticket. Without the
+# ticket, anyone with an account at that provider could finish setup.
+_tickets = {}
+TICKET_SECONDS = 900
+
+
+def new_ticket():
+    ticket = secrets.token_urlsafe(24)
+    with _lock:
+        now = time.time()
+        for key in [k for k, until in _tickets.items() if until < now]:
+            _tickets.pop(key, None)
+        _tickets[ticket] = now + TICKET_SECONDS
+    return ticket
+
+
+def ticket_valid(ticket):
+    with _lock:
+        until = _tickets.get(ticket or "")
+    return bool(until and until > time.time())
+
+
+def use_ticket(ticket):
+    with _lock:
+        until = _tickets.pop(ticket or "", None)
+    return bool(until and until > time.time())

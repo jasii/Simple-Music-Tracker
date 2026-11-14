@@ -104,7 +104,8 @@ Setting `auth_mode`: `none`, `local`, `oidc`, or `local+oidc`. Environment
 - Authorization code flow with PKCE (S256), `state` and `nonce`. The three
   values live in a short-lived (10 minute) signed, `HttpOnly` cookie scoped
   to `/auth/oidc`, so nothing is stored server-side before sign-in.
-- Library: **Authlib** (`authlib`, which brings `cryptography`). ID token
+- Library: **joserfc** (the Authlib project's JOSE library; `authlib.jose`
+  is deprecated in its favour), with `cryptography`. ID token
   signature and claim checking (`iss`, `aud`, `exp`, `nonce`, `azp` when
   present) is exactly the code not to write by hand. `alg=none` and
   symmetric algorithms are refused.
@@ -302,7 +303,7 @@ lands on Done with its artists present.
 
 ## Step 5: OIDC
 
-**Do.** Add `authlib` to `requirements.txt`. `app/oidc.py` (discovery
+**Do.** Add `joserfc` and `cryptography` to `requirements.txt` (done instead of Authlib, see above). `app/oidc.py` (discovery
 cache, flow, token checks) and routes `GET /auth/oidc/start`,
 `GET /auth/oidc/callback`, `POST /api/auth/oidc/test`,
 `POST /api/auth/oidc/unlink`. Single sign-on card in Settings > Security

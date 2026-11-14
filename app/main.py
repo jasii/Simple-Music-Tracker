@@ -95,6 +95,7 @@ from .routes import (  # noqa: E402 - the app above must exist first
     discover as _discover_routes,
     library as _library_routes,
     media as _media_routes,
+    oidc as _oidc_routes,
     plugins as _plugins_routes,
     settings as _settings_routes,
     setup as _setup_routes,
@@ -102,7 +103,7 @@ from .routes import (  # noqa: E402 - the app above must exist first
 )
 
 for _routes in (_albums_routes, _artists_routes, _auth_routes, _artists_add_routes, _backup_routes, _discography_routes,
-                _discover_routes, _library_routes, _media_routes, _plugins_routes,
+                _discover_routes, _library_routes, _media_routes, _oidc_routes, _plugins_routes,
                 _settings_routes, _setup_routes, _upcoming_routes):
     app.register_blueprint(_routes.bp)
 

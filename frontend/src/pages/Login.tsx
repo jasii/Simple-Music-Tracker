@@ -16,6 +16,7 @@ const SSO_ERRORS: Record<string, string> = {
   sso_failed: "Single sign-on didn't complete. Try again.",
   sso_unknown: "That single sign-on account isn't linked to this app. Sign in with your password and connect it in Settings > Security.",
   sso_off: "Single sign-on is turned off.",
+  sso_taken: "That single sign-on account is connected to another account here.",
 };
 
 export function AuthPage({ title, children }: { title: string; children: React.ReactNode }) {
