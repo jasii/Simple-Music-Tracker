@@ -2,7 +2,7 @@
 
 Saving a release on Discover (or from the player) puts it on the wishlist
 without following the artist. On the day it comes out, every notifier with the
-"Saved release out today" event ticked hears about it, and -- when switched on
+"Wanted release out today" event ticked hears about it, and -- when switched on
 under Settings > Discovery -- it's sent to the download client like a grab from
 the album page.
 """

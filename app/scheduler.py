@@ -41,7 +41,7 @@ _tasks = {
                   "unit": "minutes", "default": 1, "last": 0.0},
     "tracklists": {"label": "Fetch tracklists for the incomplete check",
                    "setting": None, "unit": "minutes", "default": 1, "last": 0.0},
-    "wishlist": {"label": "Announce saved releases on their release day",
+    "wishlist": {"label": "Announce Wanted albums on their release day",
                  "setting": None, "unit": "minutes", "default": 10, "last": 0.0},
     # Weekly, at a set day and time (see digest.next_run).
     "digest": {"label": "Send the weekly Discover digest", "setting": None,

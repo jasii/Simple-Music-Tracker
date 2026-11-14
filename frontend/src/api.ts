@@ -421,7 +421,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ artist, album: album || "" }),
     }).then((r) => r.json()),
-  // Saved for later.
+  // The Wanted list (wishlist).
   wishlist: () => getJSON<{ items: WishlistItem[]; autograb: boolean }>("/api/wishlist"),
   wishlistAdd: (item: {
     artist: string;
