@@ -7,6 +7,7 @@ import { Provider } from "./components/ui/provider";
 import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import App from "./App";
+import { AUTH_KEY, watchForSignOut } from "./lib/auth";
 import "@fontsource-variable/schibsted-grotesk";
 import "./global.css";
 import "./shadcn.css";
@@ -41,6 +42,12 @@ const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
     },
   },
+});
+
+// A 401 from the API means this browser was signed out (elsewhere, or by
+// expiry): re-reading the sign-in state takes the app to its sign-in page.
+watchForSignOut(() => {
+  void queryClient.invalidateQueries({ queryKey: AUTH_KEY });
 });
 
 // Register the service worker for the PWA/offline shell (mirrors old app.js).

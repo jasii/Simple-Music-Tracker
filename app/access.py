@@ -4,11 +4,12 @@ cross-site check.
 Sign-in. What a request needs depends on the sign-in mode (app/auth.py):
 nothing in mode ``none``; otherwise a session cookie (from signing in) or an
 ``Authorization: Bearer <token>`` header with ``SMT_AUTH_TOKEN`` or an API
-token from Settings. API calls without one get 401; pages redirect to
-``/login``. A few routes stay open: the sign-in routes themselves, static
-files the sign-in page and service worker need, ``/api/health`` (for
-container health checks), and the calendar feed, which has its own token in
-its URL because calendar apps can't sign in.
+token from Settings. API calls and ``/art`` without one get 401. Pages are
+the single-page app's shell, which holds no data, so it is always served:
+the app itself asks ``/api/auth/state`` and shows its sign-in page. A few
+routes stay open: the sign-in routes themselves, static files,
+``/api/health`` (for container health checks), and the calendar feed, which
+has its own token in its URL because calendar apps can't sign in.
 
 Cross-site check. A request that changes something (POST, PUT, PATCH,
 DELETE) is refused with 403 when its ``Origin`` -- or, without one, its
@@ -24,16 +25,16 @@ when ``SMT_TRUSTED_PROXIES`` says how many proxies sit in front (see
 """
 
 import os
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
-from flask import g, jsonify, redirect, request
+from flask import g, jsonify, request
 
 from . import auth
 
 _UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 _OPEN_PREFIXES = ("/static/", "/calendar/", "/auth/oidc/")
 _OPEN_PATHS = {
-    "/login", "/logout", "/api/health", "/manifest.webmanifest", "/sw.js", "/favicon.ico",
+    "/api/health", "/manifest.webmanifest", "/sw.js", "/favicon.ico",
     "/api/auth/state", "/api/auth/login", "/api/auth/logout",
 }
 # Open only while a new install is being set up (app/setup.py).
@@ -147,79 +148,14 @@ def register(app):
             return None
         if mode == "setup" and request.path.startswith(_SETUP_PREFIX):
             return None
-        if request.path.startswith("/api/") or request.path == "/art":
+        if request.path.startswith("/api/") or request.path == "/art" or request.method != "GET":
             return jsonify({"error": "authentication required", "mode": mode}), 401
-        return redirect("/login?next=" + quote(request.full_path.rstrip("?"), safe="/"))
+        # A page: the SPA shell, which shows the sign-in page itself.
+        return None
 
     @app.after_request
     def _no_store_auth(resp):
-        if request.path.startswith(("/api/auth/", "/api/setup/", "/auth/", "/login")):
+        if request.path.startswith(("/api/auth/", "/api/setup/", "/auth/")):
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
-    _legacy_login(app)
-
-
-# --- plain HTML sign-in form (replaced by the SPA's /login page) -------------
-
-_LOGIN_PAGE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · Simple Music Tracker</title>
-<style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-  form { width: 100%%; max-width: 320px; display: grid; gap: 12px; }
-  h1 { font-size: 1.25rem; margin: 0 0 4px; }
-  input, button { font: inherit; padding: 10px 12px; border-radius: 8px; }
-  input { border: 1px solid #8886; background: transparent; color: inherit; }
-  button { border: 0; background: #2563eb; color: #fff; cursor: pointer; }
-  p.err { color: #dc2626; margin: 0; }
-</style></head>
-<body><form method="post">
-  <h1>Simple Music Tracker</h1>
-  %s
-  %s
-  <input type="hidden" name="next" value="%s">
-  <button type="submit">Sign in</button>
-</form></body></html>"""
-
-_TOKEN_FIELDS = """<label for="token">Access token</label>
-  <input id="token" name="token" type="password" autocomplete="current-password" autofocus required>"""
-_PASSWORD_FIELDS = """<label for="username">Username</label>
-  <input id="username" name="username" autocomplete="username" autofocus required>
-  <label for="password">Password</label>
-  <input id="password" name="password" type="password" autocomplete="current-password" required>"""
-
-
-def _login_page(error, nxt, status=None):
-    from markupsafe import escape
-
-    fields = _TOKEN_FIELDS if auth.mode() == "token" else _PASSWORD_FIELDS
-    err = f'<p class="err">{escape(error)}</p>' if error else ""
-    return _LOGIN_PAGE % (err, fields, escape(nxt)), status or (401 if error else 200), {
-        "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
-    }
-
-
-def _legacy_login(app):
-    @app.route("/login", methods=["GET", "POST"])
-    def login():
-        from .routes.auth import attempt_login
-
-        nxt = safe_next(request.values.get("next"))
-        if auth.mode() in ("none", "setup"):
-            return redirect(nxt)
-        if request.method == "GET":
-            return _login_page(None, nxt)
-        result = attempt_login(request.form)
-        if isinstance(result, tuple):
-            body, status = result
-            return _login_page(body.get("error") or "Sign-in failed.", nxt, status)
-        return result(redirect(nxt))
-
-    @app.route("/logout", methods=["GET", "POST"])
-    def logout():
-        from .routes.auth import end_session
-
-        return end_session(redirect("/login"))

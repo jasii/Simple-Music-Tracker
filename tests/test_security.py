@@ -105,15 +105,15 @@ def test_token_required_when_set(client, monkeypatch):
     monkeypatch.setenv("SMT_AUTH_TOKEN", "letmein")
     assert client.get("/api/nav").status_code == 401
     assert client.get("/api/health").status_code == 200
-    assert client.get("/artists").status_code == 302
+    # Pages are the app's shell, which asks for sign-in itself.
+    assert client.get("/artists").status_code in (200, 503)
     assert client.get("/api/nav", headers={"Authorization": "Bearer letmein"}).status_code == 200
 
 
-def test_token_sign_in_form(client, monkeypatch):
+def test_token_sign_in(client, monkeypatch):
     monkeypatch.setenv("SMT_AUTH_TOKEN", "letmein")
-    assert client.post("/login", data={"token": "nope"}).status_code == 401
-    resp = client.post("/login", data={"token": "letmein", "next": "//evil.example"})
-    assert resp.status_code == 302 and resp.headers["Location"] == "/"
+    assert client.post("/api/auth/login", json={"token": "nope"}).status_code == 401
+    assert client.post("/api/auth/login", json={"token": "letmein"}).status_code == 200
     assert client.get("/api/nav").status_code == 200
 
 

@@ -10,12 +10,14 @@ import {
   LuEllipsis,
   LuEyeOff,
   LuHeart,
+  LuLogOut,
   LuMoon,
   LuSettings,
   LuSun,
   LuUsers,
 } from "react-icons/lu";
 import { api } from "../api";
+import { signOut } from "../lib/auth";
 import { ColorModeButton, useColorMode } from "./ui/color-mode";
 import {
   DropdownMenu,
@@ -25,6 +27,8 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { GradientDefs } from "./GradientDefs";
+import { Logo } from "./Logo";
+import { AccountMenu, NoLoginBanner, useCanSignOut } from "./Account";
 import { PreviewPlayerProvider } from "./PreviewPlayer";
 import { ScrollMemory } from "./ScrollMemory";
 import { PrewarmButton } from "./PrewarmNotice";
@@ -66,12 +70,7 @@ export default function Layout() {
       <header className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
         <div className="mx-auto flex max-w-[60rem] items-center gap-3">
           <RouterLink to={nav.home_path} className="flex shrink-0 items-center gap-2 py-2 font-[family-name:var(--font-display)] text-[1.05rem] font-semibold tracking-tight text-foreground">
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6 text-brand">
-              <circle cx="12" cy="12" r="10" fill="currentColor" />
-              <circle cx="12" cy="12" r="6" fill="none" stroke="var(--background)" strokeWidth="0.75" opacity="0.6" />
-              <circle cx="12" cy="12" r="3" fill="var(--background)" />
-              <circle cx="12" cy="12" r="0.9" fill="currentColor" />
-            </svg>
+            <Logo />
             <span>Simple Music Tracker</span>
           </RouterLink>
           <div className="flex-1" />
@@ -105,11 +104,13 @@ export default function Layout() {
                 </NavLink>
               ))}
             <ColorModeButton />
+            <AccountMenu />
           </nav>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-[60rem] flex-1 px-4 py-4">
+        <NoLoginBanner />
         <ErrorBoundary key={pathname}>
           {/* A page's code loads on first visit (see lazyPages.ts); usually it's
               already here from the hover prefetch, so nothing shows. */}
@@ -156,6 +157,7 @@ function MobileTabBar({ newOnDiscover }: { newOnDiscover: number }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { colorMode, toggleColorMode } = useColorMode();
+  const canSignOut = useCanSignOut();
   const items = nav.items.filter((item) => !item.hidden);
   const tabs = items.length <= TAB_SLOTS + 1 ? items : items.slice(0, TAB_SLOTS);
   const more = items.slice(tabs.length);
@@ -223,6 +225,12 @@ function MobileTabBar({ newOnDiscover }: { newOnDiscover: number }) {
             {colorMode === "dark" ? <LuSun aria-hidden /> : <LuMoon aria-hidden />}
             {colorMode === "dark" ? "Light mode" : "Dark mode"}
           </DropdownMenuItem>
+          {canSignOut && (
+            <DropdownMenuItem className="min-h-11" onSelect={() => void signOut()}>
+              <LuLogOut aria-hidden />
+              Sign out
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </nav>
