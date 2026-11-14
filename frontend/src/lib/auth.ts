@@ -8,6 +8,7 @@ export interface AuthState {
   mode_locked: boolean;
   mode_chosen: boolean;
   needs_setup: boolean;
+  setup_pending: boolean;
   signed_in: boolean;
   username: string | null;
   method: "password" | "oidc" | "token" | null;

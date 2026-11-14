@@ -106,6 +106,8 @@ def api_auth_state():
         # accounts (it gets a "set up a login" banner), true once chosen.
         "mode_chosen": bool(auth.env_mode() or db.get_setting("auth_mode")),
         "needs_setup": mode == "setup",
+        # Signed in, but the setup wizard's later steps aren't finished.
+        "setup_pending": mode != "setup" and (db.get_setting("setup_complete") or "") != "true",
         "signed_in": bool(session) or mode == "none",
         "username": user["username"] if user else None,
         "method": session["method"] if session else None,
