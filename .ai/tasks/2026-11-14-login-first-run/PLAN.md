@@ -1,6 +1,6 @@
 # Login, optional OIDC, and a first-run setup wizard
 
-Status: in progress (owner approved all steps and the default decisions, 2026-11-14)
+Status: done on branch `auth/login-first-run` (2026-11-14); not pushed or merged
 Written: 2026-11-14, against `main` at `8f91cf2`.
 Intended implementer: one step per session and commit.
 

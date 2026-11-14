@@ -77,7 +77,10 @@ def _same_site():
 
 def safe_next(value):
     # Only a path on this site: "//evil.example" is another site.
-    if value and value.startswith("/") and not value.startswith("//") and "\\" not in value:
+    # Browsers drop tabs and newlines from URLs, so "/\t/evil.example" would
+    # become "//evil.example": refuse control characters outright.
+    if (value and value.startswith("/") and not value.startswith("//") and "\\" not in value
+            and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)):
         return value
     return "/"
 
@@ -154,8 +157,13 @@ def register(app):
         return None
 
     @app.after_request
-    def _no_store_auth(resp):
+    def _headers(resp):
         if request.path.startswith(("/api/auth/", "/api/setup/", "/auth/")):
             resp.headers["Cache-Control"] = "no-store"
+        # No framing (clickjacking the settings page), no type sniffing, and
+        # no full URLs (with their query strings) leaking to other sites.
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
         return resp
 
