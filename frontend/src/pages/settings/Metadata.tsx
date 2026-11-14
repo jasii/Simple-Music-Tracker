@@ -318,8 +318,9 @@ function MetadataOrder() {
   );
 }
 
-// Credentials the metadata sources borrow: Last.fm and MusicBrainz.
-function Accounts({ get, set, flush }: SettingsProps) {
+// The Last.fm key and username, with their tests. Also the setup wizard's
+// Last.fm step.
+export function LastfmFields({ get, set, flush }: SettingsProps) {
   const [keyResult, setKeyResult] = useState("");
   const [userResult, setUserResult] = useState("");
 
@@ -339,10 +340,7 @@ function Accounts({ get, set, flush }: SettingsProps) {
   }
 
   return (
-    <FoldedCard title="Keys & accounts">
-      <SubHeading first note="Bios, images, tags, similar artists, your scrobbles.">
-        Last.fm
-      </SubHeading>
+    <>
       <Label htmlFor="lastfm_api_key">Last.fm API key</Label>
       <Secret id="lastfm_api_key" value={get("lastfm_api_key")} onChange={(v) => set("lastfm_api_key", v)} saved={isSaved(get, "lastfm_api_key")} />
       <Hint>
@@ -359,6 +357,18 @@ function Accounts({ get, set, flush }: SettingsProps) {
         <Button size="xs" variant="outline" onClick={testLastfmUser}>Test user</Button>{" "}
         <span className="text-muted-foreground">{userResult}</span>
       </Hint>
+    </>
+  );
+}
+
+// Credentials the metadata sources borrow: Last.fm and MusicBrainz.
+function Accounts({ get, set, flush }: SettingsProps) {
+  return (
+    <FoldedCard title="Keys & accounts">
+      <SubHeading first note="Bios, images, tags, similar artists, your scrobbles.">
+        Last.fm
+      </SubHeading>
+      <LastfmFields get={get} set={set} flush={flush} />
 
       <SubHeading note="The release data everything else hangs off.">
         MusicBrainz

@@ -120,7 +120,7 @@ function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void 
         <p className="text-sm text-muted-foreground">
           This app isn't set up yet. To prove it's yours, enter the setup code it printed when it started. Find it with{" "}
           <code className="rounded bg-muted px-1">docker logs &lt;container&gt;</code>
-          {state.code_file ? <> or in <code className="rounded bg-muted px-1 break-all">{state.code_file}</code></> : null}.
+          {state.code_file ? <> or in <code className="rounded bg-muted px-1 whitespace-nowrap">{state.code_file}</code></> : null}.
         </p>
         <div className="grid gap-1.5">
           <Label htmlFor="setup-code">Setup code</Label>
