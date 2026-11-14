@@ -294,18 +294,47 @@ docker run -d -p 8080:8080 \
 
 ## First-time setup
 
-1. Open **Settings**:
-   - **Keys & accounts:** add a **Last.fm API key** (free at
-     <https://www.last.fm/api>) for bios, images and tags, and a **MusicBrainz
-     contact** (email or URL), which MusicBrainz asks for in the User-Agent.
-   - **Library:** switch on your sources - the music folder (defaults to
-     `/music`), Navidrome / Subsonic or Plex - and scan them. Artists appear as
-     they're found.
-   - Optionally: slskd and a quality profile under **Downloads & quality**, and
-     a service under **Notifications**.
-2. Follow artists on the **Artists** page (tick **Follow**, or **Notify** to be
-   told about new releases). Following fetches their releases straight away;
-   after that a background job checks again on the interval you set.
+The first time you open the app it runs a short setup:
+
+1. **Setup code.** A new install only answers its setup page, and to prove
+   the install is yours it asks for a code printed when the container starts:
+
+   ```bash
+   docker logs simple-music-tracker 2>&1 | grep -A3 "setup code"
+   ```
+
+   The code is also in `setup-code.txt` in your data folder (only the app's
+   user can read it). Set `SMT_SETUP_CODE` in the environment to choose your
+   own instead. It stops working once setup has made the account.
+2. **Sign-in.** Pick a username and password (recommended), or **No login**
+   if a reverse proxy in front already signs people in, or the app never
+   leaves the machine. Single sign-on can be added afterwards in
+   **Settings > Security**.
+3. **Library.** Choose where your music lives (a folder mounted at `/music`,
+   Navidrome / Subsonic, or Plex), fill in its details, **Test** it and start
+   a scan. The scan runs in the background while you carry on. Moving from
+   another install? Restore a backup here instead.
+4. **Last.fm.** A free API key (<https://www.last.fm/api/account/create>) gives
+   artists their bios, pictures, tags and similar artists. Optional, but much
+   of Discover needs it.
+5. **Extras.** Optional: a download client (slskd), notifications (ntfy,
+   Gotify, Discord) and FlareSolverr.
+
+Every step after the account can be skipped and comes back where you left it
+if you close the tab. Everything is in Settings later, and
+**Settings > System > Run setup again** repeats steps 3 to 5.
+
+![The setup code step](screenshots/setup-code.png)
+![Choosing how to sign in](screenshots/setup-signin.png)
+
+Then follow artists on the **Artists** page (tick **Follow**, or **Notify** to
+be told about new releases). Following fetches their releases straight away;
+after that a background job checks again on the interval you set. Settings >
+Sources > Keys & accounts also takes a **MusicBrainz contact** (email or URL),
+which MusicBrainz asks for in the User-Agent.
+
+Upgrading an install from before accounts existed: it keeps working without
+a login and shows a banner until you set one up in **Settings > Security**.
 
 To **monitor an artist that isn't in your library**, paste a MusicBrainz artist
 link (e.g. `https://musicbrainz.org/artist/<mbid>`) or a raw artist ID into the

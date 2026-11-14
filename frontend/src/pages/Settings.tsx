@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   LuBell,
@@ -10,8 +10,6 @@ import {
   LuShieldCheck,
   LuWrench,
 } from "react-icons/lu";
-import { api } from "../api";
-import type { Settings as SettingsT } from "../types";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { GeneralSection } from "./settings/GeneralSection";
@@ -21,6 +19,7 @@ import { DownloadsSection } from "./settings/DownloadsSection";
 import { NotificationsSection } from "./settings/NotificationsSection";
 import { SystemSection } from "./settings/SystemSection";
 import { SecuritySection } from "./settings/SecuritySection";
+import { useSettingsForm } from "./settings/useSettingsForm";
 
 // The settings panes, in sidebar order: the ones changed most come first, the
 // ones set once and left alone last. Each is one screenful of related settings
@@ -56,68 +55,11 @@ function resolveSection(tab: string | null): string {
 }
 
 export default function Settings() {
-  const [form, setForm] = useState<SettingsT>({});
-  const [saveResult, setSaveResult] = useState("");
+  const { get, set, flush: flushNow, queue: queueSave, saveResult } = useSettingsForm();
   // The open pane is reflected in the URL (?tab=discovery) so other pages can
   // deep-link straight to it.
   const [searchParams, setSearchParams] = useSearchParams();
   const [section, setSection] = useState(() => resolveSection(searchParams.get("tab")));
-
-  // Initial load of everything this page shows. There's no reload button: with
-  // changes saving themselves, the form already matches the server, so re-
-  // reading it would look like nothing happened.
-  useEffect(() => {
-    api.settings().then(setForm);
-  }, []);
-
-  const get = (k: string) => form[k] ?? "";
-  const set = (k: string, v: string) => {
-    setForm((p) => ({ ...p, [k]: v }));
-    queueSave({ [k]: v });
-  };
-
-  // Settings save themselves: every change is queued and written a moment
-  // later, so there is no Save button to forget to press. Only the keys that
-  // actually changed are sent, which also means two panes can't overwrite
-  // each other's fields.
-  const pending = useRef<Record<string, string>>({});
-  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
-  const savedTimer = useRef<ReturnType<typeof setTimeout>>();
-
-  function flushNow(): Promise<void> {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    const values = pending.current;
-    pending.current = {};
-    if (!Object.keys(values).length) return Promise.resolve();
-    setSaveResult("Saving...");
-    return api
-      .saveSettings(values)
-      .then(() => {
-        // The Subsonic password is write-only: the server swaps it for a
-        // token, so drop it from the form once it's gone through.
-        if (values.subsonic_password) setForm((f) => ({ ...f, subsonic_password: "" }));
-        setSaveResult("Saved");
-        if (savedTimer.current) clearTimeout(savedTimer.current);
-        savedTimer.current = setTimeout(() => setSaveResult(""), 2000);
-      })
-      .catch(() => {
-        // Put the values back so the next change retries them together.
-        pending.current = { ...values, ...pending.current };
-        setSaveResult("Save failed - will retry");
-      });
-  }
-
-  function queueSave(values: Record<string, string>) {
-    pending.current = { ...pending.current, ...values };
-    setSaveResult("Saving...");
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    // Long enough that typing a password or a URL is one write, short enough
-    // that a toggle feels immediate.
-    saveTimer.current = setTimeout(() => { void flushNow(); }, 700);
-  }
-
-  // Anything still unwritten goes out when the page is left.
-  useEffect(() => () => { void flushNow(); }, []);
 
   function changeSection(next: string) {
     // A pane that holds its own state reloads it from the server when it's

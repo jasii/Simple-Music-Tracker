@@ -343,6 +343,16 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
         <Hint>Only the ticked sections that exist in the file are restored. Older JSON backups still work.</Hint>
       </Section>
 
+      <Section>
+        <Legend>Setup</Legend>
+        <Hint>Walk through the library, Last.fm and optional services again. Your account and data stay as they are.</Hint>
+        <Button variant="outline" onClick={() => {
+          void fetch("/api/setup/restart", { method: "POST" }).then(() => window.location.assign("/setup"));
+        }}>
+          Run setup again
+        </Button>
+      </Section>
+
       <GroupHeading>About</GroupHeading>
       <Nested>
         <About />
