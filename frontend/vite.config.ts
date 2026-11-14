@@ -22,7 +22,7 @@ export default defineConfig(({ command }) => ({
         // own, a release that only touches app code leaves them cached.
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
-          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return "react";
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|cookie|set-cookie-parser)[\\/]/.test(id)) return "react";
           if (id.includes("@tanstack")) return "tanstack";
           if (/react-day-picker|date-fns/.test(id)) return "dates";
           return undefined;

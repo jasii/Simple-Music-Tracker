@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink } from "react-router";
 import { LuLoaderCircle, LuPause, LuPlay } from "react-icons/lu";
 import { api } from "../../api";
 import { AlbumArt } from "../../components/AlbumArt";

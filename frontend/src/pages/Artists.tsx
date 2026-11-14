@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper, type RowSelectionState, type SortingState } from "@tanstack/react-table";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink } from "react-router";
 import { toast } from "sonner";
 import { api } from "../api";
 import { BoxCheck } from "../components/BoxCheck";

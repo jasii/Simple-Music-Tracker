@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink } from "react-router";
 import { toast } from "sonner";
 import { api } from "../../api";
 import type { DiscoverItem, DiscoverResponse, DiscoverSourceStatus } from "../../types";

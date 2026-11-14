@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink } from "react-router";
 import { LuEllipsis, LuLoaderCircle, LuPause, LuPlay, LuUserX } from "react-icons/lu";
 import { toast } from "sonner";
 import { api } from "../../api";

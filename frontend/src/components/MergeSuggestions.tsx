@@ -6,7 +6,7 @@
 // can be waved away, which sticks until the group itself changes.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink } from "react-router";
 import { toast } from "sonner";
 import { api } from "../api";
 import type { DuplicateGroup, DuplicateMember } from "../types";

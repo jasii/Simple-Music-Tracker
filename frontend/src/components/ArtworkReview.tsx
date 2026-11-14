@@ -11,7 +11,7 @@
 // describes the whole library.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink } from "react-router";
 import { toast } from "sonner";
 import { ImageOff, Search } from "lucide-react";
 

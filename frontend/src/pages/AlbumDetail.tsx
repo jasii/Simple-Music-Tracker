@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { LuArrowLeft, LuFlame, LuLoaderCircle } from "react-icons/lu";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
-import { Link as RouterLink, useSearchParams } from "react-router-dom";
+import { Link as RouterLink, useSearchParams } from "react-router";
 import { api } from "../api";
 import { AlbumArt } from "../components/AlbumArt";
 import { ArtistLink } from "../components/ArtistLink";
