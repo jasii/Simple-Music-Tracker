@@ -1,7 +1,7 @@
 import { Suspense, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { NavLink, Link as RouterLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Link as RouterLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { IconType } from "react-icons";
 import {
   LuCalendarDays,

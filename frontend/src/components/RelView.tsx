@@ -2,7 +2,7 @@
 // Upcoming and Discover pages. Ported from app/static/relview.js. Items each
 // carry a `normalized_date` (YYYY-MM-DD); callers supply how to render a row.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import { LuCalendarDays, LuChevronLeft, LuChevronRight, LuListTree } from "react-icons/lu";
 import { Button } from "./ui/button";
 import { Calendar as DayCalendar, CalendarDayButton } from "./ui/calendar";

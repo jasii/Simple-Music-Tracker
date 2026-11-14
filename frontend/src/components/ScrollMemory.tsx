@@ -10,7 +10,7 @@
 //
 // A new page (a link, not back/forward) starts at the top.
 import { useEffect, useLayoutEffect, useState } from "react";
-import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType } from "react-router";
 import { onPageScroll, scrollRoom, scrollToY, scrollTop } from "../lib/scrollRoot";
 
 type Entry = { pathname: string; search: string };

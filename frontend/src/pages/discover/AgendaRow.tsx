@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink } from "react-router";
 import { LuBookmark, LuBookmarkCheck, LuCheck, LuEllipsis, LuEyeOff, LuLoaderCircle, LuPause, LuPlay, LuUserX } from "react-icons/lu";
 import { AlbumArt } from "../../components/AlbumArt";
 import { ArtistLink, linkArtistNames } from "../../components/ArtistLink";

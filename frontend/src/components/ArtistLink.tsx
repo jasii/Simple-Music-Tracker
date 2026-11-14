@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { Link as RouterLink, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { LuLoaderCircle } from "react-icons/lu";
 import { toast } from "sonner";

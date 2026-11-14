@@ -1,4 +1,4 @@
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink } from "react-router";
 import { ArtistLink } from "../../components/ArtistLink";
 import type { DiscoverItem } from "../../types";
 import { albumHref, itemSources, srcDot } from "../../lib/discover";
