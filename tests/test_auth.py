@@ -209,3 +209,19 @@ def test_purge_expired(db, owner, monkeypatch):
     real = auth._now
     monkeypatch.setattr(auth, "_now", lambda: real() + auth.SHORT_IDLE + 5)
     assert auth.purge_expired() == 1
+
+
+def test_security_headers(client):
+    resp = client.get("/api/health")
+    assert resp.headers["X-Frame-Options"] == "DENY"
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert resp.headers["Referrer-Policy"] == "same-origin"
+    assert client.get("/api/auth/state").headers["Cache-Control"] == "no-store"
+
+
+def test_safe_next_refuses_other_sites():
+    from app.access import safe_next
+
+    for bad in ("//evil.example", "/\\evil.example", "/\t/evil.example", "https://evil.example", None):
+        assert safe_next(bad) == "/"
+    assert safe_next("/artists?q=x") == "/artists?q=x"

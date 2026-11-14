@@ -57,7 +57,9 @@ export function useAuth() {
 
 /** Where to go after signing in: only a path on this site. */
 export function safeNext(value: string | null): string {
-  if (value && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return value;
+  // Browsers drop control characters from URLs ("/\t/x" becomes "//x").
+  // eslint-disable-next-line no-control-regex
+  if (value && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\") && !/[\u0000-\u001f\u007f]/.test(value)) return value;
   return "/";
 }
 

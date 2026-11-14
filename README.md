@@ -190,8 +190,9 @@ that plays only a release's most played tracks.
   one is your home page.
 - **Works on a phone:** a bottom tab bar and the player stay in reach, and the
   app can be installed to the home screen.
-- **Access token and other protection** for an instance reachable from
-  outside your network: see [Security](#security).
+- **Sign-in** with a password or your own single sign-on provider
+  (OpenID Connect), API tokens for scripts, and a guided first-run setup:
+  see [Security](#security).
 - **Scheduled tasks** listed in Settings with when each last ran and runs next.
 - A **JSON API** for everything the UI does.
 
@@ -533,22 +534,99 @@ Dockerfile, docker-compose.yml, docker-compose.example.yml, requirements.txt
 
 ## Security
 
-The app is built for a home network and is open by default. If it can be
-reached from anywhere else (a reverse proxy, a port forward), set an access
-token:
+A new install asks for a setup code (printed in `docker logs`, see
+[First-time setup](#first-time-setup)) before it will make an account, and
+answers nothing else until then.
 
-- **Access token.** Set `SMT_AUTH_TOKEN` in the container's environment (or
-  the `auth_token` setting). Browsers then sign in once at `/login` and get a
-  long-lived cookie; scripts send `Authorization: Bearer <token>`. Without it
-  API calls get 401 and pages redirect to `/login`. Still open:
-  `/api/health` (for health checks), static files, and the calendar feed
-  (`/calendar/<token>.ics`, which carries its own token). Changing the token
-  signs every browser out. `/logout` clears the cookie.
+### Signing in
+
+Settings > Security sets how people sign in:
+
+| Mode | Who gets in |
+| --- | --- |
+| **Password** | The account made in setup. Passwords are hashed with scrypt. |
+| **Password or single sign-on** | Either. |
+| **Single sign-on only** | Your OpenID Connect provider. Can only be switched on from a session that signed in with SSO, so you know it works first. |
+| **No login** | Anyone who can reach the app. For a reverse proxy that does its own sign-in, or an app that never leaves the machine. |
+
+- **Sessions** last 30 days since you last used them (12 hours without
+  "Keep me signed in"), and 90 days at most. The cookie holds random bytes;
+  the database keeps only their hash. Settings > Security lists signed-in
+  devices and signs any of them out. Changing the password signs out every
+  other device.
+- **Guessing** is slowed down: after 5 wrong tries from one address or for
+  one username, each further try waits twice as long as the last, up to 15
+  minutes.
+- **API tokens** for scripts are made (and shown once) in Settings >
+  Security, and sent as `Authorization: Bearer <token>`. `SMT_AUTH_TOKEN` in
+  the environment also works as one. A token can use the whole API but can't
+  manage sign-in.
+- **Still open without signing in:** `/api/health` (health checks), the app's
+  static files and page shell (they hold no data), and the calendar feed
+  (`/calendar/<token>.ics`, which carries its own token).
+- **Backups** never carry accounts, sessions, tokens or sign-in settings,
+  and restoring one doesn't change them.
+
+**Locked out?** Set `SMT_AUTH_MODE=local` (or `none`) on the container and
+restart; it overrides the mode chosen in Settings. To set a new password:
+
+```bash
+docker exec -it -u app simple-music-tracker python -m app.auth reset-password <username>
+docker exec -it -u app simple-music-tracker python -m app.auth list-users
+```
+
+**Upgrading** from a version without accounts: an install that was open
+stays open, with a banner, until you make an account in Settings >
+Security. One that used the old `auth_token` setting or `SMT_AUTH_TOKEN`
+keeps asking for that token at the sign-in page until you make an account;
+the stored token becomes an API token named "Access token (migrated)".
+
+### Single sign-on (OpenID Connect)
+
+Works with Authentik, Authelia, Pocket ID, Keycloak, Zitadel and other
+OpenID Connect providers.
+
+1. In your provider, make a confidential client using the authorization code
+   flow. Its redirect URI is shown in Settings > Security > Single sign-on
+   (`https://<your address>/auth/oidc/callback`).
+2. In that card, enter the provider's **issuer URL**, the **client ID** and
+   **client secret**, press **Test**, then **Connect my account** and sign in
+   at the provider.
+3. Choose **Password or single sign-on** (or **Single sign-on only** after
+   signing in with it once).
+
+Examples of the issuer URL:
+
+- **Authentik:** `https://auth.example.com/application/o/<application slug>/`
+- **Pocket ID:** `https://id.example.com`
+- **Authelia:** `https://auth.example.com`
+- **Keycloak:** `https://kc.example.com/realms/<realm>`
+
+Only the account connected to an SSO identity can sign in with it: other
+people with accounts at the same provider are refused. The app matches the
+provider's subject ID, never the email address. A provider on the internet
+must use https; plain http is accepted for private addresses.
+
+### Reverse proxies
+
+Behind a proxy (Caddy, Traefik, nginx, Pangolin...), set
+`SMT_TRUSTED_PROXIES` to the number of proxies in front (usually `1`). The
+app then believes the `X-Forwarded-For/-Proto/-Host` headers they add, which
+gives it the visitor's real address (for the guessing limit and the device
+list), HTTPS (for `Secure` cookies) and the public host. Without it those
+headers are ignored, because anyone can send them. If the SSO redirect URI
+comes out wrong, set the app's address in Settings > Security.
+
+Do not put the app on the internet with **No login** unless the proxy
+signs people in.
+
+### Other protection
+
 - **Cross-site requests.** Anything that changes data (POST, PUT, PATCH,
   DELETE) is refused with 403 when the browser says it came from another
   site (`Origin`/`Referer` host differs from the host it was sent to).
-  Behind a reverse proxy, make sure it passes the original `Host` (or sets
-  `X-Forwarded-Host`).
+- **Headers.** Pages can't be framed by other sites (`X-Frame-Options:
+  DENY`), content types aren't sniffed, and the referrer stays on this site.
 - **Secrets in Settings.** Tokens, passwords, API keys and webhook headers
   are never sent back to the browser: Settings shows them as "Saved". Typing
   a new value replaces one; **Clear** removes it.

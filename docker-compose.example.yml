@@ -5,7 +5,9 @@
 #   2. (Optional) to scan a local library, uncomment the music volume below
 #        and set MUSIC_DIR to your library path. Skip this to add artists manually.
 #   3. Run:  docker compose -f docker-compose.example.yml up -d
-#   4. Open: http://localhost:8080
+#   4. Open: http://localhost:8080 and enter the setup code from
+#        docker logs simple-music-tracker
+#      (the setup page asks for it before making your account).
 #
 # Update later with:  docker compose -f docker-compose.example.yml pull && \
 #                     docker compose -f docker-compose.example.yml up -d
@@ -31,6 +33,18 @@ services:
       # host. Set these to your own ids (run `id` on the host). PUID=0 = root.
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
+      # --- Sign-in (see README > Security). All optional. ---
+      # Choose the first-run setup code yourself instead of reading the log.
+      # - SMT_SETUP_CODE=pick-something-long
+      # Behind a reverse proxy: how many proxies sit in front. Without it the
+      # X-Forwarded-* headers are ignored (anyone could send them).
+      # - SMT_TRUSTED_PROXIES=1
+      # Locked out? Override the sign-in mode (none | local | oidc |
+      # local+oidc) and restart. Remove it again afterwards.
+      # - SMT_AUTH_MODE=local
+      # A token for scripts (Authorization: Bearer ...). Named tokens can
+      # also be made in Settings > Security.
+      # - SMT_AUTH_TOKEN=
     restart: unless-stopped
 
   # OPTIONAL: albumoftheyear.org sits behind a Cloudflare challenge, so the
