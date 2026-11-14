@@ -32,7 +32,10 @@ export default defineConfig(({ command }) => ({
     },
     // Dev server proxies the API + asset routes to the Flask backend.
     proxy: {
-      "/api": "http://127.0.0.1:8080",
+      // xfwd: the backend refuses a change whose Origin isn't the host it
+      // was sent to (app/access.py); the proxy rewrites Host, so it has to
+      // pass on the address the browser used as X-Forwarded-Host.
+      "/api": { target: "http://127.0.0.1:8080", changeOrigin: true, xfwd: true },
       // Anchored: a bare "/art" prefix also catches /artists, which then
       // gets the backend's built page (and its service worker) instead of
       // this dev server's. The image proxy is /art?url=..., so "/art" then

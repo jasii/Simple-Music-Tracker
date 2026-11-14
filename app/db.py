@@ -412,6 +412,11 @@ DEFAULT_SETTINGS = {
     "discover_history_months": "3",         # keep past Discover releases for this many months
     "webhook_url": "",
     "webhook_method": "POST",
+    # Webhooks may go to private addresses (Home Assistant, n8n on the LAN);
+    # "false" limits them to public hosts (app/netguard.py).
+    "allow_private_webhooks": "true",
+    # Access token (app/access.py); SMT_AUTH_TOKEN in the environment wins.
+    "auth_token": "",
     "webhook_headers": "",          # JSON object, one per line "Key: Value" also accepted
     "webhook_template": "",         # JSON body template, blank = built-in default
     # When a 'notify' webhook fires: 'discovery' = as soon as a release is found;

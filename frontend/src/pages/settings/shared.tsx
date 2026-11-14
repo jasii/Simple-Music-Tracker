@@ -112,20 +112,32 @@ export function GroupHeading({ children, note }: { children: React.ReactNode; no
 // A value that shouldn't be sitting in plain sight -- an API key, a session
 // cookie, an email address. Hidden until asked for, because the usual reason
 // this page is open is to change something else entirely.
+// Secrets come back from the server blank, with "<key>__set" saying one is
+// stored (app/secrets_policy.py). A blank save keeps it; CLEAR empties it.
+export const CLEAR_SECRET = "__clear__";
+export const isSaved = (get: (k: string) => string, key: string) => String(get(key + "__set")) === "true";
+
 export function Secret({
   id,
-  value,
+  value: raw,
   onChange,
   placeholder,
   multiline,
+  saved,
 }: {
   id: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   multiline?: boolean;
+  /** One is stored on the server (its value never comes back). */
+  saved?: boolean;
 }) {
   const [shown, setShown] = useState(false);
+  const clearing = raw === CLEAR_SECRET;
+  const value = clearing ? "" : raw;
+  if (clearing) placeholder = "Will be removed when saved";
+  else if (saved && !value) placeholder = "Saved · type to replace";
   return (
     <div className="flex items-start gap-2">
       {shown && multiline ? (
@@ -162,6 +174,11 @@ export function Secret({
       >
         {shown ? <LuEyeOff /> : <LuEye />}
       </Button>
+      {saved && !value && !clearing && (
+        <Button type="button" size="sm" variant="ghost" onClick={() => onChange(CLEAR_SECRET)}>
+          Clear
+        </Button>
+      )}
     </div>
   );
 }
@@ -356,6 +373,7 @@ export function PluginFields({
                 onChange={(v) => set(f.key, v)}
                 placeholder={f.placeholder}
                 multiline={f.type === "textarea"}
+                saved={isSaved(get, f.key)}
               />
             ) : f.type === "textarea" ? (
               <Textarea

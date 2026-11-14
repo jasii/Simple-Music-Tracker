@@ -9,7 +9,7 @@ import json
 
 import requests
 
-from . import db, ratelimit
+from . import db, netguard, ratelimit
 
 DEFAULT_TEMPLATE = json.dumps(
     {
@@ -78,6 +78,16 @@ def fire(artist, release):
         send_kwargs["data"] = body.encode("utf-8")
     except ValueError:
         send_kwargs["data"] = body.encode("utf-8")
+
+    # The URL is typed in Settings and usually points at something on the
+    # home network (Home Assistant, n8n), so private addresses are allowed
+    # unless allow_private_webhooks is turned off. Redirects aren't followed.
+    allow_private = (db.get_setting("allow_private_webhooks") or "true") != "false"
+    try:
+        netguard.check(url, allow_private)
+    except netguard.Blocked as exc:
+        return False, str(exc)
+    send_kwargs["allow_redirects"] = False
 
     try:
         resp = ratelimit.request(method, url, max_wait=30, **send_kwargs)
