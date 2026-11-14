@@ -51,6 +51,7 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
   // Library metadata + live scan state via TanStack Query; poll while scanning.
   const { data, isLoading, isError } = useQuery({
     queryKey: ["plugins", "library"],
+    meta: { quietErrors: true }, // shows its own error
     queryFn: () => api.plugins("library"),
     staleTime: 30_000,
     refetchInterval: (query) =>

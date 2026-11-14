@@ -13,6 +13,7 @@ so pressing the button twice leaves one playlist rather than a longer one.
 from datetime import date, datetime, timedelta
 
 from . import db, lastfm, plugins
+from .log import caught
 
 PLAYLIST_NAME = "Get Hyped"
 
@@ -208,6 +209,7 @@ def build(days=None, per_artist=None, name=PLAYLIST_NAME):
         try:
             top = lastfm.top_tracks(artist, limit=per_artist * 3)
         except Exception:  # noqa: BLE001 - an artist without scrobbles is fine
+            caught("an artist without scrobbles is fine", expected=True)
             top = []
         kept = 0
         for track in top:
@@ -217,6 +219,7 @@ def build(days=None, per_artist=None, name=PLAYLIST_NAME):
             try:
                 found = plugin.find_track(artist, track["name"])
             except Exception:  # noqa: BLE001 - a sick server ends the run below
+                caught("a sick server ends the run below", expected=True)
                 found = None
             song_id = (found or {}).get("song_id")
             if not song_id:

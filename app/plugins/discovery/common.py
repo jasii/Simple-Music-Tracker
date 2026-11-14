@@ -17,6 +17,7 @@ from email.utils import parsedate_to_datetime
 from ... import db, lastfm, musicbrainz, ratelimit
 from . import normalize_items
 from .metacritic import _cache_ttl, _enrich_workers
+from ...log import caught
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -61,6 +62,7 @@ def _fill(it):
     try:
         info = lastfm.get_album_info(artist, album) or {}
     except Exception:  # noqa: BLE001 - enrichment is best-effort
+        caught("enrichment is best-effort", expected=True)
         info = {}
     it["image"] = it.get("image") or info.get("image_url")
     it["genres"] = it.get("genres") or (info.get("genres") or [])[:3]
@@ -68,6 +70,7 @@ def _fill(it):
         try:
             it["image"] = (musicbrainz.find_release_art(artist, album) or {}).get("image_url")
         except Exception:  # noqa: BLE001
+            caught("failed", expected=True)
             pass
 
 

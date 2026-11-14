@@ -271,6 +271,7 @@ export default function ArtistDetail() {
     refetch: refetchDisco,
   } = useQuery({
     queryKey: ["discography", id],
+    meta: { quietErrors: true }, // shows its own error
     queryFn: () => api.discography(id),
   });
 

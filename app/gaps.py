@@ -21,6 +21,7 @@ import threading
 import time
 
 from . import db, exclusives, musicbrainz
+from .log import caught
 
 # Quality labels the scanner records, best first. Anything unrecognised sorts
 # last.
@@ -154,6 +155,7 @@ def warm_tracklists(limit=10):
             musicbrainz.min_track_count(mbid)
             fetched += 1
         except Exception:  # noqa: BLE001 - one bad lookup mustn't stop the rest
+            caught("one bad lookup mustn't stop the rest")
             continue
     remaining = [m for m in wanted if m not in todo and m not in have]
     db.set_json_cache(_WANTED_KEY, {"mbids": remaining})
@@ -364,6 +366,7 @@ def rebuild_async(force=False):
         try:
             rebuild()
         except Exception:  # noqa: BLE001 - a bad rebuild must not kill the thread
+            caught("a bad rebuild must not kill the thread")
             pass
         finally:
             with _lock:

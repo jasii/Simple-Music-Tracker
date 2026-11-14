@@ -15,6 +15,7 @@ import threading
 import time
 
 from . import album as album_detail, db, lastfm, librarytrack, musicbrainz
+from .log import caught
 
 # A computed map outlives the tracklists it was built from; the fingerprint is
 # what actually decides when to redo it, and store_keep_days how long it may be
@@ -99,17 +100,20 @@ def _tracklist(artist, title, mbid=None):
         try:
             names = [t["name"] for t in musicbrainz.release_tracks(mbid)]
         except Exception:  # noqa: BLE001 - a failed lookup is just an empty list
+            caught("a failed lookup is just an empty list", expected=True)
             names = []
     if not names:
         try:
             info = lastfm.get_album_info(artist, title) or {}
             names = [t.get("name") for t in info.get("tracks") or [] if t.get("name")]
         except Exception:  # noqa: BLE001
+            caught("failed", expected=True)
             names = []
     if not names:
         try:
             names = [t["name"] for t in album_detail._itunes_tracks(artist, title)]
         except Exception:  # noqa: BLE001
+            caught("failed", expected=True)
             names = []
     db.set_json_cache(cache_key, names)
     return names
@@ -213,6 +217,7 @@ def _run(artist_id, name, items, fingerprint):
         result["built_at"] = time.time()
         db.set_json_cache(_result_key(artist_id), result)
     except Exception:  # noqa: BLE001 - reported as "not ready", not a crash
+        caught('reported as "not ready", not a crash')
         pass
     finally:
         with _jobs_lock:

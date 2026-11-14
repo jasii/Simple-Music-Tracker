@@ -51,6 +51,7 @@ export default function AlbumDetail() {
 
   const { data, isError, refetch } = useQuery({
     queryKey: ["album", artist, title, mbid],
+    meta: { quietErrors: true }, // shows its own error
     queryFn: () => api.album(artist, title, mbid || undefined),
     // The unique-track marks wait on a background pass over the artist's
     // albums the first time; poll until it has finished.

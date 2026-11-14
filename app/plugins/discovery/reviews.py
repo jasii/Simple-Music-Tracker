@@ -16,6 +16,7 @@ import re
 
 from . import DiscoveryPlugin
 from .common import cached_scrape, get, parse_rss, release_date_in
+from ...log import caught
 
 # How long a post stays on Discover after it drops off the feed.
 KEEP_DAYS = 60
@@ -101,6 +102,7 @@ class ReviewFeedPlugin(DiscoveryPlugin):
             try:
                 item = self.parse_post(post)
             except Exception:  # noqa: BLE001 - one odd post isn't the feed
+                caught("one odd post isn't the feed", expected=True)
                 item = None
             if item and item.get("artist") and item.get("album"):
                 items.append(item)

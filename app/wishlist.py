@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from . import db, digest
 from .plugins import notifier
+from .log import caught
 
 AUTOGRAB_SETTING = "wishlist_autograb"
 EVENT = "wishlist_release_day"
@@ -52,6 +53,7 @@ def run_due():
                 try:
                     result = grabber.grab(item["artist"], item["album"], reason="auto")
                 except Exception:  # noqa: BLE001 - one failed grab isn't the list
+                    caught("one failed grab isn't the list")
                     continue
                 if result.get("sent") or result.get("skipped"):
                     db.mark_wishlist(item["id"], grabbed_at=True)

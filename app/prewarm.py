@@ -23,6 +23,7 @@ from datetime import date, timedelta
 
 from . import album as album_detail
 from . import critics, db, lastfm, playable, ratelimit, savedaudio, similar
+from .log import caught
 
 # How far past today releases count as "this month".
 WINDOW_DAYS = 30
@@ -124,6 +125,7 @@ def releases():
     try:
         _sources, items = discover_feed(kick=False)
     except Exception:  # noqa: BLE001 - Upcoming is still worth doing
+        caught("Upcoming is still worth doing")
         items = []
     for it in items:
         add(it.get("artist"), it.get("album"), it.get("mbid"),
@@ -173,6 +175,7 @@ def _save(fn, *args):
         if fn(*args):
             _bump("saved")
     except Exception:  # noqa: BLE001 - a file that won't save isn't the release
+        caught("a file that won't save isn't the release", expected=True)
         pass
 
 
@@ -204,6 +207,7 @@ def warm_release(artist, title, mbid=None, songs=None):
         similar.artist_info(artist)
         lastfm.top_tracks(artist, limit=50)
     except Exception:  # noqa: BLE001 - tags are decoration
+        caught("tags are decoration", expected=True)
         pass
     if any((a or {}).get("kind") not in (None, "none") for a in answers.values()):
         return "playable"
@@ -224,6 +228,7 @@ def _run():
         lastfm.top_artists("overall", 1000)
         critics.scores()
     except Exception:  # noqa: BLE001 - the ranking works without them
+        caught("the ranking works without them", expected=True)
         pass
     todo = releases()
     # Files deleted from the folder by hand stop counting.
@@ -241,6 +246,7 @@ def _run():
             try:
                 _bump(warm_release(artist, title, mbid, songs))
             except Exception:  # noqa: BLE001 - one bad release isn't the run
+                caught("one bad release isn't the run", expected=True)
                 _bump("silent")
             _bump("done")
             # Answered from the cache in no time: nothing was asked of anyone.
@@ -261,6 +267,7 @@ def _run():
                 "silent": state["silent"], "saved": state["saved"],
             })
     except Exception as exc:  # noqa: BLE001
+        caught("pre-load run failed")
         _set(running=False, current="", message=f"Failed: {exc}")
 
 

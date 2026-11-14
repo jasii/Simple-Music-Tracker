@@ -15,6 +15,7 @@ import threading
 import time
 
 from . import db, similar
+from .log import caught
 
 # Pause between artists.
 _GAP = 1.0
@@ -92,6 +93,7 @@ def _run():
                     _set(recorded=get_state()["recorded"] + len(suggestions))
                 db.set_json_cache(_mark_key(marker_scope, name), {"at": time.time()})
             except Exception:  # noqa: BLE001 - one bad artist must not kill the
+                caught("one bad artist must not kill the")
                 pass           # scan; unmarked, so the next run retries it
             _set(done=get_state()["done"] + 1)
             time.sleep(_GAP)
@@ -102,6 +104,7 @@ def _run():
                      f": {state['done']} artists scanned via {via}, "
                      f"{state['recorded']} suggestions recorded.")
     except Exception as exc:  # noqa: BLE001
+        caught("similar-artist scan failed")
         _set(running=False, current="", message=f"Failed: {exc}")
     finally:
         db.set_json_cache(_ACTIVE_KEY, {"running": False})

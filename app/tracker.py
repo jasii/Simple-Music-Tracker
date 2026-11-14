@@ -16,6 +16,7 @@ import threading
 import time
 
 from . import album as album_detail, artwork, db, metadata, musicbrainz, webhooks
+from .log import caught
 
 
 class _RefreshQueue(queue.Queue):
@@ -207,6 +208,7 @@ def refresh_artist(artist_id, fire_webhooks=True):
                     artist_id, owned["album"], owned["ep"], owned["single"]
                 )
             except Exception:  # noqa: BLE001 - counts are non-critical
+                caught("counts are non-critical")
                 pass
 
         # Fire any webhooks now due for this artist (honours the trigger timing).
@@ -219,6 +221,7 @@ def refresh_artist(artist_id, fire_webhooks=True):
             try:
                 grabber.run_pass()
             except Exception:  # noqa: BLE001 - a grab failure can't fail a refresh
+                caught("a grab failure can't fail a refresh")
                 pass
 
         return {
@@ -228,6 +231,7 @@ def refresh_artist(artist_id, fire_webhooks=True):
             "notified": notified,
         }
     except Exception as exc:  # noqa: BLE001
+        caught("artist refresh failed")
         return {"error": str(exc)}
     finally:
         _set_progress(current="", current_started=0.0)
@@ -388,6 +392,7 @@ def _worker():
                     result = box.get("result", {})
                     _progress["message"] = result.get("artist", result.get("error", ""))
         except Exception:  # noqa: BLE001 - keep the worker alive no matter what
+            caught("artist refresh failed")
             pass
         finally:
             _queue.task_done()

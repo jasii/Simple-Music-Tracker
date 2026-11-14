@@ -18,6 +18,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from . import db, ratelimit
+from .log import caught
 
 BASE = "https://www.metacritic.com"
 LIST_PATH = "/browse/albums/release-date/new-releases/date"
@@ -102,6 +103,7 @@ def refresh_async():
         try:
             refresh()
         except Exception:  # noqa: BLE001 - scores are decoration
+            caught("scores are decoration")
             pass
         finally:
             _running.clear()

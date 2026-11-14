@@ -13,6 +13,7 @@ from . import (critics, db, digest, downloads, gaps, grabber, hype, plugins,
                prewarm, scans, tracker, wishlist)
 # Importing the discovery package registers its plugins with the registry.
 from .plugins import discovery as _discovery  # noqa: F401
+from .log import caught
 
 _thread = None
 _started = False
@@ -137,6 +138,7 @@ def _loop():
                 tracker.enqueue_all_subscribed(stale_only=True)
                 _ran("artists")
             except Exception:  # noqa: BLE001 - never let the scheduler thread die
+                caught("scheduled job failed")
                 pass
 
         if now - last_discover >= _hours("discover_refresh_hours", 24, 1) * 3600:
@@ -150,6 +152,7 @@ def _loop():
                 try:
                     plugin.fetch(force=True)
                 except Exception:  # noqa: BLE001 - never let the scheduler thread die
+                    caught("scheduled job failed")
                     pass
             # The critic scores the feed is ranked with, on the same cadence.
             critics.refresh_async()
@@ -163,6 +166,7 @@ def _loop():
                 if prewarm.enabled() and prewarm.start():
                     _ran("prewarm")
             except Exception:  # noqa: BLE001 - never let the scheduler thread die
+                caught("scheduled job failed")
                 pass
 
         # Libraries re-scan on their own schedules. Enqueueing rather than
@@ -174,6 +178,7 @@ def _loop():
                 scans.enqueue(key)
                 _ran("library_scan")
         except Exception:  # noqa: BLE001 - never let the scheduler thread die
+            caught("scheduled job failed")
             pass
 
         # Automatic grabbing: only does anything when it's switched on, and
@@ -184,6 +189,7 @@ def _loop():
                 grabber.run_pass()
                 _ran("autograb")
             except Exception:  # noqa: BLE001 - never let the scheduler thread die
+                caught("scheduled job failed")
                 pass
 
         # Soulseek downloads: fold in what slskd says, retry what failed.
@@ -191,6 +197,7 @@ def _loop():
             if downloads.poll().get("jobs"):
                 _ran("downloads")
         except Exception:  # noqa: BLE001 - never let the scheduler thread die
+            caught("scheduled job failed")
             pass
 
         # A few of the tracklists the incomplete-album check is waiting on.
@@ -199,6 +206,7 @@ def _loop():
             if gaps.warm_tracklists(limit=10):
                 _ran("tracklists")
         except Exception:  # noqa: BLE001 - never let the scheduler thread die
+            caught("scheduled job failed")
             pass
 
         # Once a day, truncate the WAL and reclaim free pages -- but only when
@@ -210,6 +218,7 @@ def _loop():
                 db.compact(min_free_ratio=0.25)
                 _ran("compact")
             except Exception:  # noqa: BLE001 - never let the scheduler thread die
+                caught("scheduled job failed")
                 pass
 
         # Saved releases that came out: remind, and grab when that's on.
@@ -219,6 +228,7 @@ def _loop():
                 wishlist.run_due_async()
                 _ran("wishlist")
             except Exception:  # noqa: BLE001 - never let the scheduler thread die
+                caught("scheduled job failed")
                 pass
 
         # The weekly Discover digest, when it's on and its slot has passed.
@@ -226,6 +236,7 @@ def _loop():
             if digest.run_if_due():
                 _ran("digest")
         except Exception:  # noqa: BLE001 - never let the scheduler thread die
+            caught("scheduled job failed")
             pass
 
         # The weekly "Get Hyped" playlist, when it's switched on and its slot
@@ -234,6 +245,7 @@ def _loop():
             if hype.run_if_due():
                 _ran("hype_playlist")
         except Exception:  # noqa: BLE001 - never let the scheduler thread die
+            caught("scheduled job failed")
             pass
 
         # Fire any 'notify' webhooks that have reached their trigger time.
@@ -241,6 +253,7 @@ def _loop():
             tracker.process_pending_webhooks()
             _ran("webhooks")
         except Exception:  # noqa: BLE001
+            caught("webhook dispatch failed")
             pass
 
         time.sleep(60)

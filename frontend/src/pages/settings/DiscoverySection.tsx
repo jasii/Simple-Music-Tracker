@@ -93,6 +93,7 @@ function DiscoverySources({ get, set, flush }: SettingsProps) {
   // update on their own, then stop.
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["plugins", "discovery"],
+    meta: { quietErrors: true }, // shows its own error
     queryFn: () => api.plugins("discovery"),
     staleTime: 60_000,
     refetchInterval: (query) =>

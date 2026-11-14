@@ -16,6 +16,7 @@ import threading
 import time
 
 from . import artreview, artwork, db, metadata
+from .log import caught
 
 # What can be missing, in the order the UI lists it: (key, column, label).
 KINDS = (
@@ -190,6 +191,7 @@ def _run(wanted):
                         artist["name"], artist_id=artist["id"])
                     found["image_url"] = usable["url"] if usable else None
             except Exception:  # noqa: BLE001 - one bad artist isn't the run
+                caught("one bad artist isn't the run")
                 found = {}
             for kind in _write(artist, found, wanted, needs_image):
                 _set(**{kind: get_state()[kind] + 1})

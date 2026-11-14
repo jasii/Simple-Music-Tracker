@@ -24,6 +24,7 @@ import threading
 import time
 
 from . import artreview, artwork, db, metadata
+from .log import caught
 
 # Parallel downloads. Small on purpose: this is background work sharing the
 # line with whatever the user is actually doing.
@@ -189,6 +190,7 @@ def start(force=False):
         try:
             _run(force)
         except Exception as exc:  # noqa: BLE001 - never kill the thread
+            caught("never kill the thread")
             _set(running=False, message=f"Failed: {exc}")
         finally:
             _run_lock.release()

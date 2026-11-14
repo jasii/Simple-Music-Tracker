@@ -22,6 +22,7 @@ import time
 from flask import send_file
 
 from . import db, ratelimit
+from .log import caught
 
 try:  # optional: previews fall back to the embed without it
     import yt_dlp
@@ -95,6 +96,7 @@ def audio_url(video_id):
                 info = ydl.extract_info(
                     f"https://www.youtube.com/watch?v={video_id}", download=False)
         except Exception:  # noqa: BLE001 - a video that won't resolve is a miss
+            caught("a video that won't resolve is a miss", expected=True)
             db.set_json_cache(_key(video_id), {"url": None, "at": time.time()})
             return None
         url = (info or {}).get("url")
@@ -193,6 +195,7 @@ def fetch_file(video_id):
             with yt_dlp.YoutubeDL(options) as ydl:
                 ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
         except Exception:  # noqa: BLE001 - a video that won't fetch is a miss
+            caught("a video that won't fetch is a miss", expected=True)
             return None
     if not (os.path.isfile(path) and os.path.getsize(path) > 0):
         return None

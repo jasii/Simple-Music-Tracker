@@ -13,6 +13,7 @@ import threading
 import time
 
 from . import db, librarytrack, preview, savedaudio, videoaudio
+from .log import caught
 
 # The map itself is cheap to rebuild from the per-track caches underneath it,
 # so how long it's read for is just store_keep_days like everything else.
@@ -69,6 +70,7 @@ def resolve_one(artist, title, page_url=None, cached_only=False):
     try:
         plugin, found = librarytrack.locate(artist, title)
     except Exception:  # noqa: BLE001 - a sick library can't block playback
+        caught("a sick library can't block playback")
         plugin, found = None, None
     if found:
         return {"kind": "library", "label": plugin.display_label(),
@@ -91,6 +93,7 @@ def resolve_one(artist, title, page_url=None, cached_only=False):
             answer = source.track_preview(artist, title, page_url=page_url,
                                           cached_only=cached_only)
         except Exception:  # noqa: BLE001 - one bad source isn't the track
+            caught("one bad source isn't the track")
             continue
         if not answer:
             continue
@@ -131,6 +134,7 @@ def _run(artist, album, tracks, fingerprint):
             try:
                 answer = resolve_one(artist, title, page_url)
             except Exception:  # noqa: BLE001 - one bad track isn't the album
+                caught("one bad track isn't the album")
                 answer = {"kind": "none"}
             if answer.get("kind") == "none" and preview.throttled():
                 answer["retry"] = True
