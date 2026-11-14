@@ -17,6 +17,7 @@ _FIXED = {
     "calendar_token",
     "webhook_headers",
     "auth_token",
+    "oidc_client_secret",
     "lastfm_api_key",
 }
 

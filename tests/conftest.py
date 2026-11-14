@@ -26,6 +26,16 @@ def db(tmp_path, monkeypatch):
     dbmod.invalidate_settings_cache()
     dbmod._joint_cache.update(at=0.0, map={})
     dbmod.init_db()
+    # An empty database is a new install waiting for the setup wizard, which
+    # locks the API; most tests want an app that's already set up and open.
+    # Tests of first-run setup clear this again.
+    dbmod.set_setting("setup_complete", "true")
+    from app import auth
+
+    auth.invalidate()
+    auth.limiter.reset()
+    monkeypatch.delenv("SMT_AUTH_MODE", raising=False)
+    monkeypatch.delenv("SMT_AUTH_TOKEN", raising=False)
     yield dbmod
     dbmod.invalidate_settings_cache()
 

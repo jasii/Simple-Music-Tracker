@@ -330,6 +330,43 @@ CREATE TABLE IF NOT EXISTS download_jobs (
     finished_at  REAL
 );
 CREATE INDEX IF NOT EXISTS idx_download_jobs_status ON download_jobs (status);
+
+-- Sign-in (app/auth.py). One owner account today; the table allows more.
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT,               -- NULL for an account that only uses SSO
+    oidc_issuer   TEXT,
+    oidc_subject  TEXT,
+    created_at    REAL NOT NULL,
+    last_login_at REAL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc ON users (oidc_issuer, oidc_subject)
+    WHERE oidc_subject IS NOT NULL;
+
+-- Signed-in browsers. token_hash is the SHA-256 of the cookie value: the
+-- value itself is never stored.
+CREATE TABLE IF NOT EXISTS sessions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    token_hash   TEXT NOT NULL UNIQUE,
+    created_at   REAL NOT NULL,
+    last_seen_at REAL NOT NULL,
+    expires_at   REAL NOT NULL,
+    remember     INTEGER NOT NULL DEFAULT 1,
+    user_agent   TEXT,
+    ip           TEXT,
+    method       TEXT NOT NULL       -- 'password' | 'oidc' | 'token'
+);
+
+-- Tokens for scripts (Authorization: Bearer ...), stored hashed like sessions.
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    created_at   REAL NOT NULL,
+    last_used_at REAL
+);
 """
 
 
@@ -416,8 +453,17 @@ DEFAULT_SETTINGS = {
     # Webhooks may go to private addresses (Home Assistant, n8n on the LAN);
     # "false" limits them to public hosts (app/netguard.py).
     "allow_private_webhooks": "true",
-    # Access token (app/access.py); SMT_AUTH_TOKEN in the environment wins.
-    "auth_token": "",
+    # Sign-in mode (app/auth.py): "" = decided from the accounts that exist.
+    # SMT_AUTH_MODE in the environment wins. The old "auth_token" setting is
+    # turned into an API token at start-up (auth.migrate_legacy_token).
+    "auth_mode": "",
+    # "true" once the first-run wizard is finished or skipped (app/setup.py).
+    "setup_complete": "",
+    # Wizard step to resume at.
+    "setup_step": "",
+    # Address the app is reached at, e.g. https://music.example.com. Blank =
+    # the address each request came in on. Used for the SSO redirect.
+    "base_url": "",
     "webhook_headers": "",          # JSON object, one per line "Key: Value" also accepted
     "webhook_template": "",         # JSON body template, blank = built-in default
     # When a 'notify' webhook fires: 'discovery' = as soon as a release is found;
@@ -840,12 +886,30 @@ def compact(min_free_ratio=0.0):
     return {"freed_bytes": max(0, before - after), "size_bytes": after, "vacuumed": True}
 
 
+def _mark_existing_install(conn):
+    """A database from before the setup wizard counts as already set up.
+
+    Decided once, the first time this version opens it: one with artists or
+    an access token in it is someone's working install, which must not be
+    sent through first-run setup (or locked) by an upgrade.
+    """
+    if conn.execute("SELECT 1 FROM settings WHERE key = 'setup_complete'").fetchone():
+        return
+    existing = conn.execute("SELECT 1 FROM artists LIMIT 1").fetchone() or conn.execute(
+        "SELECT 1 FROM settings WHERE key = 'auth_token' AND value != ''").fetchone()
+    conn.execute("INSERT INTO settings (key, value) VALUES ('setup_complete', ?)",
+                 ("true" if existing else "",))
+
+
 def init_db():
     conn = get_connection()
     try:
         conn.executescript(SCHEMA)
         _migrate(conn)
         _seed_history_from_cache(conn)
+        _mark_existing_install(conn)
+        from . import auth
+        auth.migrate_legacy_token(conn)
         # Seed any missing default settings without clobbering existing values.
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -2170,7 +2234,10 @@ def export_settings():
     """Raw stored settings (the 'settings' backup section)."""
     conn = get_connection()
     try:
-        return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
+        from . import auth
+
+        return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")
+                if not auth.is_protected(r["key"])}
     finally:
         conn.close()
 
@@ -2267,7 +2334,10 @@ def import_lists(lists):
 
 def import_settings(settings):
     """Upsert settings from a backup. Returns how many keys were written."""
-    settings = settings or {}
+    from . import auth
+
+    # Sign-in settings stay this install's own (see auth.PROTECTED_PREFIXES).
+    settings = {k: v for k, v in (settings or {}).items() if not auth.is_protected(k)}
     with _write_lock:
         conn = get_connection()
         try:
