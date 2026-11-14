@@ -77,7 +77,7 @@ def running():
     """Is a pre-load going right now?
 
     While it is, the pages don't look audio up themselves (see
-    audio_lookups_paused in app/main.py): the pre-load is already spending
+    audio_lookups_paused in app/tracks.py): the pre-load is already spending
     the catalogues' request budgets, and it's finding the same things.
     """
     return _run_lock.locked()
@@ -96,8 +96,9 @@ def releases():
     posted about came out months ago, and it's this week's find all the same.
     *songs* are the ones the source named (see the discovery item schema).
     """
-    # Local: main imports this module.
-    from .main import discover_feed, upcoming_between
+    # Local: imported on first use, after the app has finished loading.
+    from .discover_feed import discover_feed
+    from .upcoming import upcoming_between
 
     today = date.today()
     start, end = _week_start(today), today + timedelta(days=WINDOW_DAYS)
@@ -150,8 +151,8 @@ def _worth_saving(artist, titles, songs, room):
     The songs the source named (what KEXP aired, most played first) lead,
     then Last.fm's most played, then tracklist order. *room* None is all.
     """
-    # Local: main imports this module.
-    from .main import _mark_hot_tracks
+    # Local: tracks imports this module.
+    from .tracks import _mark_hot_tracks
 
     if room is None:
         return list(titles)
@@ -181,8 +182,8 @@ def _save(fn, *args):
 
 def warm_release(artist, title, mbid=None, songs=None):
     """Pre-load one release. Returns "playable", "fallback" or "silent"."""
-    # Local: main imports this module.
-    from .main import top_tracks_playable
+    # Local: tracks imports this module.
+    from .tracks import top_tracks_playable
 
     # The songs a blog posted, which Hype Machine streams whole. They count
     # towards the songs saved per release, and their previews aren't saved too.

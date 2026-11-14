@@ -10,7 +10,7 @@ const FALLBACK: NavConfig = {
     { key: "upcoming", endpoint: "upcoming_page", label: "Upcoming", path: "/upcoming", hidden: false },
     { key: "artists", endpoint: "artists_page", label: "Artists", path: "/artists", hidden: false },
     { key: "missing", endpoint: "missing_page", label: "Missing", path: "/missing", hidden: false },
-    { key: "following", endpoint: "subscriptions_page", label: "Following", path: "/subscriptions", hidden: false },
+    { key: "following", endpoint: "subscriptions_page", label: "Following", path: "/following", hidden: false },
     { key: "discover", endpoint: "discover_page", label: "Discover", path: "/discover", hidden: false },
     { key: "ignored", endpoint: "ignored_page", label: "Ignored", path: "/ignored", hidden: false },
     { key: "settings", endpoint: "settings_page", label: "Settings", path: "/settings", hidden: false },

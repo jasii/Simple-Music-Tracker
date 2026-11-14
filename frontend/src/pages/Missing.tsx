@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api } from "../api";
 import { AlbumArt } from "../components/AlbumArt";
 import { DownloadsPanel } from "../components/DownloadsPanel";
-import { SavedReleases } from "./Discover";
+import { SavedReleases } from "../components/WantedList";
 import type { LibraryGap } from "../types";
 import { useNav } from "../nav";
 import { Button } from "../components/ui/button";

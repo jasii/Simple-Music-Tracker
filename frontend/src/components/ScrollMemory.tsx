@@ -133,7 +133,7 @@ const PAGE_LABELS: Record<string, string> = {
   "/upcoming": "Upcoming",
   "/artists": "All artists",
   "/missing": "Missing",
-  "/subscriptions": "Following",
+  "/following": "Following",
   "/ignored": "Ignored",
   "/settings": "Settings",
   "/album": "Album",

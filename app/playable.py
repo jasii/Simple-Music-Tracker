@@ -64,7 +64,7 @@ def resolve_one(artist, title, page_url=None, cached_only=False):
 
     Returns {"kind": "library"|"sample"|"youtube"|"none", ...}.
     """
-    from .main import _track_stream_url  # local: main imports this module
+    from .tracks import _track_stream_url  # local: tracks imports this module
     from .plugins import metadata as registry
 
     try:

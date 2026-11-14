@@ -48,7 +48,7 @@ export default function Layout() {
   // Warm the pages behind the nav once this one has painted, so the first
   // switch doesn't wait on a request either.
   useEffect(() => {
-    warmRoutes(qc, ["/artists", "/subscriptions", "/upcoming"]);
+    warmRoutes(qc, ["/artists", "/following", "/upcoming"]);
   }, [qc]);
   return (
     // The sample player lives above the outlet, so playback survives a page

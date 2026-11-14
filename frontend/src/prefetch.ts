@@ -24,7 +24,7 @@ const WARMERS: Record<string, Warmer[]> = {
       }),
     (qc) => qc.prefetchQuery({ queryKey: ["stats"], queryFn: () => api.stats() }),
   ],
-  "/subscriptions": [
+  "/following": [
     (qc) =>
       qc.prefetchQuery({
         queryKey: ["subscriptions"],

@@ -26,7 +26,9 @@ export default function App() {
           <Route index element={<HomeRedirect />} />
           <Route path="/artists" element={<Artists />} />
           <Route path="/missing" element={<Missing />} />
-          <Route path="/subscriptions" element={<Following />} />
+          <Route path="/following" element={<Following />} />
+          {/* The page's old address, kept for bookmarks. */}
+          <Route path="/subscriptions" element={<Navigate to="/following" replace />} />
           <Route path="/upcoming" element={<Upcoming />} />
           <Route path="/discover" element={<Discover />} />
           <Route path="/ignored" element={<Ignored />} />
