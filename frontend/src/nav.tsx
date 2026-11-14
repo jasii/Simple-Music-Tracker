@@ -32,3 +32,8 @@ export function NavProvider({ children }: { children: ReactNode }) {
 export function useNav(): NavConfig {
   return useContext(NavContext) ?? FALLBACK;
 }
+
+/** Whether the real nav config has arrived (the fallback stands in until then). */
+export function useNavLoaded(): boolean {
+  return useContext(NavContext) !== null;
+}

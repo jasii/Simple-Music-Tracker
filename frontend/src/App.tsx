@@ -1,6 +1,6 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router";
 import Layout from "./components/Layout";
-import { NavProvider, useNav } from "./nav";
+import { NavProvider, useNav, useNavLoaded } from "./nav";
 import {
   AlbumDetail,
   ArtistDetail,
@@ -15,6 +15,9 @@ import {
 
 function HomeRedirect() {
   const nav = useNav();
+  // Wait for the configured home page: redirecting on the fallback sent
+  // every first visit to Upcoming whatever Settings said.
+  if (!useNavLoaded()) return null;
   return <Navigate to={nav.home_path} replace />;
 }
 
