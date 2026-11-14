@@ -769,13 +769,24 @@ def normalize_monitor_types(value):
     return ",".join(chosen) or "album,ep"
 
 
+# Database paths whose folder exists and whose file is already in WAL mode.
+# WAL is stored in the file itself, so it needs setting once, not on every
+# connection; the other pragmas below are per connection.
+_prepared = set()
+
+
 def get_connection():
     """Return a new connection with sensible pragmas and row factory."""
-    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=30)
+    path = DB_PATH
+    first = path not in _prepared
+    if first:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
+    if first:
+        conn.execute("PRAGMA journal_mode = WAL")
+        _prepared.add(path)
     # WAL already gives durability across crashes; NORMAL skips the fsync per
     # commit, which is what makes a scan's thousands of small writes slow.
     conn.execute("PRAGMA synchronous = NORMAL")
@@ -1872,33 +1883,65 @@ def owned_index(artist_id):
     Rock × Blockhead" for Aesop Rock) count as the artist's too: a library
     tags a collaboration with the pairing, the discography lists it under each.
     """
+    return owned_indexes([artist_id])[artist_id]
+
+
+def owned_indexes(artist_ids):
+    """owned_index for several artists at once: {artist_id: (rows, links)}.
+
+    One connection and three queries however many artists there are, for
+    pages (Upcoming) that need the library's view of hundreds of artists.
+    """
+    wanted = list(dict.fromkeys(artist_ids))
+    if not wanted:
+        return {}
+    marks = ",".join("?" for _ in wanted)
     conn = get_connection()
     try:
-        name_row = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
-        ids = [artist_id]
-        if name_row:
-            ids += [i for i in _joint_credit_ids(name_row["name"]) if i != artist_id]
-        owned = conn.execute(
-            "SELECT album_key, rg_mbid, format, source, track_count FROM owned_albums "
-            f"WHERE artist_id IN ({','.join('?' for _ in ids)})", ids,
-        ).fetchall()
+        names_by_id = {r["id"]: r["name"] for r in conn.execute(
+            f"SELECT id, name FROM artists WHERE id IN ({marks})", wanted)}
+        # Each artist's own id plus the library artists whose joint credit
+        # names them.
+        ids_for = {}
+        for aid in wanted:
+            ids = [aid]
+            if aid in names_by_id:
+                ids += [i for i in _joint_credit_ids(names_by_id[aid]) if i != aid]
+            ids_for[aid] = ids
+        every = sorted({i for ids in ids_for.values() for i in ids})
+        owned_by = {}
+        for r in conn.execute(
+            "SELECT artist_id, album_key, rg_mbid, format, source, track_count FROM owned_albums "
+            f"WHERE artist_id IN ({','.join('?' for _ in every)})", every,
+        ):
+            owned_by.setdefault(r["artist_id"], []).append(r)
+        links_by = {}
+        for r in conn.execute(
+            f"SELECT artist_id, album_key, rg_mbid, linked FROM album_links WHERE artist_id IN ({marks})",
+            wanted,
+        ):
+            links_by.setdefault(r["artist_id"], {})[(r["album_key"], r["rg_mbid"])] = int(r["linked"])
     finally:
         conn.close()
-    rows = {}
-    for r in owned:
-        entry = rows.setdefault(
-            r["album_key"],
-            {"sources": set(), "formats": [], "mbids": set(), "tracks": 0},
-        )
-        entry["sources"].add(r["source"])
-        # The fullest copy any source holds: a complete album on the server
-        # isn't made incomplete by a partial one on the laptop.
-        entry["tracks"] = max(entry["tracks"], r["track_count"] or 0)
-        if r["format"]:
-            entry["formats"].append(r["format"])
-        if r["rg_mbid"]:
-            entry["mbids"].add(r["rg_mbid"])
-    return rows, get_album_links(artist_id)
+    out = {}
+    for aid in wanted:
+        rows = {}
+        for i in ids_for[aid]:
+            for r in owned_by.get(i, ()):
+                entry = rows.setdefault(
+                    r["album_key"],
+                    {"sources": set(), "formats": [], "mbids": set(), "tracks": 0},
+                )
+                entry["sources"].add(r["source"])
+                # The fullest copy any source holds: a complete album on the server
+                # isn't made incomplete by a partial one on the laptop.
+                entry["tracks"] = max(entry["tracks"], r["track_count"] or 0)
+                if r["format"]:
+                    entry["formats"].append(r["format"])
+                if r["rg_mbid"]:
+                    entry["mbids"].add(r["rg_mbid"])
+        out[aid] = (rows, links_by.get(aid, {}))
+    return out
 
 
 def match_owned(rows, links, item_mbid, title, alt_index=None):

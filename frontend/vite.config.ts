@@ -16,6 +16,19 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: "../app/static/spa",
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // Libraries change far less often than the app: in chunks of their
+        // own, a release that only touches app code leaves them cached.
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/.test(id)) return "react";
+          if (id.includes("@tanstack")) return "tanstack";
+          if (/react-day-picker|date-fns/.test(id)) return "dates";
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     // Listen on every interface, not just loopback, so the dev UI can be

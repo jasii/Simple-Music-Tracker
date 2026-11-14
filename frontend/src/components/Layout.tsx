@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { NavLink, Link as RouterLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -111,7 +111,11 @@ export default function Layout() {
 
       <main className="mx-auto w-full max-w-[60rem] flex-1 px-4 py-4">
         <ErrorBoundary key={pathname}>
-          <Outlet />
+          {/* A page's code loads on first visit (see lazyPages.ts); usually it's
+              already here from the hover prefetch, so nothing shows. */}
+          <Suspense fallback={null}>
+            <Outlet />
+          </Suspense>
         </ErrorBoundary>
       </main>
 

@@ -325,6 +325,9 @@ export default function Discover() {
   // "New since your last visit" is measured from this (null: first visit).
   const [lastVisit, setLastVisit] = useState<number | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout>>();
+  // ETag of the feed last shown: a poll that gets 304 back changed nothing.
+  const feedTag = useRef<string | null>(null);
+  const feedRefreshing = useRef(false);
   const genreAnchor = useComboboxAnchor();
   const hideGenreAnchor = useComboboxAnchor();
   const rowPlayer = useRowPlayer();
@@ -333,16 +336,28 @@ export default function Discover() {
   const [sampler, setSampler] = useState<number>(samplerSize);
 
   const load = useCallback(
-    (refresh?: string | false, poll = false) => {
+    (refresh?: string | false, poll = false, timer = false) => {
       // Only blank the list on the very first load. Refreshes keep the current
       // items on screen (status line shows progress) so the window doesn't flash.
       if (!poll && !loaded) setLoadingMsg("Loading...");
       const q = refresh ? "?refresh=" + encodeURIComponent(refresh) : "";
-      api
-        .getJSON<DiscoverResponse>(
-          "/api/discover/releases" + q,
-        )
-        .then((data) => {
+      const headers: Record<string, string> = { Accept: "application/json" };
+      // Only the refresh poll asks "changed?": other reloads (after an
+      // un-ignore, a genre lookup) must replace what's on screen even when
+      // the server's copy is the one last fetched.
+      if (timer && feedTag.current) headers["If-None-Match"] = feedTag.current;
+      fetch("/api/discover/releases" + q, { headers, cache: "no-store" })
+        .then(async (res) => {
+          if (res.status === 304) {
+            // Same feed as on screen, so its refreshing flag hasn't changed.
+            if (pollTimer.current) clearTimeout(pollTimer.current);
+            if (feedRefreshing.current) pollTimer.current = setTimeout(() => load(undefined, true, true), 5000);
+            return;
+          }
+          if (!res.ok) throw new Error("request failed: " + res.status);
+          const data = (await res.json()) as DiscoverResponse;
+          feedTag.current = res.headers.get("ETag");
+          feedRefreshing.current = !!data.refreshing;
           const srcs = data.sources || [];
           const its = data.items || [];
           for (const it of its) {
@@ -356,7 +371,7 @@ export default function Discover() {
           // Persist across navigation so the next visit shows cached results.
           qc.setQueryData<DiscoverCache>(["discover"], { sources: srcs, items: its });
           if (pollTimer.current) clearTimeout(pollTimer.current);
-          if (data.refreshing) pollTimer.current = setTimeout(() => load(undefined, true), 5000);
+          if (data.refreshing) pollTimer.current = setTimeout(() => load(undefined, true, true), 5000);
         })
         .catch(() => {
           if (!poll && !loaded) setLoadingMsg("Failed to load.");

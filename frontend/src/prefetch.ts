@@ -8,6 +8,7 @@
 // the rest is warmed once the first page has painted.
 import type { QueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { loadPage } from "./lazyPages";
 import type { DiscoverItem, DiscoverSourceStatus, UpcomingRelease } from "./types";
 
 type Warmer = (qc: QueryClient) => Promise<unknown>;
@@ -62,8 +63,9 @@ const WARMERS: Record<string, Warmer[]> = {
   ],
 };
 
-/** Fetch what *path* will need, if it isn't already cached. */
+/** Fetch what *path* will need (its code and data), if it isn't already cached. */
 export function prefetchRoute(qc: QueryClient, path: string) {
+  loadPage(path);
   for (const warm of WARMERS[path] ?? []) {
     void warm(qc).catch(() => {});
   }

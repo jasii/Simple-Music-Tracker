@@ -1,15 +1,17 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import { NavProvider, useNav } from "./nav";
-import Artists from "./pages/Artists";
-import Missing from "./pages/Missing";
-import Following from "./pages/Following";
-import Ignored from "./pages/Ignored";
-import Upcoming from "./pages/Upcoming";
-import Discover from "./pages/Discover";
-import Settings from "./pages/Settings";
-import ArtistDetail from "./pages/ArtistDetail";
-import AlbumDetail from "./pages/AlbumDetail";
+import {
+  AlbumDetail,
+  ArtistDetail,
+  Artists,
+  Discover,
+  Following,
+  Ignored,
+  Missing,
+  Settings,
+  Upcoming,
+} from "./lazyPages";
 
 function HomeRedirect() {
   const nav = useNav();
