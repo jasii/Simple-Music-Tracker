@@ -14,6 +14,7 @@ import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
 import { Logo } from "../components/Logo";
 import { AUTH_KEY, authCall, useAuth } from "../lib/auth";
 import { SERVICE_STEPS } from "./setup/steps";
+import { ProviderFields } from "./settings/SsoCard";
 
 interface SetupState {
   new_install: boolean;
@@ -76,12 +77,19 @@ export function SetupFrame({ steps, current, children }: { steps: string[]; curr
 function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void }) {
   const [code, setCode] = useState("");
   const [codeOk, setCodeOk] = useState(false);
-  const [choice, setChoice] = useState<"password" | "none">("password");
+  const [choice, setChoice] = useState<"password" | "sso" | "none">("password");
+  const [sso, setSso] = useState<Record<string, string>>({});
+  const { data: redirect } = useQuery({
+    queryKey: ["setup", "redirect-uri"],
+    queryFn: () => authCall<{ redirect_uri: string }>("/api/setup/sso/redirect-uri", "GET"),
+    enabled: codeOk,
+  });
   const [username, setUsername] = useState("");
   const [pw, setPw] = useState("");
   const [again, setAgain] = useState("");
   const [understood, setUnderstood] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() =>
+    new URLSearchParams(window.location.search).get("error") ? "Single sign-on didn't complete. Check the provider details and try again." : "");
   const [busy, setBusy] = useState(false);
 
   async function checkCode(e: React.FormEvent) {
@@ -104,6 +112,13 @@ function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void 
     if (choice === "password" && pw !== again) return setError("The two passwords don't match.");
     setBusy(true);
     try {
+      if (choice === "sso") {
+        // Checked and saved by the server, then off to the provider; the
+        // account is made when it sends the browser back.
+        const r = await authCall<{ start: string }>("/api/setup/sso", "POST", { code, ...sso });
+        window.location.assign(r.start);
+        return;
+      }
       if (choice === "password") await authCall("/api/setup/account", "POST", { code, username, password: pw });
       else await authCall("/api/setup/skip-login", "POST", { code });
       onDone();
@@ -137,7 +152,7 @@ function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void 
   return (
     <form onSubmit={create} className="grid gap-3">
       <h1 className="text-xl font-semibold">How will you sign in?</h1>
-      <RadioGroup value={choice} onValueChange={(v) => setChoice(v as "password" | "none")} className="gap-3">
+      <RadioGroup value={choice} onValueChange={(v) => setChoice(v as "password" | "sso" | "none")} className="gap-3">
         <label className="flex items-start gap-3">
           <RadioGroupItem value="password" className="mt-0.5" />
           <span>
@@ -145,11 +160,13 @@ function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void 
             <span className="block text-sm text-muted-foreground">Recommended.</span>
           </span>
         </label>
-        <label className="flex items-start gap-3 opacity-60">
-          <RadioGroupItem value="sso" disabled className="mt-0.5" />
+        <label className="flex items-start gap-3">
+          <RadioGroupItem value="sso" className="mt-0.5" />
           <span>
             <span className="font-medium">Single sign-on</span>
-            <span className="block text-sm text-muted-foreground">Set it up later in Settings &gt; Security.</span>
+            <span className="block text-sm text-muted-foreground">
+              Your own OpenID Connect provider (Authentik, Authelia, Pocket ID, Keycloak...). You can add a password later.
+            </span>
           </span>
         </label>
         <label className="flex items-start gap-3">
@@ -163,7 +180,12 @@ function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void 
         </label>
       </RadioGroup>
 
-      {choice === "password" ? (
+      {choice === "sso" ? (
+        <div className="border-t pt-1">
+          <ProviderFields value={sso} onChange={(k, v) => setSso((f) => ({ ...f, [k]: v }))}
+            redirectUri={redirect?.redirect_uri ?? ""} />
+        </div>
+      ) : choice === "password" ? (
         <div className="grid gap-3 border-t pt-3">
           <div className="grid gap-1.5">
             <Label htmlFor="setup-user">Username</Label>
@@ -190,7 +212,7 @@ function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void 
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <Button type="submit" disabled={busy || (choice === "none" && !understood)} className="justify-self-start">
-        {choice === "password" ? "Create account" : "Continue without a login"}
+        {choice === "password" ? "Create account" : choice === "sso" ? "Continue with single sign-on" : "Continue without a login"}
       </Button>
     </form>
   );

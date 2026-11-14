@@ -124,3 +124,29 @@ def api_setup_restart():
         return denied
     setup.restart()
     return jsonify({"ok": True, "step": setup.step()})
+
+
+@bp.route("/api/setup/sso", methods=["POST"])
+def api_setup_sso():
+    """Save the provider and get the link that makes the account by SSO."""
+    from .. import oidc
+
+    denied = _new_install() or _code_ok()
+    if denied:
+        return denied
+    data = _json()
+    if not (data.get("issuer") or "").strip() or not (data.get("client_id") or "").strip():
+        return jsonify({"error": "Fill in the issuer and client ID."}), 400
+    try:
+        oidc.save_config(data)
+        oidc.test()
+    except oidc.OidcError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"ok": True, "start": "/auth/oidc/start?ticket=" + setup.new_ticket()})
+
+
+@bp.route("/api/setup/sso/redirect-uri")
+def api_setup_sso_redirect():
+    from .. import oidc
+
+    return jsonify({"redirect_uri": oidc.redirect_uri(request.url_root)})

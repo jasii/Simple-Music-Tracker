@@ -18,6 +18,7 @@ _FIXED = {
     "webhook_headers",
     "auth_token",
     "oidc_client_secret",
+    "auth_flow_secret",
     "lastfm_api_key",
 }
 

@@ -9,6 +9,11 @@ beautifulsoup4==4.12.3
 # Browser-TLS-fingerprint HTTP client: albumoftheyear.org sits behind Cloudflare,
 # which rejects python-requests handshakes even with a valid cf_clearance cookie.
 curl_cffi==0.15.0
+# Single sign-on (app/oidc.py): checks OpenID Connect ID tokens. joserfc is
+# the Authlib project's JOSE library (authlib.jose is deprecated in its
+# favour); cryptography does the signature maths.
+joserfc==1.8.0
+cryptography==50.0.2
 # Production WSGI server. 23.0 fixes request smuggling (CVE-2024-1135,
 # CVE-2024-6827) in 22.x.
 gunicorn==23.0.0
