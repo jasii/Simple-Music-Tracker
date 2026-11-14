@@ -73,6 +73,21 @@ export interface DataTableProps<T> {
   // prefetched into the browser cache so paging forward paints instantly --
   // unrendered rows otherwise only start downloading art once switched to.
   prefetchUrl?: (row: T) => string | null | undefined;
+  // Paged on the server: *data* is one page, and the page, page size and
+  // column sort live with the caller, which fetches the page they describe.
+  server?: ServerPaging;
+}
+
+export interface ServerPaging {
+  /** Every row matching the filters, across all pages. */
+  total: number;
+  pageIndex: number;
+  onPageIndexChange: (index: number) => void;
+  /** A number, or "all". */
+  pageSize: string;
+  onPageSizeChange: (value: string) => void;
+  sorting: SortingState;
+  onSortingChange: OnChangeFn<SortingState>;
 }
 
 export function DataTable<T>({
@@ -90,10 +105,15 @@ export function DataTable<T>({
   loadingText = "Loading...",
   emptyText = "Nothing to show.",
   prefetchUrl,
+  server,
 }: DataTableProps<T>) {
-  const [sorting, setSorting] = useState<SortingState>(initialSorting);
-  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: initialPageSize });
-  const [pageSizeChoice, setPageSizeChoice] = useState(String(initialPageSize));
+  const [localSorting, setSorting] = useState<SortingState>(initialSorting);
+  const [localPagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: initialPageSize });
+  const [localPageSizeChoice, setPageSizeChoice] = useState(String(initialPageSize));
+  const serverSize = server ? (server.pageSize === "all" ? server.total || 1 : Number(server.pageSize)) : 0;
+  const sorting = server ? server.sorting : localSorting;
+  const pagination = server ? { pageIndex: server.pageIndex, pageSize: serverSize } : localPagination;
+  const pageSizeChoice = server ? server.pageSize : localPageSizeChoice;
 
   const table = useReactTable({
     data,
@@ -106,8 +126,20 @@ export function DataTable<T>({
     getRowId,
     enableRowSelection,
     onRowSelectionChange,
-    onSortingChange: setSorting,
-    onPaginationChange: setPagination,
+    onSortingChange: server ? server.onSortingChange : setSorting,
+    onPaginationChange: server
+      ? (updater) => {
+          const next = typeof updater === "function" ? updater(pagination) : updater;
+          server.onPageIndexChange(next.pageIndex);
+        }
+      : setPagination,
+    ...(server
+      ? {
+          manualPagination: true,
+          manualSorting: true,
+          pageCount: Math.max(1, Math.ceil(server.total / serverSize)),
+        }
+      : {}),
     // Don't snap back to page 1 on optimistic row edits; we clamp manually below.
     autoResetPageIndex: false,
     getCoreRowModel: getCoreRowModel(),
@@ -118,28 +150,34 @@ export function DataTable<T>({
   const pageCount = table.getPageCount();
   const pageIndex = table.getState().pagination.pageIndex;
   // Keep the current page in range as the data set shrinks (search/filter).
+  // (The server clamps its own pages.)
   useEffect(() => {
+    if (server) return;
     if (pageIndex > pageCount - 1) table.setPageIndex(Math.max(0, pageCount - 1));
-  }, [pageCount, pageIndex, table]);
+  }, [server, pageCount, pageIndex, table]);
   // Keep "All" tracking the live row count as data changes.
   useEffect(() => {
-    if (pageSizeChoice === "all") table.setPageSize(data.length || 1);
-  }, [data.length, pageSizeChoice, table]);
+    if (!server && pageSizeChoice === "all") table.setPageSize(data.length || 1);
+  }, [server, data.length, pageSizeChoice, table]);
 
   // Warm the browser cache for the next page's images. Sorted rows (not the
   // paginated model) hold the full filtered set, so slicing one page ahead
   // matches exactly what nextPage() will render.
   useEffect(() => {
-    if (!prefetchUrl) return;
+    if (!prefetchUrl || server) return;
     const { pageSize } = table.getState().pagination;
     const start = (pageIndex + 1) * pageSize;
     for (const row of table.getSortedRowModel().rows.slice(start, start + pageSize)) {
       const url = prefetchUrl(row.original);
       if (url) new Image().src = url;
     }
-  }, [prefetchUrl, pageIndex, pagination.pageSize, data, sorting, table]);
+  }, [prefetchUrl, server, pageIndex, pagination.pageSize, data, sorting, table]);
 
   function changePageSize(value: string) {
+    if (server) {
+      server.onPageSizeChange(value);
+      return;
+    }
     setPageSizeChoice(value);
     table.setPageSize(value === "all" ? data.length || 1 : Number(value));
     table.setPageIndex(0);
@@ -234,7 +272,7 @@ export function DataTable<T>({
 
       {(summary || pageSizeOptions || pageCount > 1) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {summary && <span className="text-muted-foreground">{summary(rows.length, data.length)}</span>}
+          {summary && <span className="text-muted-foreground">{summary(rows.length, server ? server.total : data.length)}</span>}
           {pageSizeOptions && (
             <Select value={pageSizeChoice} onValueChange={changePageSize}>
               <SelectTrigger size="sm" className="w-36">

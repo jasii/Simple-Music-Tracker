@@ -11,6 +11,7 @@ import type {
   MetadataOrderResponse,
   ArtworkStatus,
   ArtistDetail,
+  ArtistsPage,
   ArtistsResponse,
   AlbumLinksResponse,
   ArtistExclusives,
@@ -81,6 +82,8 @@ export const api = {
     ).toString();
     return getJSON<ArtistsResponse>("/api/artists" + (qs ? "?" + qs : ""));
   },
+  artistsPage: (params: Record<string, string>) =>
+    getJSON<ArtistsPage>("/api/artists?" + new URLSearchParams(params).toString()),
   artist: (id: number) => getJSON<ArtistDetail>(`/api/artists/${id}`),
   ignored: () => getJSON<{ artists: Artist[] }>("/api/ignored"),
   subscriptions: () => getJSON<{ artists: Artist[] }>("/api/subscriptions"),
@@ -234,7 +237,10 @@ export const api = {
       { link, state },
     ),
   bulkSubscription: (ids: number[], state: Subscription) =>
-    postJSON("/api/artists/subscriptions", { ids, state }),
+    postJSON<{ updated: number; state: Subscription; previous?: Record<string, Subscription> }>(
+      "/api/artists/subscriptions",
+      { ids, state },
+    ),
   bulkIgnore: (ids: number[], ignored: boolean) =>
     postJSON("/api/artists/ignore", { ids, ignored }),
 

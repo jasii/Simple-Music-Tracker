@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createColumnHelper, type RowSelectionState } from "@tanstack/react-table";
+import { createColumnHelper, type RowSelectionState, type SortingState } from "@tanstack/react-table";
 import { Link as RouterLink } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "../api";
@@ -14,7 +14,8 @@ import {
 import { MergeSuggestions, useDuplicateCount } from "../components/MergeSuggestions";
 import { FollowControl } from "../components/FollowControl";
 import { TableActionBar } from "../components/TableActionBar";
-import type { Artist, Stats, Subscription } from "../types";
+import type { Artist, ArtistsPage, Stats, Subscription } from "../types";
+import { type ArtistsQuery, artistsPageKey, fetchArtistsPage } from "../lib/artistsQuery";
 import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
@@ -76,20 +77,49 @@ export default function Artists() {
   const dups = useDuplicateCount();
   const [mbBusy, setMbBusy] = useState(false);
 
-  // One fetch per subscription filter; search and sort are applied below,
-  // client-side, so typing is instant and costs no requests.
-  const artistsKey = ["artists", { filter }] as const;
-  const { data: artists = [], isPending: loading } = useQuery({
+  // The list is paged, searched and sorted on the server (see
+  // lib/artistsQuery.ts): only the page on screen is downloaded.
+  const [colSorting, setColSorting] = useState<SortingState>([]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState("50");
+  // Typing waits for a pause before asking the server.
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQ(search.trim().toLowerCase()), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+  // A different filter, search or sort starts again from the first page.
+  const listShape = JSON.stringify([filter, q, onlyMissing, sort, colSorting, pageSize]);
+  const [shownShape, setShownShape] = useState(listShape);
+  const reshaped = shownShape !== listShape;
+  if (reshaped) {
+    setShownShape(listShape);
+    setPageIndex(0);
+  }
+  const query: ArtistsQuery = {
+    filter,
+    q,
+    onlyMissing,
+    sort,
+    col: colSorting[0]?.id ?? "",
+    desc: colSorting[0]?.desc ?? false,
+    page: reshaped ? 0 : pageIndex,
+    size: pageSize,
+  };
+  const artistsKey = artistsPageKey(query);
+  const { data, isPending: loading, isPlaceholderData } = useQuery({
     queryKey: artistsKey,
-    queryFn: () => {
-      const params: Record<string, string> = {};
-      if (filter) params.subscription = filter;
-      return api.artists(params).then((d) => d.artists);
-    },
-    // Keep the previous list visible while a new query loads -- no blank flash
-    // when changing the filter.
+    queryFn: () => fetchArtistsPage(query),
+    // Keep the previous page visible while the next one loads -- no blank
+    // flash when changing the filter or the page.
     placeholderData: keepPreviousData,
   });
+  const artists = useMemo(() => data?.artists ?? [], [data]);
+  const matchingIds = useMemo(() => data?.ids ?? [], [data]);
+  // The server keeps the page in range when the list shrinks.
+  useEffect(() => {
+    if (data && !isPlaceholderData && data.page !== pageIndex) setPageIndex(data.page);
+  }, [data, isPlaceholderData, pageIndex]);
   const { data: stats } = useQuery({ queryKey: ["stats"], queryFn: () => api.stats() });
 
   const reloadArtists = () => qc.invalidateQueries({ queryKey: ["artists"] });
@@ -104,8 +134,8 @@ export default function Artists() {
 
   async function setSubscription(id: number, state: Subscription) {
     await api.setSubscription(id, state);
-    qc.setQueryData<Artist[]>(artistsKey, (prev) =>
-      prev?.map((a) => (a.id === id ? { ...a, subscription: state } : a)),
+    qc.setQueryData<ArtistsPage>(artistsKey, (prev) =>
+      prev && { ...prev, artists: prev.artists.map((a) => (a.id === id ? { ...a, subscription: state } : a)) },
     );
     reloadStats();
   }
@@ -134,7 +164,14 @@ export default function Artists() {
   // endpoint with ignored=false and refetches the list.
   function ignoreOne(id: number, name: string) {
     api.setIgnore(id, true).then(() => {
-      qc.setQueryData<Artist[]>(artistsKey, (prev) => prev?.filter((x) => x.id !== id));
+      qc.setQueryData<ArtistsPage>(artistsKey, (prev) =>
+        prev && {
+          ...prev,
+          artists: prev.artists.filter((x) => x.id !== id),
+          ids: prev.ids.filter((x) => x !== id),
+          total: prev.total - 1,
+        },
+      );
       deselect(id);
       reloadStats();
       toast(`Ignored ${name}`, {
@@ -153,18 +190,17 @@ export default function Artists() {
   const selCount = selectedIds.length;
 
   function bulkSubscription(state: Subscription) {
-    // Unfollow drops each artist's Follow/Notify choice, so remember them and
-    // let Undo put every artist back the way it was.
-    const previous = new Map<Subscription, number[]>();
-    if (state === "none") {
-      for (const a of artists) {
-        if (rowSelection[String(a.id)] && a.subscription !== "none") {
-          previous.set(a.subscription, [...(previous.get(a.subscription) ?? []), a.id]);
+    const count = selectedIds.length;
+    api.bulkSubscription(selectedIds, state).then((r) => {
+      // Unfollow drops each artist's Follow/Notify choice; the server says
+      // what each was (selected rows may be on other pages), so Undo can put
+      // every artist back the way it was.
+      const previous = new Map<Subscription, number[]>();
+      if (state === "none") {
+        for (const [id, was] of Object.entries(r.previous ?? {})) {
+          if (was !== "none") previous.set(was, [...(previous.get(was) ?? []), Number(id)]);
         }
       }
-    }
-    const count = selectedIds.length;
-    api.bulkSubscription(selectedIds, state).then(() => {
       setRowSelection({});
       reloadArtists();
       reloadStats();
@@ -321,29 +357,25 @@ export default function Artists() {
 
   const stat = (k: keyof Stats) => (stats ? stats[k] : "—");
 
-  // Search / "has missing" / sort, all over the list already in memory.
-  const displayed = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let rows = q ? artists.filter((a) => a.name.toLowerCase().includes(q)) : artists;
-    if (onlyMissing) rows = rows.filter(hasMissing);
-    const byName = (a: Artist, b: Artist) => a.sort_name.localeCompare(b.sort_name);
-    rows = [...rows].sort(
-      sort === "recent"
-        ? (a, b) => (b.last_checked ?? "").localeCompare(a.last_checked ?? "") || byName(a, b)
-        : byName,
-    );
-    return rows;
-  }, [artists, search, onlyMissing, sort]);
-
   // TanStack column defs. Sorting/filtering stay server-side (the toolbar below
   // drives the query), so columns are not click-sortable here.
   const columns = [
     col.display({
       id: "select",
-      header: ({ table }) => (
+      // Every artist matching the filters, not just this page's.
+      header: () => (
         <BoxCheck
-          checked={table.getIsAllRowsSelected()}
-          onChange={(v) => table.toggleAllRowsSelected(v)}
+          checked={matchingIds.length > 0 && matchingIds.every((id) => rowSelection[String(id)])}
+          onChange={(v) =>
+            setRowSelection((prev) => {
+              const next = { ...prev };
+              for (const id of matchingIds) {
+                if (v) next[String(id)] = true;
+                else delete next[String(id)];
+              }
+              return next;
+            })
+          }
           label="Select all"
         />
       ),
@@ -664,7 +696,7 @@ export default function Artists() {
       </TableActionBar>
 
       <DataTable
-        data={displayed}
+        data={artists}
         columns={columns}
         getRowId={(a) => String(a.id)}
         enableRowSelection
@@ -675,6 +707,15 @@ export default function Artists() {
         initialPageSize={50}
         pageSizeOptions={PAGE_SIZES}
         summary={(shown, total) => (total ? `Showing ${shown} of ${total} artists` : "")}
+        server={{
+          total: data?.total ?? 0,
+          pageIndex,
+          onPageIndexChange: setPageIndex,
+          pageSize,
+          onPageSizeChange: setPageSize,
+          sorting: colSorting,
+          onSortingChange: setColSorting,
+        }}
       />
     </div>
   );
@@ -696,14 +737,6 @@ function monitorsType(a: Artist, type: string): boolean {
 function missingOf(owned?: number | null, total?: number | null): number | undefined {
   if (owned == null || total == null) return undefined;
   return total - owned;
-}
-
-function hasMissing(a: Artist): boolean {
-  return (
-    (monitorsType(a, "album") ? (missingOf(a.owned_albums, a.disc_albums) ?? 0) : 0) > 0 ||
-    (monitorsType(a, "ep") ? (missingOf(a.owned_eps, a.disc_eps) ?? 0) : 0) > 0 ||
-    (monitorsType(a, "single") ? (missingOf(a.owned_singles, a.disc_singles) ?? 0) : 0) > 0
-  );
 }
 
 // The Albums / EPs / Singles counts as one line under the name, for phones.

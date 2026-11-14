@@ -8,6 +8,7 @@
 // the rest is warmed once the first page has painted.
 import type { QueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { DEFAULT_ARTISTS_QUERY, artistsPageKey, fetchArtistsPage } from "./lib/artistsQuery";
 import { loadPage } from "./lazyPages";
 import type { DiscoverItem, DiscoverSourceStatus, UpcomingRelease } from "./types";
 
@@ -17,10 +18,11 @@ type Warmer = (qc: QueryClient) => Promise<unknown>;
 // prefetch fills a slot nothing looks in.
 const WARMERS: Record<string, Warmer[]> = {
   "/artists": [
+    // The first page as the Artists page opens it.
     (qc) =>
       qc.prefetchQuery({
-        queryKey: ["artists", { filter: "" }],
-        queryFn: () => api.artists({}).then((d) => d.artists),
+        queryKey: artistsPageKey(DEFAULT_ARTISTS_QUERY),
+        queryFn: () => fetchArtistsPage(DEFAULT_ARTISTS_QUERY),
       }),
     (qc) => qc.prefetchQuery({ queryKey: ["stats"], queryFn: () => api.stats() }),
   ],
