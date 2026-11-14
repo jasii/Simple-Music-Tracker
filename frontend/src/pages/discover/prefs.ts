@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { continueOn, samplerSize, setContinueOn, setSamplerSize } from "../../lib/playPrefs";
+import { PAST_ALL } from "../../components/PastWeeks";
 import { type SortMode, genreKey, genreLabel, remember, stored, storedList } from "../../lib/discover";
 
 /** The Discover page's remembered choices (filters, view, tab, playback) and their setters. */
@@ -9,17 +10,24 @@ export function useDiscoverPrefs() {
     () => stored("discoverView", "agenda") as "agenda" | "calendar",
   );
   const [tab, setTab] = useState<string>(() => stored("discoverTab", "releases"));
-  // Agenda only: whether weeks before the current one are shown.
-  // Past weeks start hidden; when shown, only this many back (0 = all).
-  // New keys, so an old "show past weeks" choice doesn't carry over.
-  const [showPast, setShowPast] = useState<boolean>(() => stored("discoverShowPastWeeks", "false") === "true");
-  const [pastWeeks, setPastWeeks] = useState<number>(() => Number(stored("discoverPastWeeks", "2")) || 0);
+  // Agenda only: how far before this week the list reaches (0 = from this
+  // week on, PAST_ALL = everything History keeps). Without a choice saved
+  // yet, the older "Show past weeks" switch and its count carry over.
+  const [pastWeeks, setPastWeeks] = useState<number>(() => {
+    const saved = stored("discoverPast", "");
+    if (saved !== "") return Number(saved) || 0;
+    if (stored("discoverShowPastWeeks", "false") !== "true") return 0;
+    const n = Number(stored("discoverPastWeeks", "2")) || 0;
+    return n === 0 ? PAST_ALL : n;
+  });
   // Settings > Discovery "History (months)": the feed keeps nothing older, so
   // the past-weeks choice never reaches further back than this.
   const [historyMonths, setHistoryMonths] = useState<number | null>(null);
   const historyWeeks = historyMonths == null ? null : Math.ceil((historyMonths * 30.44) / 7);
-  // What's actually applied: the choice clamped to the history ("All" is it).
-  const weeksBack = historyWeeks == null ? pastWeeks : pastWeeks === 0 ? historyWeeks : Math.min(pastWeeks, historyWeeks);
+  // What's actually applied: the choice clamped to the history ("All" is
+  // it); null is everything, while the history isn't known yet.
+  const weeksBack =
+    pastWeeks === PAST_ALL ? historyWeeks : historyWeeks == null ? pastWeeks : Math.min(pastWeeks, historyWeeks);
   // Hide artists already followed. Artists followed *during this session* stay
   // visible (so the "Following" confirmation isn't yanked away mid-click);
   // they drop out on the next feed load.
@@ -47,13 +55,9 @@ export function useDiscoverPrefs() {
     setTab(v);
     remember("discoverTab", v);
   }
-  function changeShowPast(v: boolean) {
-    setShowPast(v);
-    remember("discoverShowPastWeeks", String(v));
-  }
   function changePastWeeks(n: number) {
     setPastWeeks(n);
-    remember("discoverPastWeeks", String(n));
+    remember("discoverPast", String(n));
   }
   function changeHideFollowed(v: boolean) {
     setHideFollowed(v);
@@ -108,8 +112,6 @@ export function useDiscoverPrefs() {
     setView,
     tab,
     setTab,
-    showPast,
-    setShowPast,
     pastWeeks,
     setPastWeeks,
     historyMonths,
@@ -136,7 +138,6 @@ export function useDiscoverPrefs() {
     weeksBack,
     changeView,
     changeTab,
-    changeShowPast,
     changePastWeeks,
     changeHideFollowed,
     toggleType,

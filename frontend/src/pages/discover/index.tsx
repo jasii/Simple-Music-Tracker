@@ -29,7 +29,7 @@ export default function Discover() {
   // instantly instead of re-blanking to "Loading...".
   const cached = qc.getQueryData<DiscoverCache>(["discover"]);
   const prefs = useDiscoverPrefs();
-  const { hidden, view, tab, showPast, setHistoryMonths, hideFollowed, hideOwned, hiddenTypes, hideHeard, sort, genres, hideGenres, weeksBack, changeTab, addGenre } = prefs;
+  const { hidden, view, tab, pastWeeks, setHistoryMonths, hideFollowed, hideOwned, hiddenTypes, hideHeard, sort, genres, hideGenres, weeksBack, changeTab, addGenre } = prefs;
   const [items, setItems] = useState<DiscoverItem[]>(cached?.items ?? []);
   const [sources, setSources] = useState<DiscoverSourceStatus[]>(cached?.sources ?? []);
   const [loaded, setLoaded] = useState(!!cached);
@@ -242,12 +242,12 @@ export default function Discover() {
   // them. Undated ("TBA") items stay; the cutoff is the start of a week,
   // matching the Agenda buckets.
   const agendaItems = useMemo(() => {
-    if (showPast && weeksBack === 0) return visible;
-    const cutoff = weekStart(showPast ? weeksBack : 0);
+    if (weeksBack == null) return visible;
+    const cutoff = weekStart(weeksBack);
     return visible.filter(
       (r) => !r.normalized_date || new Date(r.normalized_date + "T00:00:00") >= cutoff,
     );
-  }, [visible, showPast, weeksBack]);
+  }, [visible, weeksBack]);
   // The list in the order it's shown: by date (the agenda's order), or ranked.
   const listed = useMemo(() => {
     if (sort === "date") return agendaItems;
@@ -268,7 +268,7 @@ export default function Discover() {
   }, [shownList, rowPlayer.activeKey]);
   const drawn = useDrawnRows(
     shownList.length,
-    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${[...hiddenTypes].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${showPast}|${weeksBack}`,
+    `${sort}|${genres.join(",")}|${hideGenres.join(",")}|${[...hidden].join(",")}|${[...hiddenTypes].join(",")}|${hideFollowed}|${hideOwned}|${hideHeard}|${pastWeeks}|${weeksBack}`,
     playingAt,
   );
 
