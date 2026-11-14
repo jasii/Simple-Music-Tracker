@@ -39,3 +39,20 @@ jobs:
         run: npm test
       - name: Build
         run: npx vite build
+
+  # Known-vulnerability checks on the dependencies. Informational: a fresh
+  # advisory shouldn't fail every push, so these never block (read the log).
+  audit:
+    runs-on: docker
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: pip-audit
+        continue-on-error: true
+        run: uvx --python 3.11 pip-audit -r requirements.txt
+      - name: npm audit
+        continue-on-error: true
+        working-directory: frontend
+        run: npm audit --omit=dev

@@ -350,6 +350,7 @@ def scan_directory(directory, quick=False):
         gaps.invalidate()
         from . import grabber  # local: grabber imports plugins, which import us
         grabber.invalidate_library_index()
+        db.invalidate_joint_credits()
         from .plugins import notifier  # local: avoids an import cycle
         notifier.notify(
             "scan_done", f"{mode.title()} scan finished",

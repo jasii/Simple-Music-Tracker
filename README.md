@@ -10,7 +10,7 @@ SQLite for storage, a React frontend, and plugins for everything outside the
 app: libraries, discovery sources, download clients, metadata sources and
 notification services. Dark (AMOLED pure black) and light themes, and installable as a PWA.
 
-![Discover](screenshots/discover-new-releases.png)
+![Discover](screenshots/discover.png)
 
 **[See screenshots of every page →](screenshots.md)**
 
@@ -44,14 +44,17 @@ notification services. Dark (AMOLED pure black) and light themes, and installabl
   a default for new follows.
 - **Full discography on demand.** An artist page lists every album, EP and
   single from MusicBrainz, marks the ones you own, and tags EPs and singles with
-  how many of their songs you don't have yet.
+  how many of their songs you don't have yet. Mark a release **Not
+  interested** and it stops counting as missing.
 - **Monitor artists who aren't in your library** by pasting a MusicBrainz link
   or ID.
 
 ### Upcoming releases
 
 - An **agenda** (this week, next week, by date) and a month **calendar** of
-  releases from the artists you follow.
+  releases from the artists you follow. Filter by type; live albums and
+  compilations are hidden unless you switch on **Live & comps**. **Past
+  weeks** shows what came out recently, with a check on what you already own.
 - **Calendar feed:** subscribe to a private `.ics` link in any calendar app.
 - **Get Hyped playlist:** builds a playlist on Navidrome of songs you already
   own by the artists with a release due, by hand or weekly.
@@ -121,9 +124,11 @@ libraries, slskd, FlareSolverr) aren't limited.
   the continue walk skips them.
 - **New since your last visit:** marked on the rows, and counted on the
   Discover tab in the navigation.
-- **Save for later:** bookmark a release without following the artist. The
-  **Saved** tab lists them; each is announced on its release day and can be
-  grabbed automatically then.
+- **Wanted:** keep an album you can't get yet (not out, or nowhere to
+  download it) on a list, from Discover, an album page or a discography. The
+  **Wanted** tab (on Discover and Missing) lists them; each is announced on its
+  release day, can be grabbed automatically then, and drops off once a library
+  owns it.
 - **Weekly digest:** the week's top picks by the For you ranking, sent to your
   notifiers on a day and time you choose.
 
@@ -176,12 +181,17 @@ that plays only a release's most played tracks.
   wiki) with a URL like `https://example.com/torrents.php?searchstr={query}`;
   each shows as an icon, the site's own favicon or one you choose, beside every
   release's Last.fm / MusicBrainz / YouTube Music links.
-- **Backup and restore** as a ZIP file (settings, artist information and
-  artwork, each optional). Older JSON backups still import.
+- **Backup and restore** as a ZIP file: settings, artist information, your
+  lists (Wanted, Not interested, ignored releases, album matches, heard) and
+  artwork, each optional. Older JSON backups still import.
 - **Maintenance:** control how long scraped data is kept, delete what belongs
   to artists you've unfollowed, and compact the database.
 - **Configurable navigation:** drag the tabs into the order you want; the top
   one is your home page.
+- **Works on a phone:** a bottom tab bar and the player stay in reach, and the
+  app can be installed to the home screen.
+- **Access token and other protection** for an instance reachable from
+  outside your network: see [Security](#security).
 - **Scheduled tasks** listed in Settings with when each last ran and runs next.
 - A **JSON API** for everything the UI does.
 

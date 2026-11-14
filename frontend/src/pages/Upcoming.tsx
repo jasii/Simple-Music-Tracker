@@ -334,6 +334,18 @@ export default function Upcoming() {
     }
   });
 
+  // Live sets and compilations: one artist can drop a dozen concert
+  // recordings on a single day, so they're hidden unless asked for.
+  const [withSecondary, setWithSecondary] = useState(() => {
+    try { return localStorage.getItem("upcomingSecondary") === "true"; } catch { return false; }
+  });
+  function toggleSecondary() {
+    setWithSecondary((v) => {
+      try { localStorage.setItem("upcomingSecondary", String(!v)); } catch {}
+      return !v;
+    });
+  }
+
   function toggleType(value: string, checked: boolean) {
     setHiddenTypes((prev) => {
       const next = new Set(prev);
@@ -349,8 +361,11 @@ export default function Upcoming() {
   }
 
   const visible = useMemo(
-    () => mergeShared(items || []).filter((r) => !r.primary_type || !hiddenTypes.has(r.primary_type)),
-    [items, hiddenTypes],
+    () =>
+      mergeShared(items || []).filter(
+        (r) => (!r.primary_type || !hiddenTypes.has(r.primary_type)) && (withSecondary || !r.secondary),
+      ),
+    [items, hiddenTypes, withSecondary],
   );
   const rowPlayer = useRowPlayer();
   const playRows = useMemo(() => visible.map(toPlayRow), [visible]);
@@ -375,6 +390,15 @@ export default function Upcoming() {
                 </Button>
               );
             })}
+            <Button
+              size="sm"
+              variant={withSecondary ? "secondary" : "outline"}
+              aria-pressed={withSecondary}
+              title="Live albums, compilations and remix albums"
+              onClick={toggleSecondary}
+            >
+              Live &amp; comps
+            </Button>
           </div>
           <HypeButtons />
           {view === "agenda" && (

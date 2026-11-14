@@ -416,3 +416,25 @@ def _resolve_album_detail(key, artist, title, mbid):
     if tracks or (image and answered):
         db.set_json_cache(key, data)
     return data
+
+
+def recount(artist_id):
+    """Recompute the artist's cached owned/total counts from the discography
+    already stored (no network), after something changed what counts: a
+    release marked not interested, an album marked owned. Artists whose
+    discography was never fetched are left alone. Returns True when updated.
+    """
+    conn = db.get_connection()
+    try:
+        row = conn.execute("SELECT mbid FROM artists WHERE id = ?", (artist_id,)).fetchone()
+    finally:
+        conn.close()
+    items = musicbrainz.cached_discography(row["mbid"]) if row else None
+    if items is None:
+        return False
+    groups, owned = group_discography(artist_id, items)
+    totals = counted_totals(groups)
+    db.set_discography_counts(artist_id, totals["album"], totals["ep"], totals["single"])
+    db.set_owned_counts(artist_id, owned["album"], owned["ep"], owned["single"])
+    return True
+

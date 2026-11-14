@@ -50,6 +50,41 @@ _progress = {"processed": 0, "queued": 0, "current": "", "current_started": 0.0,
              "message": ""}
 
 
+
+def _secondary(rel):
+    """A release's secondary types as stored: lowercase, comma-joined ("" = none)."""
+    return ",".join(t.lower() for t in rel.get("secondary_types") or [])
+
+
+def backfill_secondary_types():
+    """Fill releases.secondary_types for rows saved before it was stored, from
+    each artist's cached discography. Rows whose artist isn't cached are left
+    for the next refresh."""
+    conn = db.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT r.id, r.mbid, a.mbid AS artist_mbid FROM releases r "
+            "JOIN artists a ON a.id = r.artist_id "
+            "WHERE r.secondary_types IS NULL AND r.mbid IS NOT NULL "
+            "AND a.mbid IS NOT NULL"
+        ).fetchall()
+        if not rows:
+            return 0
+        discos = db.get_json_cache_many(
+            {musicbrainz._disco_key(r["artist_mbid"]) for r in rows})
+        types = {}
+        for items in discos.values():
+            for item in items or []:
+                types[item.get("mbid")] = _secondary(item)
+        updates = [(types[r["mbid"]], r["id"]) for r in rows if r["mbid"] in types]
+        with db._write_lock:
+            conn.executemany(
+                "UPDATE releases SET secondary_types = ? WHERE id = ?", updates)
+            conn.commit()
+        return len(updates)
+    finally:
+        conn.close()
+
 def get_refresh_state():
     with _progress_lock:
         state = dict(_progress)
@@ -164,16 +199,18 @@ def refresh_artist(artist_id, fire_webhooks=True):
                 if existing:
                     conn.execute(
                         "UPDATE releases SET title = ?, release_date = ?, "
-                        "primary_type = ?, image_url = ? WHERE id = ?",
+                        "primary_type = ?, secondary_types = ?, image_url = ? "
+                        "WHERE id = ?",
                         (rel["title"], rel["release_date"], rel["primary_type"],
-                         rel["image_url"], existing["id"]),
+                         _secondary(rel), rel["image_url"], existing["id"]),
                     )
                 else:
                     conn.execute(
                         "INSERT INTO releases (artist_id, mbid, title, release_date, "
-                        "primary_type, image_url) VALUES (?, ?, ?, ?, ?, ?)",
+                        "primary_type, secondary_types, image_url) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (artist_id, rel["mbid"], rel["title"], rel["release_date"],
-                         rel["primary_type"], rel["image_url"]),
+                         rel["primary_type"], _secondary(rel), rel["image_url"]),
                     )
                     new_releases.append(rel)
             conn.execute(

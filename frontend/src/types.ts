@@ -52,6 +52,8 @@ export interface Release {
 
 // Upcoming releases join the artist in and add computed fields.
 export interface UpcomingRelease extends Release {
+  /** A live set, compilation, remix album, ... (MusicBrainz secondary type). */
+  secondary?: boolean;
   artist_name: string;
   subscription: Subscription;
   normalized_date: string;
