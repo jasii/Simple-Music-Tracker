@@ -27,7 +27,7 @@ _current = None      # the running job, same shape plus "started_at"
 _stop = False        # cancellation flag for the running job
 _results = {}        # key -> {"status", "message", "finished_at"}
 _worker = None
-# key -> callable(quick) that actually performs the scan. Registered by main.
+# key -> callable(quick) that actually performs the scan. Registered by ensure_library_runners().
 _runners = {}
 
 

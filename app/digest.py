@@ -83,8 +83,8 @@ def due(now=None):
 
 def picks(limit=None):
     """This week's top Discover releases, best first."""
-    # Local: main imports this module.
-    from .main import discover_feed
+    # Local: imported on first use, after the app has finished loading.
+    from .discover_feed import discover_feed
 
     _sources, items = discover_feed(kick=False)
     today = date.today()

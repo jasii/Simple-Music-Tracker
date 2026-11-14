@@ -137,6 +137,16 @@ Intended implementer: Claude Opus 5.5, one step per session/commit.
 
 ---
 
+## Step 7 — Artists list paged on the server (deferred from step 4)
+
+Step 4 left `GET /api/artists` returning every artist (1.31 MB, 270 KB gzipped for ~2.4k artists): the Artists page searches, sorts, filters ("has missing"), pages ("All" included) and selects across the whole list client-side, and the Last.fm tab and the nav prefetch share its cache.
+
+**Do.** Server-side `page`, `size`, `q`, `subscription`, `sort`, `has_missing` returning `{artists, total}`; Artists page drives them (debounced search, select-all as "all matching" sent to the bulk endpoints by filter rather than ids); the Last.fm tab gets a slim `?fields=` lookup instead of the full list.
+
+**Accept when.** First page of the Artists page under 100 KB; search, sort, filters, "All", bulk follow/ignore and Undo behave as before.
+
+---
+
 ## Suggested order and size
 
 | Order | Step | Rough size | Depends on |

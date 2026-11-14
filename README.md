@@ -476,7 +476,10 @@ requests at all.
 
 ```
 app/
-  main.py           Flask app: JSON API, and serves the built frontend
+  main.py           Flask app: hooks, blueprint registration, the built frontend
+  routes/           JSON API, one blueprint per area (artists, discover, ...)
+  discover_feed.py  The merged Discover feed and its background refreshes
+  upcoming.py       Followed artists' releases by date
   db.py             SQLite schema, settings, migrations, helpers
   scheduler.py      Background jobs (refreshes, scans, grabbing, downloads)
   tracker.py        Per-artist refresh, through a single worker

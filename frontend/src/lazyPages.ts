@@ -7,9 +7,9 @@ import { lazy } from "react";
 export const PAGE_LOADERS = {
   "/artists": () => import("./pages/Artists"),
   "/missing": () => import("./pages/Missing"),
-  "/subscriptions": () => import("./pages/Following"),
+  "/following": () => import("./pages/Following"),
   "/upcoming": () => import("./pages/Upcoming"),
-  "/discover": () => import("./pages/Discover"),
+  "/discover": () => import("./pages/discover"),
   "/ignored": () => import("./pages/Ignored"),
   "/settings": () => import("./pages/Settings"),
   "/artist": () => import("./pages/ArtistDetail"),
@@ -26,7 +26,7 @@ export function loadPage(path: string) {
 
 export const Artists = lazy(PAGE_LOADERS["/artists"]);
 export const Missing = lazy(PAGE_LOADERS["/missing"]);
-export const Following = lazy(PAGE_LOADERS["/subscriptions"]);
+export const Following = lazy(PAGE_LOADERS["/following"]);
 export const Upcoming = lazy(PAGE_LOADERS["/upcoming"]);
 export const Discover = lazy(PAGE_LOADERS["/discover"]);
 export const Ignored = lazy(PAGE_LOADERS["/ignored"]);
