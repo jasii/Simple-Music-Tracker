@@ -3,6 +3,7 @@ import Layout from "./components/Layout";
 import { NavProvider, useNav, useNavLoaded } from "./nav";
 import { loginPath, useAuth } from "./lib/auth";
 import Login from "./pages/Login";
+import Setup from "./pages/Setup";
 import {
   AlbumDetail,
   ArtistDetail,
@@ -40,7 +41,8 @@ function SignedIn() {
       </div>
     );
   }
-  if (data.needs_setup) return <Navigate to="/setup" replace />;
+  // A new install, or one whose setup wizard was left part-way.
+  if (data.needs_setup || (data.signed_in && data.setup_pending)) return <Navigate to="/setup" replace />;
   if (!data.signed_in) return <Navigate to={loginPath(pathname + search)} replace />;
   return (
     <NavProvider>
@@ -53,6 +55,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/setup" element={<Setup />} />
       <Route element={<SignedIn />}>
         <Route index element={<HomeRedirect />} />
         <Route path="/artists" element={<Artists />} />

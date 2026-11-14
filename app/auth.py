@@ -90,7 +90,7 @@ def env_token():
 
 def needs_setup():
     """A new install nobody has set up yet."""
-    if env_mode():
+    if env_mode() or (db.get_setting("auth_mode") or ""):
         return False
     return (db.get_setting("setup_complete") or "") != "true" and not user_count()
 

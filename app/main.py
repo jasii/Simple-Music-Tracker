@@ -21,6 +21,7 @@ from . import (
     db,
     gaps,
     scheduler,
+    setup,
     similar_enrich,
     similar_scan,
     tracker,
@@ -59,6 +60,8 @@ def _unhandled(exc):
 # Initialise database and start the background scheduler at import time so it
 # works under any WSGI server as well as the built-in dev server.
 db.init_db()
+# A new install prints its setup code (app/setup.py) where its owner looks.
+setup.announce()
 # SMT_NO_BACKGROUND=1 (the test suite) imports the app without the scheduler,
 # the refresh worker or any warm-up thread: tests drive those directly.
 if os.environ.get("SMT_NO_BACKGROUND") != "1":
@@ -94,12 +97,13 @@ from .routes import (  # noqa: E402 - the app above must exist first
     media as _media_routes,
     plugins as _plugins_routes,
     settings as _settings_routes,
+    setup as _setup_routes,
     upcoming as _upcoming_routes,
 )
 
 for _routes in (_albums_routes, _artists_routes, _auth_routes, _artists_add_routes, _backup_routes, _discography_routes,
                 _discover_routes, _library_routes, _media_routes, _plugins_routes,
-                _settings_routes, _upcoming_routes):
+                _settings_routes, _setup_routes, _upcoming_routes):
     app.register_blueprint(_routes.bp)
 
 # Older imports reach these through main (the test suite among them).
