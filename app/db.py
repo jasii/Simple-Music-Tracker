@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS releases (
     title         TEXT NOT NULL,
     release_date  TEXT,            -- ISO date 'YYYY-MM-DD' (may be partial)
     primary_type  TEXT,            -- Album | EP | Single | ...
+    secondary_types TEXT,          -- MusicBrainz secondary types, lowercase, comma-joined
     image_url     TEXT,
     notified      INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT NOT NULL DEFAULT (datetime('now'))
@@ -619,6 +620,12 @@ def _migrate(conn):
         conn.execute(
             "ALTER TABLE artists ADD COLUMN image_locked INTEGER NOT NULL DEFAULT 0"
         )
+    # Live / compilation / ... marks, so Upcoming can hide them (filled on the
+    # next refresh, or from cached discographies by
+    # tracker.backfill_secondary_types).
+    rel_cols = {row["name"] for row in conn.execute("PRAGMA table_info(releases)")}
+    if "secondary_types" not in rel_cols:
+        conn.execute("ALTER TABLE releases ADD COLUMN secondary_types TEXT")
     # Similarity score from the suggesting site (tables created before it existed).
     sim_cols = {row["name"] for row in conn.execute("PRAGMA table_info(similar_artists)")}
     if sim_cols and "score" not in sim_cols:
@@ -1597,6 +1604,7 @@ def replace_library_owned(source, records, *, full=True):
             conn.commit()
         finally:
             conn.close()
+    invalidate_joint_credits()
     return len(touched)
 
 
@@ -1639,6 +1647,22 @@ def set_owned(artist_id, title, owned, rg_mbid=None):
         finally:
             conn.close()
     return bool(owned)
+
+
+def artists_with_release(mbid):
+    """Ids of the artists a release group is known to belong to: from the
+    tracked releases and the Missing/incomplete table."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT artist_id FROM releases WHERE mbid = ? "
+            "UNION SELECT artist_id FROM library_gaps WHERE mbid = ? "
+            "AND artist_id IS NOT NULL",
+            (mbid, mbid),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [r["artist_id"] for r in rows]
 
 
 def set_discography_counts(artist_id, albums, eps, singles):
@@ -1804,6 +1828,12 @@ def owned_album_keys(links, available, item_mbid, title, alt_index=None):
 # every few minutes: owned_index runs for every artist in a refresh.
 _joint_cache = {"at": 0.0, "map": {}}
 _JOINT_TTL = 300
+
+
+def invalidate_joint_credits():
+    """Forget the joint-credit map: the library or an artist's name changed
+    (a scan, a merge, an album marked owned), so rebuild it on next use."""
+    _joint_cache["at"] = 0.0
 
 
 def _fold_act(text):

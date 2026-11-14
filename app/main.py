@@ -119,6 +119,9 @@ if os.environ.get("SMT_NO_BACKGROUND") != "1":
     # Build the missing/incomplete table in the background if it's stale, so
     # the first visit to the Missing page doesn't pay for it.
     gaps.rebuild_async()
+    # Releases saved before secondary types were stored get them from the
+    # cached discographies, rather than waiting for each artist's refresh.
+    threading.Thread(target=tracker.backfill_secondary_types, daemon=True).start()
     # Same for artwork: a page of fifty artists shouldn't mean fifty downloads
     # happening while someone waits.
     artcache.start()
@@ -225,7 +228,12 @@ def _window_bounds(window):
 
 
 def _row_to_dict(row):
-    return {k: row[k] for k in row.keys()}
+    out = {k: row[k] for k in row.keys()}
+    # Releases: whether it's a live set / compilation / ... (Upcoming hides
+    # those unless asked).
+    if "secondary_types" in out:
+        out["secondary"] = gaps.is_secondary(out["secondary_types"])
+    return out
 
 
 # Columns for artist *lists*. Everything except `bio`, which is only rendered on
@@ -952,6 +960,7 @@ def api_merge_artists(artist_id):
         finally:
             conn.close()
 
+    db.invalidate_joint_credits()
     return jsonify({"id": artist_id, "merged": merged, "name": final["name"]})
 
 
@@ -1179,13 +1188,15 @@ def api_release_not_interested(mbid):
     """Mark a release group "not interested" (POST) or undo that (DELETE).
 
     It stays on the artist page but leaves the owned/total counts and Missing.
-    The artist's cached counts catch up when the page next loads its
-    discography; Missing is rebuilt in the background.
+    The counts of every artist it belongs to (a release group can have
+    several) are recomputed now; Missing is rebuilt in the background.
     """
     mbid = (mbid or "").strip()
     if not mbid:
         return jsonify({"error": "mbid is required"}), 400
     db.set_release_skipped(mbid, request.method == "POST")
+    for aid in db.artists_with_release(mbid):
+        album_detail.recount(aid)
     gaps.invalidate()
     gaps.rebuild_async(force=True)
     return jsonify({"mbid": mbid, "not_interested": request.method == "POST"})
@@ -1468,6 +1479,8 @@ def api_set_album_owned(artist_id):
     owned = bool(payload.get("owned"))
     rg_mbid = (payload.get("mbid") or "").strip() or None
     db.set_owned(artist_id, title, owned, rg_mbid)
+    db.invalidate_joint_credits()
+    album_detail.recount(artist_id)
     gaps.invalidate()
     # Marked owned by hand: off the Wanted list too.
     if owned:

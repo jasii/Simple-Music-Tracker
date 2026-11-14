@@ -416,6 +416,14 @@ SECONDARY_NOISE = ("compilation", "live", "remix", "dj-mix", "mixtape/street",
                    "demo", "interview", "audiobook", "spokenword")
 
 
+def is_secondary(types):
+    """Is a release with these secondary types (list, or comma-joined) a
+    reissue/live set/compilation rather than a new record?"""
+    if isinstance(types, str):
+        types = types.split(",")
+    return any((t or "").strip().lower() in SECONDARY_NOISE for t in types or ())
+
+
 def filtered(kind, q="", types=(), sort="artist",
              limit=100, offset=0, refresh=False, include_secondary=False):
     """One page of the gaps table, with the filters the UI offers applied."""
