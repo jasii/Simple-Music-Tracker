@@ -109,7 +109,7 @@ def test_token_required_when_set(client, monkeypatch):
     assert client.get("/api/nav", headers={"Authorization": "Bearer letmein"}).status_code == 200
 
 
-def test_login_sets_cookie(client, monkeypatch):
+def test_token_sign_in_form(client, monkeypatch):
     monkeypatch.setenv("SMT_AUTH_TOKEN", "letmein")
     assert client.post("/login", data={"token": "nope"}).status_code == 401
     resp = client.post("/login", data={"token": "letmein", "next": "//evil.example"})
@@ -117,6 +117,5 @@ def test_login_sets_cookie(client, monkeypatch):
     assert client.get("/api/nav").status_code == 200
 
 
-def test_open_without_token(client, monkeypatch):
-    monkeypatch.delenv("SMT_AUTH_TOKEN", raising=False)
+def test_open_without_token(client):
     assert client.get("/api/nav").status_code == 200

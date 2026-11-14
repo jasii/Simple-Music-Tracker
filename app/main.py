@@ -38,6 +38,7 @@ log.setup()
 app = Flask(__name__)
 # Largest request body accepted (a backup ZIP being imported is the big one).
 app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("SMT_MAX_UPLOAD_MB", "512")) * 1024 * 1024
+access.trust_proxies(app)
 access.register(app)
 
 
@@ -84,6 +85,7 @@ if os.environ.get("SMT_NO_BACKGROUND") != "1":
 from .routes import (  # noqa: E402 - the app above must exist first
     albums as _albums_routes,
     artists as _artists_routes,
+    auth as _auth_routes,
     artists_add as _artists_add_routes,
     backup as _backup_routes,
     discography as _discography_routes,
@@ -95,7 +97,7 @@ from .routes import (  # noqa: E402 - the app above must exist first
     upcoming as _upcoming_routes,
 )
 
-for _routes in (_albums_routes, _artists_routes, _artists_add_routes, _backup_routes, _discography_routes,
+for _routes in (_albums_routes, _artists_routes, _auth_routes, _artists_add_routes, _backup_routes, _discography_routes,
                 _discover_routes, _library_routes, _media_routes, _plugins_routes,
                 _settings_routes, _upcoming_routes):
     app.register_blueprint(_routes.bp)

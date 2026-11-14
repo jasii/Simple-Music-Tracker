@@ -15,6 +15,7 @@ from flask import (
 
 from .. import (
     artwork,
+    auth,
     db,
     lastfm,
     maintenance,
@@ -86,7 +87,9 @@ def _writable_settings():
                     allowed.add(field["key"])
             if described.get("enabled_setting"):
                 allowed.add(described["enabled_setting"])
-    return allowed
+    # Sign-in settings change only through /api/auth/* and the setup
+    # wizard, which check that the change can't lock the owner out.
+    return {key for key in allowed if not auth.is_protected(key)}
 
 
 @bp.route("/api/settings", methods=["GET", "POST"])

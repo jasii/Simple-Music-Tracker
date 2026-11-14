@@ -9,7 +9,7 @@ re-read from settings each tick so changes take effect without a restart:
 import threading
 import time
 
-from . import (critics, db, digest, downloads, gaps, grabber, hype, plugins,
+from . import (auth, critics, db, digest, downloads, gaps, grabber, hype, plugins,
                prewarm, scans, tracker, wishlist)
 # Importing the discovery package registers its plugins with the registry.
 from .plugins import discovery as _discovery  # noqa: F401
@@ -215,6 +215,7 @@ def _loop():
         if now - last_compact >= 24 * 3600:
             last_compact = now
             try:
+                auth.purge_expired()
                 db.compact(min_free_ratio=0.25)
                 _ran("compact")
             except Exception:  # noqa: BLE001 - never let the scheduler thread die
