@@ -70,7 +70,7 @@ export function SavedReleases({ items, autograb }: { items?: WishlistItem[]; aut
     <div>
       <p className="mb-3 text-sm text-muted-foreground">
         {items.length} wanted. Each is announced on its release day to the notifiers with
-        "Saved release out today" ticked
+        "Wanted release out today" ticked
         {autograb ? ", and sent to the download client" : ""} (Settings).
       </p>
       <div className="flex flex-col">

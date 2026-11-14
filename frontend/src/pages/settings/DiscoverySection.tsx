@@ -197,7 +197,7 @@ function DiscoverySources({ get, set, flush }: SettingsProps) {
   );
 }
 
-// The Discover page: how its feed refreshes, what gets saved for later, the
+// The Discover page: how its feed refreshes, the Wanted list, the
 // audio pre-load, and the sources behind it.
 export function DiscoverySection({ get, set, flush }: SettingsProps) {
   const { results, test } = usePluginTest(flush);
@@ -219,17 +219,17 @@ export function DiscoverySection({ get, set, flush }: SettingsProps) {
       </Section>
 
       <Section>
-        <Legend>Saved releases</Legend>
+        <Legend>Wanted</Legend>
         <Hint
           more={
             <>
-              Releases saved for later (the bookmark on Discover, or thumbs up in the player)
-              are announced on their release day to every notifier with "Saved release out
+              Albums on your Wanted list (the bookmark on Discover, or thumbs up in the player)
+              are announced on their release day to every notifier with "Wanted release out
               today" ticked under Notifications.
             </>
           }
         >
-          Releases you save for later are announced on their release day.
+          Wanted albums are announced on their release day.
         </Hint>
         <Toggle
           checked={get("wishlist_autograb") === "true"}

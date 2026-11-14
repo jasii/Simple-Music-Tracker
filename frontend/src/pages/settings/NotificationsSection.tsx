@@ -109,7 +109,7 @@ function DigestSection({ get, set }: Pick<SettingsProps, "get" | "set">) {
       />
       <Hint>
         Where you open the app from. Messages link back to it (the digest to Discover, a
-        saved release to its album page); leave blank for no links.
+        Wanted album to its album page); leave blank for no links.
       </Hint>
       {preview && preview.subscribers === 0 && (
         <Alert className="mb-3">

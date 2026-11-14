@@ -174,7 +174,7 @@ export interface DiscoverItem {
   reasons?: string[];
 }
 
-// A release saved for later (the wishlist).
+// An album on the Wanted list (the wishlist).
 export interface WishlistItem {
   id: number;
   artist: string;
