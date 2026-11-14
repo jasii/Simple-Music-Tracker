@@ -170,6 +170,11 @@ def _gzip_response(resp):
         return resp
     resp.set_data(gzip.compress(data, _GZIP_LEVEL))
     resp.headers["Content-Encoding"] = "gzip"
+    # The compressed body is another byte-for-byte representation of the
+    # same thing, so an ETag on it can only be a weak one.
+    tag, weak = resp.get_etag()
+    if tag and not weak:
+        resp.set_etag(tag, weak=True)
     resp.headers["Content-Length"] = str(len(resp.get_data()))
     resp.headers.add("Vary", "Accept-Encoding")
     return resp
@@ -2107,7 +2112,7 @@ def api_discover_releases():
     source. Each source reports `refreshing` so the page can poll until done.
     """
     sources, items = discover_feed(request.args.get("refresh"))
-    return jsonify({
+    resp = jsonify({
         "sources": sources,
         "count": len(items),
         "items": items,
@@ -2118,6 +2123,11 @@ def api_discover_releases():
         # page's "show past weeks" never offers more than is there.
         "history_months": _discover_history_months(),
     })
+    # The page polls this every few seconds while sources refresh; most polls
+    # find nothing new. The ETag (a hash of the body) lets it ask "changed?"
+    # and get an empty 304 instead of half a megabyte it already has.
+    resp.add_etag()
+    return resp.make_conditional(request)
 
 
 def _visit_setting(key):
@@ -2559,7 +2569,7 @@ def api_lastfm_top_artists():
     artists = lastfm.top_artists(period=period, limit=limit)
     _attach_local_artist_ids(artists)
     if unowned:
-        artists = [a for a in artists if not a.get("owned") and not _credit_owned(a.get("name"))]
+        artists = _drop_credit_owned([a for a in artists if not a.get("owned")])
     # Artists ignored on Discover (a podcast, a band's old name) stay out of
     # this list too.
     ignored, _albums = db.discover_ignore_sets()
@@ -2706,21 +2716,27 @@ def api_similar_enrich_status():
     return jsonify(similar_enrich.get_state())
 
 
-def _credit_owned(name):
-    """Is any act in a joint credit ("Moby & India Carney", "DJ Snake with
-    Bantu") in the library? Last.fm counts those plays under the full credit,
-    which reads as an artist you don't own when you have the lead act."""
+def _credit_parts(name):
+    """The acts in a joint credit ("Moby & India Carney", "DJ Snake with
+    Bantu"). Last.fm counts those plays under the full credit, which reads as
+    an artist you don't own when you have the lead act."""
     parts = names.split_credit(name)
     # A long guest list ("Gorillaz feat. A, B, C and D") is too comma-ridden
     # to split; whoever comes before the "feat." is still the lead act.
     lead = re.split(r"\s+(?:feat\.?|ft\.?|featuring|with)\s+", name or "", maxsplit=1, flags=re.IGNORECASE)
     if len(lead) == 2 and lead[0].strip():
         parts = [*parts, lead[0].strip()]
-    if not parts:
-        return False
-    entries = [{"name": p} for p in parts]
+    return parts
+
+
+def _drop_credit_owned(artists):
+    """*artists* without the ones where any act in the credit is in the
+    library. One library query for the whole list."""
+    parts_of = {id(a): _credit_parts(a.get("name")) for a in artists}
+    entries = [{"name": p} for parts in parts_of.values() for p in parts]
     _attach_local_artist_ids(entries)
-    return any(e.get("owned") for e in entries)
+    owned = {(e["name"] or "").lower() for e in entries if e.get("owned")}
+    return [a for a in artists if not any(p.lower() in owned for p in parts_of[id(a)])]
 
 
 def _attach_local_artist_ids(entries):
@@ -3108,7 +3124,6 @@ def upcoming_between(start, end):
         conn.close()
 
     items = []
-    owned_by_artist = {}
     for row in rows:
         nd = _normalize_date(row["release_date"])
         if nd is None or nd < start or nd > end:
@@ -3116,17 +3131,16 @@ def upcoming_between(start, end):
         item = _row_to_dict(row)
         item["normalized_date"] = nd.isoformat()
         item["days_until"] = (nd - today).days
-        # Already out: say whether the library has it, so past weeks on the
-        # Upcoming page show what was missed. One library read per artist.
-        if nd <= today:
-            # (owned_index counts albums filed under a joint credit too.)
-            aid = item["artist_id"]
-            if aid not in owned_by_artist:
-                owned_by_artist[aid] = db.owned_index(aid)
-            lib_rows, links = owned_by_artist[aid]
-            keys, _sources, _formats = db.match_owned(lib_rows, links, item.get("mbid"), item.get("title") or "")
-            item["owned"] = bool(keys)
         items.append(item)
+    # Already out: say whether the library has it, so past weeks on the
+    # Upcoming page show what was missed. One library read for all of them
+    # (owned_indexes counts albums filed under a joint credit too).
+    past = [i for i in items if i["days_until"] <= 0]
+    owned = db.owned_indexes([i["artist_id"] for i in past])
+    for item in past:
+        lib_rows, links = owned[item["artist_id"]]
+        keys, _sources, _formats = db.match_owned(lib_rows, links, item.get("mbid"), item.get("title") or "")
+        item["owned"] = bool(keys)
     items.sort(key=lambda r: r["normalized_date"])
     _apply_art_overrides(items)
     return items
