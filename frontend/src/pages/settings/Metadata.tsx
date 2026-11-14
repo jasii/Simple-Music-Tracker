@@ -15,6 +15,7 @@ import {
   GroupHeading,
   Nested,
   Hint,
+  isSaved,
   Label,
   LearnMore,
   PluginList,
@@ -343,7 +344,7 @@ function Accounts({ get, set, flush }: SettingsProps) {
         Last.fm
       </SubHeading>
       <Label htmlFor="lastfm_api_key">Last.fm API key</Label>
-      <Secret id="lastfm_api_key" value={get("lastfm_api_key")} onChange={(v) => set("lastfm_api_key", v)} />
+      <Secret id="lastfm_api_key" value={get("lastfm_api_key")} onChange={(v) => set("lastfm_api_key", v)} saved={isSaved(get, "lastfm_api_key")} />
       <Hint>
         Used for artist bios and images. Get one at last.fm/api.{" "}
         <Button size="xs" variant="outline" onClick={testApiKey}>Test key</Button>{" "}

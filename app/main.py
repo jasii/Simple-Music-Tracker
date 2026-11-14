@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time
 import zipfile
@@ -27,6 +28,7 @@ from flask import (
 )
 
 from . import (
+    access,
     album as album_detail,
     artcache,
     artreview,
@@ -58,6 +60,7 @@ from . import (
     scanner,
     scans,
     scheduler,
+    secrets_policy,
     similar,
     similar_enrich,
     similar_scan,
@@ -77,6 +80,9 @@ from .plugins import notifier  # noqa: F401 - registers notification services
 from .plugins import search as search_plugins  # registers search-link plugins
 
 app = Flask(__name__)
+# Largest request body accepted (a backup ZIP being imported is the big one).
+app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("SMT_MAX_UPLOAD_MB", "512")) * 1024 * 1024
+access.register(app)
 
 # Initialise database and start the background scheduler at import time so it
 # works under any WSGI server as well as the built-in dev server.
@@ -306,22 +312,26 @@ def normalize_nav_order(value):
 def art_proxy():
     """Serve cached album art from disk, fetching + saving it on first request.
 
-    Falls back to redirecting to the source URL only when the bytes aren't on
-    disk and can't be downloaded.
+    Only public http(s) images are fetched (netguard): anything pointing at a
+    private address 404s without a request being made. The browser is never
+    redirected to the URL it passed in, so /art can't be used to bounce
+    someone elsewhere.
     """
     url = request.args.get("u")
-    # Only real http(s) images: the fallback below redirects the browser at
-    # this value, and "notaurl" is not somewhere to send anyone.
     if not url or not url.lower().startswith(("http://", "https://")):
         abort(404)
     path = artwork.cached_path(url)
-    # Only download + save new images when caching is enabled; otherwise serve
-    # anything already cached and fall back to the remote URL for the rest.
-    if not path and (db.get_setting("cache_images") or "true") != "false":
+    if not path:
+        if (db.get_setting("cache_images") or "true") == "false":
+            # Caching off: pass the image through without keeping it.
+            got = artwork.fetch_bytes(url)
+            if not got:
+                abort(404)
+            data, ctype = got
+            return data, 200, {"Content-Type": ctype, "Cache-Control": "public, max-age=86400"}
         path = artwork.fetch(url)
         # A confirmed miss (CAA has no front image for this release-group)
-        # 404s immediately: redirecting the browser to the dead URL would make
-        # it wait out the same slow upstream 404 a second time.
+        # is cached by the browser too, so it isn't asked for again soon.
         if not path and artwork.negative_cached(url):
             return "", 404, {"Cache-Control": "public, max-age=86400"}
     if path:
@@ -330,7 +340,7 @@ def art_proxy():
         # never change -- safe to cache forever.
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return resp
-    return redirect(url)
+    abort(404)
 
 
 @app.route("/api/album-art")
@@ -3207,12 +3217,13 @@ def _writable_settings():
 @app.route("/api/settings", methods=["GET", "POST"])
 def api_settings():
     if request.method == "GET":
-        return jsonify(db.get_all_settings())
+        return jsonify(secrets_policy.masked(db.get_all_settings()))
 
     payload = request.get_json(silent=True)
     if payload is None:
         payload = request.form.to_dict()
     allowed = _writable_settings()
+    secret = secrets_policy.secret_keys()
     updated = {}
     for key, value in payload.items():
         # Subsonic connect: derive a salt+token from the password and store those
@@ -3232,6 +3243,13 @@ def api_settings():
             continue
         if key not in allowed:
             continue
+        if key in secret:
+            # Secrets come back from GET blank, so a blank submit means
+            # "keep what's stored"; CLEAR empties it on purpose.
+            if value is None or not str(value).strip():
+                continue
+            if value == secrets_policy.CLEAR:
+                value = ""
         if key == "default_monitor_types":
             value = db.normalize_monitor_types(value)
         elif key == "discography_autohide":
@@ -3365,7 +3383,10 @@ def api_backup():
     requested = (request.args.get("sections") or "").strip()
     sections = [s for s in requested.split(",") if s in BACKUP_SECTIONS] or list(BACKUP_SECTIONS)
 
-    mem = io.BytesIO()
+    # Built in a temp file, not memory: with artwork a backup runs to
+    # hundreds of MB. The file has no name on disk and goes away when the
+    # response closes it.
+    mem = tempfile.TemporaryFile()
     with zipfile.ZipFile(mem, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json", json.dumps({
             "version": db.BACKUP_VERSION,

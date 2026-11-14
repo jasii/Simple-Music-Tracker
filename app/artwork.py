@@ -13,7 +13,7 @@ import time
 
 import requests
 
-from . import db, ratelimit
+from . import db, netguard, ratelimit
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -128,10 +128,7 @@ def fetch(url):
             # Within the image host's request budget (a page of covers is
             # dozens at once); a host that's rate limiting us raises
             # Throttled, which is transient, never a miss.
-            resp = ratelimit.get(
-                url, headers={"User-Agent": USER_AGENT}, timeout=(5, 15),
-                stream=True, max_wait=20,
-            )
+            resp = _get(url)
             if 400 <= resp.status_code < 500:
                 _mark_miss(key)
                 return None
@@ -161,8 +158,43 @@ def fetch(url):
             except OSError:
                 pass
             return path
+        except netguard.Blocked:
+            # Points somewhere private: that won't change, so it's a miss.
+            _mark_miss(key)
+            return None
         except (requests.RequestException, OSError):
             return None
+
+
+def _get(url):
+    """Start downloading *url*: within the host's budget, every hop checked
+    to be a public address (netguard), streamed."""
+    return netguard.get(
+        url, headers={"User-Agent": USER_AGENT}, timeout=(5, 15), stream=True,
+        send=lambda u, **kw: ratelimit.get(u, max_wait=20, **kw),
+    )
+
+
+def fetch_bytes(url):
+    """Download *url* without caching it: (bytes, content type), or None.
+
+    For /art when image caching is off: the image still comes through the
+    app, so the browser is never sent to a URL it was handed.
+    """
+    try:
+        resp = _get(url)
+        with resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if resp.status_code != 200 or (ctype and not ctype.startswith("image/")):
+                return None
+            data = b""
+            for chunk in resp.iter_content(8192):
+                data += chunk
+                if len(data) > _MAX_BYTES:
+                    return None
+            return (data, ctype or "application/octet-stream") if data else None
+    except (netguard.Blocked, requests.RequestException):
+        return None
 
 
 def content_type(path):

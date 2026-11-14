@@ -10,9 +10,11 @@ import { Textarea } from "../../components/ui/textarea";
 import {
   FoldedCard,
   Hint,
+  isSaved,
   Label,
   Legend,
   PluginList,
+  Secret,
   Section,
   Toggle,
   usePluginTest,
@@ -222,7 +224,15 @@ export function NotificationsSection({ get, set, flush }: SettingsProps) {
         </Select>
 
         <Label htmlFor="webhook_headers">Headers (JSON object or "Key: Value" per line)</Label>
-        <Textarea id="webhook_headers" className="font-mono" rows={3} value={get("webhook_headers")} onChange={(e) => set("webhook_headers", e.target.value)} />
+        {/* Headers usually carry a token, so they stay on the server: shown
+            as "saved", replaced by typing new ones (see secrets_policy). */}
+        <Secret
+          id="webhook_headers"
+          multiline
+          value={get("webhook_headers")}
+          onChange={(v) => set("webhook_headers", v)}
+          saved={isSaved(get, "webhook_headers")}
+        />
 
         <Label htmlFor="webhook_template">Body template (JSON, supports {"{artist} {title} {release_date} {type} {image_url}"})</Label>
         <Textarea id="webhook_template" className="font-mono" rows={8} placeholder={navTpl?.default_webhook_template} value={get("webhook_template")} onChange={(e) => set("webhook_template", e.target.value)} />

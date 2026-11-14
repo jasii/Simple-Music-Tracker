@@ -489,6 +489,35 @@ screenshots/        The images in screenshots.md
 Dockerfile, docker-compose.yml, docker-compose.example.yml, requirements.txt
 ```
 
+## Security
+
+The app is built for a home network and is open by default. If it can be
+reached from anywhere else (a reverse proxy, a port forward), set an access
+token:
+
+- **Access token.** Set `SMT_AUTH_TOKEN` in the container's environment (or
+  the `auth_token` setting). Browsers then sign in once at `/login` and get a
+  long-lived cookie; scripts send `Authorization: Bearer <token>`. Without it
+  API calls get 401 and pages redirect to `/login`. Still open:
+  `/api/health` (for health checks), static files, and the calendar feed
+  (`/calendar/<token>.ics`, which carries its own token). Changing the token
+  signs every browser out. `/logout` clears the cookie.
+- **Cross-site requests.** Anything that changes data (POST, PUT, PATCH,
+  DELETE) is refused with 403 when the browser says it came from another
+  site (`Origin`/`Referer` host differs from the host it was sent to).
+  Behind a reverse proxy, make sure it passes the original `Host` (or sets
+  `X-Forwarded-Host`).
+- **Secrets in Settings.** Tokens, passwords, API keys and webhook headers
+  are never sent back to the browser: Settings shows them as "Saved". Typing
+  a new value replaces one; **Clear** removes it.
+- **Image proxy.** `/art?u=` only fetches images from public addresses
+  (private, loopback and link-local addresses are refused, redirects are
+  checked hop by hop), and it never redirects the browser.
+- **Webhooks** may go to private addresses (Home Assistant, n8n) unless the
+  `allow_private_webhooks` setting is `false`. Redirects aren't followed.
+- **Uploads** (backup imports) are capped at 512 MB; set
+  `SMT_MAX_UPLOAD_MB` to change it.
+
 ## License
 
 [MIT](LICENSE)
