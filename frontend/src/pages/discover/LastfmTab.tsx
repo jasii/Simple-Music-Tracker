@@ -40,11 +40,14 @@ export function Scrobbles() {
     try { return localStorage.getItem("discoverScrobbleUnowned") !== "false"; } catch { return true; }
   });
   const rowPlayer = useRowPlayer();
-  // The library's rows (same query the Artists page fills), for the owned /
-  // released counts on artists you already have.
+  // The library's owned / released counts, for the artists you already have:
+  // just those columns, not the whole artist list.
   const { data: library } = useQuery({
-    queryKey: ["artists", { filter: "" }],
-    queryFn: () => api.artists({}).then((d) => d.artists),
+    queryKey: ["artists", "counts"],
+    queryFn: () =>
+      api
+        .artists({ fields: "monitor_types,disc_albums,disc_eps,disc_singles,owned_albums,owned_eps,owned_singles" })
+        .then((d) => d.artists),
     staleTime: 5 * 60_000,
   });
   const libraryById = useMemo(() => new Map((library ?? []).map((x) => [x.id, x])), [library]);

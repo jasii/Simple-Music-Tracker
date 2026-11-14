@@ -85,6 +85,13 @@ export interface ArtistsResponse {
   artists: Artist[];
 }
 
+/** One page of the Artists page (/api/artists?page=N). */
+export interface ArtistsPage extends ArtistsResponse {
+  page: number;
+  /** Every matching artist's id, in order, across all pages. */
+  ids: number[];
+}
+
 export interface DiscographyItem {
   title: string;
   release_date: string | null;

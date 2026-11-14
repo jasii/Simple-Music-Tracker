@@ -1,5 +1,7 @@
 """The artist list and per-artist state: follow, ignore, merge, add."""
 
+import unicodedata
+
 from flask import (
     abort,
     Blueprint,
@@ -71,8 +73,14 @@ def api_artists():
     """List artists with optional search/filter/pagination.
 
     Query params: q, subscription (none|subscribed|notify|following),
-    limit, offset, sort (name|tracks|recent).
+    limit, offset, sort (name|tracks|recent), fields (a comma list of
+    columns, for callers that only need a few of them).
+
+    With page=N it answers one page of the Artists page instead (see
+    _artists_page).
     """
+    if request.args.get("page") is not None:
+        return _artists_page()
     q = (request.args.get("q") or "").strip().lower()
     subscription = request.args.get("subscription") or ""
     sort = request.args.get("sort") or "name"
@@ -108,7 +116,7 @@ def api_artists():
         "name": "sort_name",
     }.get(sort, "sort_name")
 
-    sql = f"SELECT {ARTIST_LIST_COLUMNS} FROM artists"
+    sql = f"SELECT {_list_columns(request.args.get('fields'))} FROM artists"
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += f" ORDER BY {order} LIMIT ? OFFSET ?"
@@ -131,6 +139,132 @@ def api_artists():
             "artists": [_row_to_dict(r) for r in rows],
         }
     )
+
+
+def _list_columns(fields):
+    """The list columns, or just the asked-for ones among them (id always)."""
+    if not fields:
+        return ARTIST_LIST_COLUMNS
+    allowed = [c.strip() for c in ARTIST_LIST_COLUMNS.split(",")]
+    wanted = {f.strip() for f in fields.split(",")} | {"id"}
+    return ", ".join(c for c in allowed if c in wanted)
+
+
+_TYPES = ("album", "ep", "single")
+
+
+def _monitors(a, kind):
+    return kind in (a["monitor_types"] or "").split(",")
+
+
+def _missing(a, kind):
+    """Releases of *kind* the library lacks, or None while it isn't known
+    (not monitored, or owned/total not counted yet)."""
+    owned, total = a[f"owned_{kind}s"], a[f"disc_{kind}s"]
+    if not _monitors(a, kind) or owned is None or total is None:
+        return None
+    return total - owned
+
+
+def _has_missing(a):
+    return any((_missing(a, k) or 0) > 0 for k in _TYPES)
+
+
+# The Artists page sorted names in the browser (localeCompare) before it was
+# paged here; this follows the same order (ICU's root collation) closely
+# enough to give the same list: punctuation and symbols before digits before
+# letters, in ICU's order; accents and case only break ties; and the few
+# letters Unicode won't decompose (ø, ð, æ, ...) read as their base letters.
+_COLLATION = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz"
+_WEIGHT = {c: i for i, c in enumerate(_COLLATION)}
+_FOLD = str.maketrans({
+    "ø": "o", "ð": "d", "đ": "d", "ł": "l", "ı": "i", "æ": "ae", "œ": "oe", "ß": "ss", "þ": "th",
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-",
+    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+})
+
+
+def _char_weight(c):
+    if c in _WEIGHT:
+        return (_WEIGHT[c], 0)
+    if c.isalpha():
+        return (len(_COLLATION), ord(c))  # other scripts: after Latin
+    digit = unicodedata.digit(c, None)
+    if digit is not None:
+        return (_WEIGHT["0"] + digit, 0)
+    return (_WEIGHT["$"], ord(c))  # other symbols: with the symbols
+
+
+def _name_key(a):
+    name = a["sort_name"] or ""
+    folded = unicodedata.normalize("NFKD", name.casefold().translate(_FOLD))
+    base = "".join(c for c in folded if not unicodedata.combining(c))
+    return ([_char_weight(c) for c in base], name)
+
+
+def _artists_page():
+    """One page of the Artists page, filtered and sorted here.
+
+    Params: page (from 0), size (a number or "all"), q (part of the name),
+    subscription (as above), has_missing=1, sort (name|recent), and col
+    (albums|eps|singles) + dir (asc|desc) for a column header's sort, which
+    orders by how many are missing, unknown counts last, ties in *sort*
+    order.
+
+    Returns {total, count, page, artists, ids}: ids is every matching
+    artist, in order, so "select all" can reach past this page.
+    """
+    args = request.args
+    q = (args.get("q") or "").strip().lower()
+    subscription = args.get("subscription") or ""
+    where = ["ignored = 0"]
+    params = []
+    if subscription == "following":
+        where.append("subscription IN ('subscribed', 'notify')")
+    elif subscription in VALID_STATES:
+        where.append("subscription = ?")
+        params.append(subscription)
+    conn = db.get_connection()
+    try:
+        rows = conn.execute(
+            f"SELECT {ARTIST_LIST_COLUMNS} FROM artists WHERE {' AND '.join(where)}", params,
+        ).fetchall()
+    finally:
+        conn.close()
+    if q:
+        rows = [r for r in rows if q in (r["name"] or "").lower()]
+    if args.get("has_missing") == "1":
+        rows = [r for r in rows if _has_missing(r)]
+    rows.sort(key=_name_key)
+    if args.get("sort") == "recent":
+        rows.sort(key=lambda r: r["last_checked"] or "", reverse=True)
+    col = {"albums": "album", "eps": "ep", "singles": "single"}.get(args.get("col") or "")
+    if col:
+        desc = args.get("dir") != "asc"
+        known = [r for r in rows if _missing(r, col) is not None]
+        unknown = [r for r in rows if _missing(r, col) is None]
+        known.sort(key=lambda r: _missing(r, col), reverse=desc)
+        rows = known + unknown
+    total = len(rows)
+    size_arg = args.get("size") or "50"
+    try:
+        size = total or 1 if size_arg == "all" else max(1, min(int(size_arg), 1000))
+    except ValueError:
+        size = 50
+    try:
+        page = max(0, int(args.get("page") or 0))
+    except ValueError:
+        page = 0
+    # Past the end (the list shrank under a filter): the last page.
+    page = min(page, max(0, (total - 1) // size))
+    shown = rows[page * size:(page + 1) * size]
+    return jsonify({
+        "total": total,
+        "count": len(shown),
+        "page": page,
+        "artists": [_row_to_dict(r) for r in shown],
+        "ids": [r["id"] for r in rows],
+    })
 
 
 @bp.route("/api/artists/<int:artist_id>")
@@ -358,6 +492,10 @@ def api_bulk_subscription():
     with db._write_lock:
         conn = db.get_connection()
         try:
+            # What each was before, so the page's Undo can put it back even
+            # for artists that aren't on the page it has loaded.
+            previous = {r["id"]: r["subscription"] for r in conn.execute(
+                f"SELECT id, subscription FROM artists WHERE id IN ({placeholders})", ids)}
             conn.execute(
                 f"UPDATE artists SET subscription = ?, "
                 f"ignored = CASE WHEN ? = 'none' THEN ignored ELSE 0 END "
@@ -374,7 +512,7 @@ def api_bulk_subscription():
     elif state == "none":
         _purge_on_unfollow(ids)
 
-    return jsonify({"updated": len(ids), "state": state})
+    return jsonify({"updated": len(ids), "state": state, "previous": previous})
 
 
 @bp.route("/api/artists/<int:artist_id>/ignore", methods=["POST"])
