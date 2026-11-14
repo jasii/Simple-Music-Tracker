@@ -7,6 +7,7 @@ import type { UpcomingRelease } from "../types";
 import { mergeShared, type UpcomingRow } from "../lib/upcoming";
 import { isoDay, weekStart } from "../lib/weeks";
 import { useNav } from "../nav";
+import { PAST_ALL, PastWeeks } from "../components/PastWeeks";
 import { Agenda, Calendar, ViewToggle } from "../components/RelView";
 import { usePreviewPlayer } from "../components/PreviewPlayer";
 import { ReleaseIcons, timeAgo } from "../lib/format";
@@ -23,7 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { LuCheck, LuCircleAlert, LuCircleCheck, LuHistory, LuLoaderCircle, LuPause, LuPlay, LuRadio } from "react-icons/lu";
+import { LuCheck, LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuPause, LuPlay, LuRadio } from "react-icons/lu";
 import { toast } from "sonner";
 import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
@@ -294,8 +295,9 @@ function CalEvent({ r }: { r: UpcomingRow }) {
 
 export default function Upcoming() {
   const nav = useNav();
-  // Past weeks: off by default; on, the feed reaches back this many weeks so
-  // a record that came out (and maybe never turned up) is still in view.
+  // Past weeks: off by default; on, the feed reaches back this many weeks (or
+  // all History keeps) so a record that came out, and maybe never turned
+  // up, is still in view.
   const [pastWeeks, setPastWeeks] = useState<number>(() => {
     try { return Number(localStorage.getItem("upcomingPastWeeks") || "0") || 0; } catch { return 0; }
   });
@@ -305,6 +307,7 @@ export default function Upcoming() {
   }
   const from = useMemo(() => {
     if (!pastWeeks) return null;
+    if (pastWeeks === PAST_ALL) return "history";
     return isoDay(weekStart(pastWeeks));
   }, [pastWeeks]);
   const [view, setView] = useState<"agenda" | "calendar">(() => {
@@ -411,41 +414,7 @@ export default function Upcoming() {
               <Label htmlFor="upcoming-continue">Continue to next artist</Label>
             </div>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="sm" variant={pastWeeks ? "secondary" : "outline"} aria-label="Past weeks">
-                <LuHistory />
-                <span className="hidden sm:inline">{pastWeeks ? `Past ${pastWeeks} wk` : "Past weeks"}</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel>Show releases from</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={String(pastWeeks)} onValueChange={(v) => changePastWeeks(Number(v))}>
-                <DropdownMenuRadioItem value="0">This week on</DropdownMenuRadioItem>
-                {[1, 2, 4, 8].map((n) => (
-                  <DropdownMenuRadioItem key={n} value={String(n)}>
-                    {n} week{n === 1 ? "" : "s"} back
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
-                <label htmlFor="upcoming-past-n" className="text-muted-foreground">Weeks back</label>
-                <input
-                  id="upcoming-past-n"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={52}
-                  value={pastWeeks || ""}
-                  placeholder="0"
-                  onKeyDown={(e) => e.stopPropagation()}
-                  onChange={(e) => changePastWeeks(Math.max(0, Math.min(52, Math.floor(Number(e.target.value) || 0))))}
-                  className="h-7 w-14 rounded-md border bg-transparent px-1.5 text-center tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
-                />
-              </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <PastWeeks value={pastWeeks} onChange={changePastWeeks} id="upcoming-past-n" />
           <ViewToggle view={view} onChange={changeView} />
         </div>
       </div>

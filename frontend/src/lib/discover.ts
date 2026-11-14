@@ -123,8 +123,6 @@ export function remember(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* not remembered */ }
 }
 
-// How many past weeks "Show past weeks" reaches back; 0 is all of them.
-export const PAST_WEEK_CHOICES = [[1, "1"], [2, "2"], [4, "4"], [8, "8"], [0, "All"]] as const;
 
 // Release types the Filters menu can switch off, as the feed labels them.
 export const RELEASE_TYPES = [["album", "Albums"], ["ep", "EPs"], ["single", "Singles"]] as const;

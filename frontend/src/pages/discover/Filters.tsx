@@ -14,8 +14,9 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
-import { PAST_WEEK_CHOICES, RELEASE_TYPES, type SortMode, fmtAgo, releaseType, remember } from "../../lib/discover";
+import { RELEASE_TYPES, type SortMode, fmtAgo, releaseType, remember } from "../../lib/discover";
 import type { DiscoverPrefs } from "./prefs";
+import { PastWeeks } from "../../components/PastWeeks";
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxValue, useComboboxAnchor } from "../../components/ui/combobox";
 
 // The toolbar above the New Releases list, and its genre pickers.
@@ -81,7 +82,7 @@ export function DiscoverToolbar({
   genreLabels: string[];
   genreCount: Map<string, number>;
 }) {
-  const { hidden, setHidden, view, showPast, pastWeeks, hideFollowed, hideOwned, hiddenTypes, hideHeard, sort, genres, hideGenres, continueNext, sampler, historyWeeks, changeView, changeShowPast, changePastWeeks, changeHideFollowed, toggleType, changeHideOwned, changeHideHeard, changeSort, changeGenres, changeHideGenres, changeContinue, changeSampler } = prefs;
+  const { hidden, setHidden, view, pastWeeks, hideFollowed, hideOwned, hiddenTypes, hideHeard, sort, genres, hideGenres, continueNext, sampler, historyWeeks, changeView, changePastWeeks, changeHideFollowed, toggleType, changeHideOwned, changeHideHeard, changeSort, changeGenres, changeHideGenres, changeContinue, changeSampler } = prefs;
   const genreAnchor = useComboboxAnchor();
   const hideGenreAnchor = useComboboxAnchor();
   const configuredSources = useMemo(() => sources.filter((s) => s.configured), [sources]);
@@ -115,7 +116,6 @@ export function DiscoverToolbar({
     (hideOwned ? 1 : 0) +
     (hideHeard ? 1 : 0) +
     RELEASE_TYPES.filter(([t]) => hiddenTypes.has(t)).length +
-    (view === "agenda" && showPast ? 1 : 0) +
     configuredSources.filter((s) => hidden.has(s.key as string)).length;
 
   return (
@@ -158,6 +158,9 @@ export function DiscoverToolbar({
           </SelectContent>
         </Select>
       )}
+      {view === "agenda" && historyWeeks !== 0 && (
+        <PastWeeks value={pastWeeks} onChange={changePastWeeks} max={historyWeeks} id="discover-past-n" />
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" variant="outline">
@@ -193,56 +196,6 @@ export function DiscoverToolbar({
           >
             Releases I've heard
           </DropdownMenuCheckboxItem>
-          {view === "agenda" && historyWeeks !== 0 && (
-            <DropdownMenuCheckboxItem
-              checked={showPast}
-              onCheckedChange={changeShowPast}
-              onSelect={(e) => e.preventDefault()}
-            >
-              Show past weeks
-            </DropdownMenuCheckboxItem>
-          )}
-          {view === "agenda" && showPast && historyWeeks !== 0 && (
-            // How far back, right under the switch. Plain buttons, so
-            // picking one leaves the menu open.
-            <div role="radiogroup" aria-label="Past weeks to show" className="flex flex-wrap items-center gap-0.5 pt-0.5 pr-2 pb-1.5 pl-7">
-              {PAST_WEEK_CHOICES.filter(([n]) => n === 0 || historyWeeks == null || n < historyWeeks).map(([n, label]) => (
-                <button
-                  key={n}
-                  type="button"
-                  role="radio"
-                  aria-checked={pastWeeks === n}
-                  title={n === 0 && historyWeeks ? `All ${historyWeeks} weeks History keeps` : undefined}
-                  onClick={() => changePastWeeks(n)}
-                  className={
-                    "min-w-7 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-ring " +
-                    (pastWeeks === n
-                      ? "border-foreground/40 bg-accent text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground")
-                  }
-                >
-                  {label}
-                </button>
-              ))}
-              {/* Or any number, up to what History keeps. Keys typed
-                  here mustn't reach the menu's own type-ahead. */}
-              <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={historyWeeks ?? undefined}
-                aria-label="Past weeks to show"
-                placeholder="#"
-                value={pastWeeks && !PAST_WEEK_CHOICES.some(([c]) => c === pastWeeks) ? pastWeeks : ""}
-                onKeyDown={(e) => e.stopPropagation()}
-                onChange={(e) => {
-                  const n = Math.floor(Number(e.target.value));
-                  if (n >= 1) changePastWeeks(historyWeeks ? Math.min(n, historyWeeks) : n);
-                }}
-                className="ml-0.5 h-6 w-10 rounded-md border bg-transparent px-1 text-center text-xs tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
-              />
-            </div>
-          )}
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Release types</DropdownMenuLabel>
           {RELEASE_TYPES.map(([type, label]) => (
