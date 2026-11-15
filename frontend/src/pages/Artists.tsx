@@ -12,6 +12,7 @@ import {
   useArtworkReviewCount,
 } from "../components/ArtworkReview";
 import { MergeSuggestions, useDuplicateCount } from "../components/MergeSuggestions";
+import { MergeSelectedDialog, MERGE_MAX } from "../components/MergeSelected";
 import { FollowControl } from "../components/FollowControl";
 import { TableActionBar } from "../components/TableActionBar";
 import type { Artist, ArtistsPage, Stats, Subscription } from "../types";
@@ -32,6 +33,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import {
   CircleStop,
   FolderSearch,
+  GitMerge,
   ImageOff,
   RefreshCw,
   Settings2,
@@ -63,6 +65,7 @@ export default function Artists() {
   const [refreshing, setRefreshing] = useState(false);
   const [artworkOpen, setArtworkOpen] = useState(false);
   const [selectedArtworkOpen, setSelectedArtworkOpen] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
   // What the Tools menu says about the artwork that needs a person.
   const artwork = useArtworkReviewCount();
 
@@ -526,6 +529,19 @@ export default function Artists() {
         onOpenChange={setSelectedArtworkOpen}
         ids={selectedIds}
       />
+      <MergeSelectedDialog
+        open={mergeOpen}
+        onOpenChange={setMergeOpen}
+        ids={selectedIds}
+        onMerged={() => {
+          setRowSelection({});
+          reloadArtists();
+          reloadStats();
+          qc.invalidateQueries({ queryKey: ["duplicates"] });
+          // Deleted rows would 404 on a refetch: drop the cached ones instead.
+          qc.removeQueries({ queryKey: ["artist"] });
+        }}
+      />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Input
@@ -690,6 +706,20 @@ export default function Artists() {
               title="Find artwork for these"
               description="Shows whatever the sources offer for the ones without a working picture, to pick by hand."
               onSelect={() => setTimeout(() => setSelectedArtworkOpen(true), 0)}
+            />
+            <DropdownMenuSeparator />
+            <ToolItem
+              icon={<GitMerge size={15} aria-hidden />}
+              title="Merge into one artist"
+              description={
+                selCount < 2
+                  ? "Select two or more artists that are really the same one."
+                  : selCount > MERGE_MAX
+                    ? `Merges up to ${MERGE_MAX} at a time.`
+                    : "For when one artist shows up under several names. You pick which to keep and what it's called."
+              }
+              disabled={selCount < 2 || selCount > MERGE_MAX}
+              onSelect={() => setTimeout(() => setMergeOpen(true), 0)}
             />
           </DropdownMenuContent>
         </DropdownMenu>
