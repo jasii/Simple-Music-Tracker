@@ -251,12 +251,23 @@ export function AgendaRow({
           )}
           {/* Where it was found: a footnote, so plain text with the source's
               colour as a dot rather than a saturated chip. */}
-          {itemSources(r).filter((s) => !hidden.has(s.key as string)).map((s) => (
-            <span key={s.key} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span aria-hidden className={"size-1.5 rounded-full " + srcDot(s.key as string)} />
-              {s.label}
-            </span>
-          ))}
+          {itemSources(r).filter((s) => !hidden.has(s.key as string)).map((s) => {
+            const url = s.url || (s.key === r.source ? r.album_url : null);
+            const body = (
+              <>
+                <span aria-hidden className={"size-1.5 rounded-full " + srcDot(s.key as string)} />
+                {s.label}
+              </>
+            );
+            const cls = "inline-flex items-center gap-1.5 text-xs text-muted-foreground";
+            return url ? (
+              <a key={s.key} href={url} target="_blank" rel="noopener noreferrer" className={cls + " hover:text-foreground hover:underline"}>
+                {body}
+              </a>
+            ) : (
+              <span key={s.key} className={cls}>{body}</span>
+            );
+          })}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {r.artist && (
