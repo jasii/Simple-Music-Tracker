@@ -122,6 +122,8 @@ export interface DiscographyResponse {
 export interface DiscoverSourceTag {
   key: string | null;
   label: string | null;
+  // The source's own page for this release, when it has one.
+  url?: string | null;
 }
 
 export interface DiscoverSong {

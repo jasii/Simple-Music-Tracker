@@ -168,7 +168,8 @@ def _merge_discover_items(items):
             continue
         artist = folded(it.get("artist"))
         album = folded(it.get("album"))
-        src = {"key": it.get("source"), "label": it.get("source_label")}
+        src = {"key": it.get("source"), "label": it.get("source_label"),
+               "url": it.get("album_url") or None}
         key = (artist, album) if artist and album else None
         existing = by_key.get(key) if key else None
         if existing is None:
@@ -179,8 +180,11 @@ def _merge_discover_items(items):
                 by_key[key] = row
             continue
         # Same album from another source: record the tag and backfill blanks.
-        if src not in existing["sources"]:
+        known = next((x for x in existing["sources"] if x["key"] == src["key"]), None)
+        if known is None:
             existing["sources"].append(src)
+        elif not known.get("url") and src["url"]:
+            known["url"] = src["url"]
         for field in ("image", "context", "context_artists", "mbid",
                       "artist_url", "album_url"):
             if not existing.get(field) and it.get(field):
