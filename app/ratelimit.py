@@ -71,6 +71,9 @@ _RULES = {
     "api.listenbrainz.org": Rule(1, 1, cooldown=5),
     "labs.api.listenbrainz.org": Rule(1, 1, cooldown=5),
     "listenbrainz.org": Rule(5, 1),
+    # Wikidata and Wikipedia (artist bios): polite, well under their limits.
+    "wikidata.org": Rule(5, 1),
+    "wikipedia.org": Rule(5, 1),
     "kexp.org": Rule(2, 1),
     "hypem.com": Rule(2, 1),
     "bandcamp.com": Rule(5, 1),

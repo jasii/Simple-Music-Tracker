@@ -835,8 +835,14 @@ export default function ArtistDetail() {
 
       <TopTracks artistId={id} />
 
+      {artist.listeners ? (
+        <p className="my-2 text-sm text-muted-foreground">
+          {artist.listeners.toLocaleString()} listeners
+        </p>
+      ) : null}
+
       {artist.bio && (
-        <div className="my-4 text-muted-foreground" dangerouslySetInnerHTML={{ __html: artist.bio }} />
+        <div className="my-4 whitespace-pre-line text-muted-foreground">{artist.bio}</div>
       )}
 
       {similarArtists.length > 0 && (

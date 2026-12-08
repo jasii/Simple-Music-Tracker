@@ -69,3 +69,21 @@ def test_bulk_unfollow_reports_previous(client, make_artist):
     b = make_artist("B", subscription="subscribed")
     r = client.post("/api/artists/subscriptions", json={"ids": [a, b], "state": "none"}).get_json()
     assert r["previous"] == {str(a): "notify", str(b): "subscribed"}
+
+
+def test_artist_bio_with_unclosed_tag_is_returned_as_text(client, make_artist, db):
+    """The bio is shown as plain text, so markup is never interpreted; the
+    endpoint hands it back untouched (the frontend renders it as text)."""
+    aid = make_artist("Odd Bio")
+    bio = "Intro <img src=x onerror=alert(1)"
+    _set(db, aid, bio=bio)
+    assert client.get(f"/api/artists/{aid}").get_json()["bio"] == bio
+
+
+def test_artist_endpoint_carries_listeners(client, make_artist, monkeypatch):
+    from app import metadata
+    aid = make_artist("Counted")
+    monkeypatch.setattr(metadata, "artist_info",
+                        lambda name, artist_id=None, cached_only=False:
+                        {"listeners": 1234} if cached_only else {})
+    assert client.get(f"/api/artists/{aid}").get_json()["listeners"] == 1234
