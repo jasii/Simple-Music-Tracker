@@ -95,7 +95,10 @@ def _writable_settings():
 @bp.route("/api/settings", methods=["GET", "POST"])
 def api_settings():
     if request.method == "GET":
-        return jsonify(secrets_policy.masked(db.get_all_settings()))
+        out = secrets_policy.masked(db.get_all_settings())
+        # Read-only status so Settings can say the Last.fm key needs Pro.
+        out["lastfm_pro_required"] = lastfm.pro_required()
+        return jsonify(out)
 
     payload = request.get_json(silent=True)
     if payload is None:
@@ -179,6 +182,9 @@ def api_settings():
             except (TypeError, ValueError):
                 value = "1100"
         db.set_setting(key, str(value))
+        if key == "lastfm_api_key":
+            # A new key may have Pro; let lookups try again.
+            lastfm._set_pro_required(False)
         updated[key] = value
     return jsonify({"updated": updated})
 
@@ -192,7 +198,8 @@ def api_webhook_test():
 @bp.route("/api/health/lastfm-key", methods=["GET", "POST"])
 def api_health_lastfm_key():
     ok, message = lastfm.check_api_key()
-    return jsonify({"ok": ok, "message": message})
+    return jsonify({"ok": ok, "message": message,
+                    "pro_required": lastfm.pro_required()})
 
 
 @bp.route("/api/health/lastfm-cookie", methods=["GET", "POST"])

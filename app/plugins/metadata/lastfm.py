@@ -24,6 +24,11 @@ class LastfmMetadata(MetadataPlugin):
                 "album_art", "album_description", "album_tags", "track_preview")
     has_test = True
 
+    def enabled(self):
+        # Off while the key is known to lack Pro, so lookups fall through to
+        # the next source instead of wasting calls on error 33.
+        return super().enabled() and not lastfm.pro_required()
+
     def configured(self):
         return self.enabled() and bool(db.get_setting("lastfm_api_key"))
 
