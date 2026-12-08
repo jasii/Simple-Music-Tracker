@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
-from ... import db, lastfm, musicbrainz, ratelimit
+from ... import db, metadata, musicbrainz, ratelimit
 from . import normalize_items
 from .metacritic import _cache_ttl, _enrich_workers
 from ...log import caught
@@ -60,12 +60,12 @@ def _fill(it):
     """
     artist, album = it.get("artist"), it.get("album")
     try:
-        info = lastfm.get_album_info(artist, album) or {}
+        info = metadata.album_info(artist, album)
     except Exception:  # noqa: BLE001 - enrichment is best-effort
         caught("enrichment is best-effort", expected=True)
         info = {}
     it["image"] = it.get("image") or info.get("image_url")
-    it["genres"] = it.get("genres") or (info.get("genres") or [])[:3]
+    it["genres"] = it.get("genres") or (info.get("tags") or [])[:3]
     if not it["image"]:
         try:
             it["image"] = (musicbrainz.find_release_art(artist, album) or {}).get("image_url")

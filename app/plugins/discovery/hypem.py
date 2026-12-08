@@ -14,7 +14,7 @@ import re
 
 from datetime import date, datetime, timedelta, timezone
 
-from ... import db, lastfm, names, preview, ratelimit
+from ... import db, metadata, names, preview, ratelimit
 from . import DiscoveryPlugin, register
 from .common import cached_scrape, get
 
@@ -84,9 +84,9 @@ def date_song(artist, song):
         found = _itunes("song", artist, title)
         if found.get("date"):
             return found, False
-    fallback = lastfm.track_album(artist, plain)
+    fallback = metadata.track_album(artist, plain)
     if not fallback.get("album") and plain != song:
-        fallback = lastfm.track_album(artist, song) or fallback
+        fallback = metadata.track_album(artist, song) or fallback
     if (fallback.get("listeners") or 0) > _ESTABLISHED:
         return {}, True
     album = fallback.get("album")

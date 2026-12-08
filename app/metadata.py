@@ -9,7 +9,7 @@ is picked up here without a single call site changing.
 See app/plugins/metadata for the plugin contract.
 """
 
-from . import artwork, names
+from . import artwork, lastfm, musicbrainz, names
 from .plugins import metadata as registry
 from .log import caught
 
@@ -203,6 +203,29 @@ def album_art(artist, title, mbid=None, known=None):
         if found:
             return found
     return None
+
+
+def track_album(artist, track):
+    """The album a song is on: {album, image_url, listeners?, ...} or {}.
+
+    Last.fm answers first when it has a key (it also says how many people know
+    the song); MusicBrainz is the keyless fallback, which names the earliest
+    official album carrying it and has no listener count.
+    """
+    if not artist or not track:
+        return {}
+    found = {}
+    try:
+        found = lastfm.track_album(artist, track) or {}
+    except Exception:  # noqa: BLE001 - try the next source
+        caught("try the next source")
+    if found.get("album"):
+        return found
+    try:
+        return musicbrainz.track_album(artist, track) or found
+    except Exception:  # noqa: BLE001 - no answer, not an error
+        caught("no answer, not an error", expected=True)
+        return found
 
 
 def priority(capability=None):

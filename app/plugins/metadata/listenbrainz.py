@@ -54,10 +54,11 @@ class ListenBrainzMetadata(MetadataPlugin):
     icon = "listenbrainz"
     label = "ListenBrainz"
     description = (
-        "An artist's most played tracks and their tags, from ListenBrainz's "
-        "open listening data. No account or key needed."
+        "An artist's most played tracks and their tags, and an album's tags and "
+        "cover, from ListenBrainz and MusicBrainz's open data. No account or "
+        "key needed."
     )
-    provides = ("artist_genres", "top_tracks", "top_tags")
+    provides = ("artist_genres", "top_tracks", "top_tags", "album_art", "album_tags")
 
     def artist_info(self, name, artist_id=None, cached_only=False):
         mbid = artist_mbid(name, artist_id, cached_only)
@@ -65,6 +66,30 @@ class ListenBrainzMetadata(MetadataPlugin):
         if not tags:
             return None
         return {"genres": [t["name"] for t in tags]}
+
+    def _release_group(self, artist, title, mbid, cached_only):
+        """The release group to ask about: the stored id first, else a name match."""
+        if mbid:
+            return mbid
+        if cached_only:
+            return musicbrainz.cached_release_group(artist, title)
+        return musicbrainz.find_release_group(artist, title)
+
+    def album_info(self, artist, title, mbid=None, cached_only=False):
+        rg = self._release_group(artist, title, mbid, cached_only)
+        info = listenbrainz.release_group_info(rg, cached_only=cached_only)
+        if not info:
+            return None
+        # ListenBrainz only names a cover when the archive holds one, so unlike
+        # the derived URL this one isn't a guess.
+        image = musicbrainz.cover_art_url(rg) if info.get("caa_id") else None
+        tags = [t["name"] for t in info.get("tags") or []]
+        if not image and not tags:
+            return None
+        return {"image_url": image, "tags": tags}
+
+    def album_art(self, artist, title, mbid=None):
+        return (self.album_info(artist, title, mbid) or {}).get("image_url")
 
     def top_tracks(self, name, mbid=None, limit=5, cached_only=False):
         mbid = mbid or artist_mbid(name, cached_only=cached_only)

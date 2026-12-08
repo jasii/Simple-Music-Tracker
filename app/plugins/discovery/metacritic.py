@@ -15,7 +15,7 @@ from datetime import datetime
 
 from bs4 import BeautifulSoup
 
-from ... import db, lastfm, musicbrainz, ratelimit
+from ... import db, lastfm, metadata, musicbrainz, ratelimit
 from . import DiscoveryPlugin, normalize_items, register
 from ...log import caught
 
@@ -65,9 +65,9 @@ def _enrich(artist, album):
 
     # Last.fm album.getInfo: image + tags in one call (needs an API key).
     try:
-        info = lastfm.get_album_info(artist, album)
+        info = metadata.album_info(artist, album)
         image = info.get("image_url")
-        genres = info.get("genres") or []
+        genres = info.get("tags") or []
     except Exception:  # noqa: BLE001
         caught("failed", expected=True)
         pass

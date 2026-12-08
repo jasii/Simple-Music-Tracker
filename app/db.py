@@ -507,9 +507,9 @@ DEFAULT_SETTINGS = {
     "metadata_priority_artist_similar": "lastfm",
     "metadata_priority_top_tracks": "listenbrainz,lastfm",
     "metadata_priority_top_tags": "listenbrainz,lastfm",
-    "metadata_priority_album_art": "coverartarchive,lastfm,deezer",
+    "metadata_priority_album_art": "coverartarchive,lastfm,listenbrainz,deezer",
     "metadata_priority_album_description": "lastfm",
-    "metadata_priority_album_tags": "lastfm",
+    "metadata_priority_album_tags": "lastfm,listenbrainz",
     # iTunes has the widest catalogue of samples, Deezer fills its gaps, and
     # the Last.fm video is the last resort for a track nobody sells.
     "metadata_priority_track_preview": "itunes,deezer,lastfm",

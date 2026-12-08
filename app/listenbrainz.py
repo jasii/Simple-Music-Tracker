@@ -173,10 +173,11 @@ def artist_tags(mbid, limit=10, cached_only=False):
     return found[:limit] if found is not None else None
 
 
-def release_group_info(rg_mbid, limit=10):
+def release_group_info(rg_mbid, limit=10, cached_only=False):
     """{name, date, type, caa_id, caa_release_mbid, artist, tags} or None.
 
-    {} when ListenBrainz doesn't know the release group.
+    {} when ListenBrainz doesn't know the release group. With *cached_only*
+    only a stored answer is returned (None when there isn't one).
     """
     if not rg_mbid:
         return None
@@ -200,7 +201,12 @@ def release_group_info(rg_mbid, limit=10):
             "artist": artist.get("name"),
             "tags": _tag_list((entry.get("tag") or {}).get("release_group")),
         }
-    found = _cached(f"lbrg:{rg_mbid}", fetch)
+    if cached_only:
+        entry = db.get_json_cache(f"lbrg:{rg_mbid}",
+                                  max_age=db.resolve_max_age(db.FROM_SETTINGS, "hit"))
+        found = entry.get("value") if entry else None
+    else:
+        found = _cached(f"lbrg:{rg_mbid}", fetch)
     if found and "tags" in found:
         found = dict(found, tags=found["tags"][:limit])
     return found

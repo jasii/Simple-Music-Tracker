@@ -312,6 +312,15 @@ _FLIGHT_WAIT_S = 25
 
 def _resolve_album_detail(key, artist, title, mbid):
     """The uncached half of get_album_detail: ask everyone, store, return."""
+    if not mbid:
+        # A row that came as text (a Discover feed) has no release-group id;
+        # MusicBrainz can usually name it, which brings its tracklist and the
+        # archive's cover with it.
+        try:
+            mbid = musicbrainz.find_release_group(artist, title)
+        except Exception:  # noqa: BLE001 - the catalogues still answer
+            caught("the catalogues still answer", expected=True)
+            mbid = None
     # Three independent lookups -- MusicBrainz for the truth, the two
     # catalogues for what they can add -- run together, so a first view waits
     # for the slowest rather than the sum.
