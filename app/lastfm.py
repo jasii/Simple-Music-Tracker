@@ -36,18 +36,26 @@ def check_api_key():
     key = (db.get_setting("lastfm_api_key") or "").strip()
     if not key:
         return False, "No API key set."
+    # Probe with a data method, not auth.getToken: since December 2026 the
+    # auth and scrobbling methods work on any key, but every data method this
+    # app uses needs the key owner to have Last.fm Pro (error 33 otherwise).
     try:
         resp = ratelimit.get(
             LASTFM_BASE,
-            params={"method": "auth.getToken", "api_key": key, "format": "json"},
+            params={"method": "artist.getinfo", "artist": "Radiohead",
+                    "autocorrect": 0, "api_key": key, "format": "json"},
             timeout=6, max_wait=10,
         )
         data = resp.json()
     except (requests.RequestException, ValueError) as exc:
         return False, f"Could not reach Last.fm: {exc}"
+    if isinstance(data, dict) and data.get("error") == _PRO_REQUIRED:
+        return False, ("This key is valid but Last.fm now needs a Pro "
+                       "subscription on the key owner's account for "
+                       "artist, album and stats lookups.")
     if isinstance(data, dict) and data.get("error"):
         return False, f"Last.fm error {data['error']}: {data.get('message', '')}"
-    if isinstance(data, dict) and data.get("token"):
+    if isinstance(data, dict) and data.get("artist"):
         return True, "API key is valid."
     return False, "Unexpected response from Last.fm."
 
@@ -59,6 +67,8 @@ _MAX_RETRIES = 2
 # Last.fm's own error codes: 29 is "rate limit exceeded"; 8, 11 and 16 are
 # its ways of saying "try again later".
 _RATE_LIMITED = 29
+# Error 33: the method needs Last.fm Pro on the key owner's account.
+_PRO_REQUIRED = 33
 _TRANSIENT = {8, 11, 16}
 
 
