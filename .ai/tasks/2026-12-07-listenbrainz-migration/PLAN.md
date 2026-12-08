@@ -201,3 +201,4 @@ link. New installs default to ListenBrainz in the wizard.
 - 2026-12-07 s6: checker FAIL (stored XSS via dangerouslySetInnerHTML bio, pre-existing for Last.fm too; listeners not surfaced); retry renders bio as text, surfaces listeners; 181 pass, merged (61e9b0d).
 - 2026-12-07 build: s8 dispatched.
 - 2026-12-07 s8: self-checked (181 pass, ruff clean), merged (ab9493b). All steps merged; QA next.
+- 2026-12-07 qa: FAIL AC1 (top tracks empty for Radiohead: LB popularity endpoint returns HTML bot challenge with 200; works for Nirvana). AC2-AC6 PASS; 'stats not ready' and Pro notice not seen rendered in a browser. 181 pass.
