@@ -15,7 +15,7 @@ import time
 
 import requests
 
-from . import db, names, ratelimit
+from . import db, musicbrainz, names, ratelimit
 
 ITUNES_SEARCH = "https://itunes.apple.com/search"
 DEEZER_SEARCH = "https://api.deezer.com/search"
@@ -51,7 +51,8 @@ def _paced_get(url, params=None, max_wait=_WAIT_S):
     Callers must not remember a None as a miss.
     """
     try:
-        resp = ratelimit.get(url, params=params, timeout=(5, 10), max_wait=max_wait)
+        resp = ratelimit.get(url, params=params, timeout=(5, 10), max_wait=max_wait,
+                             headers={"User-Agent": musicbrainz.user_agent()})
         resp.raise_for_status()
         data = resp.json()
     except (requests.RequestException, ValueError):

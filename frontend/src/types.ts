@@ -586,7 +586,7 @@ export interface AlbumTrack {
   url?: string | null;
   duration?: number | null; // seconds
   preview_url?: string | null;
-  // Last.fm plays for this track, and whether it's one of the album's standouts.
+  // Real plays for this track (ListenBrainz or Last.fm), and whether it's one of the album's standouts.
   playcount?: number | null;
   hot?: boolean;
   // Set on an EP/single's tracks: the library hasn't got this song.
@@ -635,7 +635,8 @@ export interface AlbumDetailResponse {
 export interface ArtistTopTrack {
   name: string;
   url: string | null;
-  playcount: number;
+  // Real play count; null when the source only ranks (Deezer).
+  playcount: number | null;
   mbid: string | null;
   preview: string | null;
   stream: string | null;

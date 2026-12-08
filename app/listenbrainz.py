@@ -33,6 +33,9 @@ _MAX_RETRIES = 3
 _TIMEOUT = (10, 30)
 # A page waits for a slot no longer than this; background callers can pass more.
 _MAX_WAIT = 30
+# Pause after an HTML challenge page; longer than _MAX_WAIT so a page asking
+# during it gives up at once rather than sleeping.
+_CHALLENGE_COOLDOWN = 60
 
 # What _get returns for HTTP 204: the service understood but has nothing yet.
 _NO_CONTENT = object()
@@ -87,6 +90,12 @@ def _get(url, params=None):
         if resp.status_code == 204:
             return _NO_CONTENT
         if resp.status_code >= 400:
+            return None
+        if "html" in str(resp.headers.get("Content-Type", "")).lower():
+            # A bot challenge ("Verifying your browser") served as a 200. Not
+            # an answer and not "nothing there": leave the host alone a while
+            # so pages fail fast instead of hammering it.
+            ratelimit.back_off(url, _CHALLENGE_COOLDOWN)
             return None
         try:
             return resp.json()
