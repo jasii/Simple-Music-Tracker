@@ -576,3 +576,35 @@ def find_upcoming(name, mbid=None, types=None, max_age=None):
         results.append(dict(item))
     results.sort(key=lambda r: r["release_date"] or "9999")
     return mbid, results
+
+
+_WIKIDATA_ID_RE = re.compile(r"/(Q\d+)(?:[/?#]|$)")
+
+
+def artist_wikidata_id(mbid, cached_only=False):
+    """The Wikidata item (Q-number) MusicBrainz links an artist to, or None.
+
+    None also when MusicBrainz couldn't answer; that is never stored, while a
+    lookup that finds no link is. With *cached_only* only a stored answer is read.
+    """
+    if not mbid:
+        return None
+    key = f"mbwikidata:{mbid}"
+    if cached_only:
+        entry = db.get_json_cache(key, max_age=db.resolve_max_age(db.FROM_SETTINGS, "hit"))
+        return entry.get("value") if entry else None
+
+    def fetch():
+        data = _rate_limited_get(f"{MB_BASE}/artist/{mbid}",
+                                 {"fmt": "json", "inc": "url-rels"})
+        for rel in data.get("relations") or []:
+            if rel.get("type") != "wikidata":
+                continue
+            match = _WIKIDATA_ID_RE.search((rel.get("url") or {}).get("resource") or "")
+            if match:
+                return match.group(1)
+        return None
+    try:
+        return _cached_lookup(key, fetch)
+    except Exception:  # noqa: BLE001 - MusicBrainz down is "no answer", not stored
+        return None

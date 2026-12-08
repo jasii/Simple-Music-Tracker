@@ -5,7 +5,7 @@ Last.fm key or not. It is keyed by MusicBrainz artist id: the id stored on the
 library row wins, else one is looked up by name through MusicBrainz.
 """
 
-from ... import db, listenbrainz, musicbrainz
+from ... import db, listenbrainz, musicbrainz, wikipedia
 from . import MetadataPlugin, register
 
 
@@ -58,14 +58,32 @@ class ListenBrainzMetadata(MetadataPlugin):
         "cover, from ListenBrainz and MusicBrainz's open data. No account or "
         "key needed."
     )
-    provides = ("artist_genres", "top_tracks", "top_tags", "album_art", "album_tags")
+    provides = ("artist_genres", "artist_bio", "artist_similar", "top_tracks",
+                "top_tags", "album_art", "album_tags")
 
     def artist_info(self, name, artist_id=None, cached_only=False):
+        """{genres, bio, listeners}: whichever of them ListenBrainz and
+        Wikipedia could answer. The photo is the Deezer plugin's."""
         mbid = artist_mbid(name, artist_id, cached_only)
-        tags = listenbrainz.artist_tags(mbid, limit=10, cached_only=cached_only)
-        if not tags:
+        if not mbid:
             return None
-        return {"genres": [t["name"] for t in tags]}
+        tags = listenbrainz.artist_tags(mbid, limit=10, cached_only=cached_only)
+        bio = wikipedia.artist_bio(mbid, cached_only=cached_only)
+        listeners = (listenbrainz.artist_listeners(mbid, cached_only=cached_only)
+                     or {}).get("listeners")
+        info = {}
+        if tags:
+            info["genres"] = [t["name"] for t in tags]
+        if bio:
+            info["bio"] = bio
+        if listeners:
+            info["listeners"] = listeners
+        return info or None
+
+    def similar_artists(self, name):
+        found = listenbrainz.similar_artists(artist_mbid(name))
+        return [{"name": a["name"], "score": a["score"], "url": None,
+                 "mbid": a.get("mbid")} for a in found or []]
 
     def _release_group(self, artist, title, mbid, cached_only):
         """The release group to ask about: the stored id first, else a name match."""

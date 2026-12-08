@@ -19,6 +19,7 @@ _ARTIST_FIELDS = (
     ("bio", "artist_bio"),
     ("genres", "artist_genres"),
     ("url", "artist_bio"),
+    ("listeners", "artist_bio"),
 )
 
 
@@ -32,13 +33,14 @@ def _has(field, value):
 
 
 def artist_info(name, artist_id=None, cached_only=False):
-    """{image_url, bio, genres, url} for one artist, filled field by field.
+    """{image_url, bio, genres, url, listeners} for one artist, filled field by field.
 
     Each field is answered by the first source in *its* order that has one, so
     a photo can come from Deezer while the biography comes from Last.fm. Every
     source is asked at most once, whatever it ends up answering.
     """
-    out = {"image_url": None, "bio": None, "genres": [], "url": None}
+    out = {"image_url": None, "bio": None, "genres": [], "url": None,
+           "listeners": None}
     if not name:
         return out
     answers = {}

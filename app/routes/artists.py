@@ -13,6 +13,7 @@ from .. import (
     db,
     lastfm,
     maintenance,
+    metadata,
     musicbrainz,
     scanner,
     tracker,
@@ -283,9 +284,19 @@ def api_artist(artist_id):
     finally:
         conn.close()
     data = _row_to_dict(artist)
-    # Strip Last.fm's trailing "Read more" link from bios stored before that fix.
-    data["bio"] = lastfm.clean_bio(data.get("bio"))
+    # Strip Last.fm's trailing "Read more" link from bios stored before that
+    # fix. Only Last.fm's carry markup; a plain-text bio (Wikipedia) is left alone.
+    if "<" in (data.get("bio") or ""):
+        data["bio"] = lastfm.clean_bio(data.get("bio"))
     data["releases"] = [_row_to_dict(r) for r in releases]
+    # Listener count comes from the cached plugin answer only: no network here.
+    try:
+        info = metadata.artist_info(data["name"], artist_id=artist_id,
+                                    cached_only=True)
+        data["listeners"] = info.get("listeners")
+    except Exception:  # noqa: BLE001 - a missing count never breaks the page
+        caught("a missing count never breaks the page", expected=True)
+        data["listeners"] = None
     return jsonify(data)
 
 

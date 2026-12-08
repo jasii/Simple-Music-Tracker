@@ -223,10 +223,17 @@ def _tag_list(tags):
             for n, c in sorted(merged.items(), key=lambda kv: -kv[1])]
 
 
-def artist_listeners(mbid):
-    """{listeners, plays}: distinct listeners and total plays, or None."""
+def artist_listeners(mbid, cached_only=False):
+    """{listeners, plays}: distinct listeners and total plays, or None.
+
+    With *cached_only*, None unless the answer is already stored.
+    """
     if not mbid:
         return None
+    if cached_only:
+        entry = db.get_json_cache(f"lblisteners:{mbid}",
+                                  max_age=db.resolve_max_age(db.FROM_SETTINGS, "hit"))
+        return entry.get("value") if entry else None
 
     def fetch():
         data = _get(f"{LB_BASE}/stats/artist/{mbid}/listeners")

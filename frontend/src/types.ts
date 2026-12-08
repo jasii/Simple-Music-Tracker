@@ -17,6 +17,8 @@ export interface Artist {
   // Only the artist endpoint sends the bio; list endpoints leave it out (bios
   // were half the payload of a 2400-artist list).
   bio?: string | null;
+  // Distinct listeners (ListenBrainz), from cache; only the artist endpoint sends it.
+  listeners?: number | null;
   // Comma-separated genre tags stored on the artist (seeded when the artist is
   // created from a Discover suggestion); null when nothing was ever recorded.
   genres: string | null;
