@@ -287,7 +287,7 @@ def user_top_artists(username, period="overall", count=50):
     if not username:
         return None
     rng = RANGES.get(period, period)
-    data = _get(f"{LB_BASE}/stats/user/{quote(username, safe="")}/artists",
+    data = _get(f"{LB_BASE}/stats/user/{quote(username, safe='')}/artists",
                 {"range": rng, "count": count})
     if data is _NO_CONTENT:
         return STATS_NOT_READY
