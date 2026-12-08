@@ -29,7 +29,7 @@ MusicBrainz, and keep Last.fm as an optional source for users with Pro.
 | s4 | Top tracks and tags via plugin list | plugins/metadata/*, tracks.py, hype.py, prewarm.py | s2 | building | lbmig-s4 |
 | s5 | Album info and track_album | album.py, exclusives.py, plugins/discovery/* | s2 | todo | |
 | s6 | Artist info and similar artists | plugins/metadata/*, routes/artists.py | s2, s4 | todo | |
-| s7 | Discover on ListenBrainz | foryou.py, routes/discover.py, settings, wizard | s2 | building | lbmig-s7 |
+| s7 | Discover on ListenBrainz | foryou.py, routes/discover.py, settings, wizard | s2 | merged | lbmig-s7 |
 | s8 | Docs and defaults | README, docs, wizard default | s7 | todo | |
 
 Step details are in the "Step N" sections below.
@@ -192,3 +192,4 @@ link. New installs default to ListenBrainz in the wizard.
 - 2026-12-07 build: s2 dispatched.
 - 2026-12-07 s2: checker FAIL (503 claim wrong; added Retry-After + 5xx test matrix), re-verified 145 pass, merged (0dc4514).
 - 2026-12-07 build: s4, s7 dispatched (s5 waits for s4: same plugin file).
+- 2026-12-07 s7: checker PASS, username URL-quoted (666b30c), merged (7ff0f54). Follow-up for s8: prewarm.py:229 should warm topartists.top_artists. s4 retry in progress.
