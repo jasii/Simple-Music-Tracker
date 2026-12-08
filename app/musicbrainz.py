@@ -41,6 +41,10 @@ def _user_agent():
     return f"SimpleMusicTracker/1.0 ( {contact} )"
 
 
+# MusicBrainz and ListenBrainz (same organisation, same rules) share one.
+user_agent = _user_agent
+
+
 # Transient server errors worth another try. Rate limiting (429, 503) is
 # app/ratelimit.py's to deal with: it waits out the pause MusicBrainz asks for.
 _RETRY_STATUSES = {500, 502, 504}
