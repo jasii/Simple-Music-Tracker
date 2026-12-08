@@ -528,8 +528,11 @@ def top_tracks(name, limit=5, max_age=db.FROM_SETTINGS, cached_only=False):
     return out[:limit]
 
 
-def top_tags(name, limit=5, max_age=db.FROM_SETTINGS):
-    """Last.fm's top tags for an artist, as genre labels."""
+def top_tags(name, limit=5, max_age=db.FROM_SETTINGS, cached_only=False):
+    """Last.fm's top tags for an artist, as genre labels.
+
+    *cached_only* answers from what's stored, or not at all.
+    """
     api_key = db.get_setting("lastfm_api_key")
     if not api_key or not name:
         return []
@@ -537,6 +540,8 @@ def top_tags(name, limit=5, max_age=db.FROM_SETTINGS):
     cached = _stored_list(cache_key, db.resolve_max_age(max_age, "hit"))
     if cached is not None:
         return cached[:limit]
+    if cached_only:
+        return []
     data = _lastfm_get({
         "method": "artist.gettoptags",
         "artist": name,

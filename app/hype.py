@@ -12,7 +12,7 @@ so pressing the button twice leaves one playlist rather than a longer one.
 
 from datetime import date, datetime, timedelta
 
-from . import db, lastfm, plugins
+from . import db, metadata, plugins
 from .log import caught
 
 PLAYLIST_NAME = "Get Hyped"
@@ -207,7 +207,7 @@ def build(days=None, per_artist=None, name=PLAYLIST_NAME):
         if len(chosen) >= _MAX_TRACKS:
             break
         try:
-            top = lastfm.top_tracks(artist, limit=per_artist * 3)
+            top = metadata.top_tracks(artist, limit=per_artist * 3)
         except Exception:  # noqa: BLE001 - an artist without scrobbles is fine
             caught("an artist without scrobbles is fine", expected=True)
             top = []

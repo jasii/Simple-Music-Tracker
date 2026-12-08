@@ -204,3 +204,62 @@ def test_one_call_a_second_across_both_hosts():
             == ratelimit._rule_for("api.listenbrainz.org")[0])
     ratelimit.acquire(api)
     assert ratelimit.strained(labs)
+
+
+# --- metadata plugin and facade (step 4) -----------------------------------
+
+def _lb_plugin(monkeypatch, calls):
+    from app import metadata
+    from app.plugins.metadata import lastfm as lfp
+    monkeypatch.setattr(lfp.LastfmMetadata, "configured", lambda self: False)
+    return metadata
+
+
+def test_top_tracks_uses_stored_mbid_and_no_name_search(db, served, monkeypatch):
+    queue, calls = served
+    queue.append(Resp(200, fixture("lb_top_recordings_for_artist.json")))
+    conn = db.get_connection()
+    conn.execute("INSERT INTO artists (name, sort_name, mbid) VALUES (?, ?, ?)",
+                 ("Some Band", "some band", MBID))
+    conn.commit()
+    conn.close()
+    from app import musicbrainz
+    monkeypatch.setattr(musicbrainz, "resolve_mbid",
+                        lambda n: pytest.fail("name search despite stored mbid"))
+    metadata = _lb_plugin(monkeypatch, calls)
+    tracks = metadata.top_tracks("Some Band", limit=3)
+    assert len(tracks) == 3
+    assert tracks[0]["playcount"] >= tracks[1]["playcount"]
+    assert MBID in calls[0][0]
+    # a second page asking for five reuses the one stored fifty
+    assert len(metadata.top_tracks("Some Band", limit=5)) == 5
+    assert len(calls) == 1
+
+
+def test_top_tracks_resolves_unknown_artist_by_name(db, served, monkeypatch):
+    queue, calls = served
+    queue.append(Resp(200, fixture("lb_top_recordings_for_artist.json")))
+    from app import musicbrainz
+    monkeypatch.setattr(musicbrainz, "resolve_mbid", lambda n: MBID)
+    metadata = _lb_plugin(monkeypatch, calls)
+    assert metadata.top_tracks("Nobody Known", limit=2)
+
+
+def test_top_tracks_cached_only_makes_no_calls(db, served, monkeypatch):
+    queue, calls = served
+    from app import musicbrainz
+    monkeypatch.setattr(musicbrainz, "resolve_mbid",
+                        lambda n: pytest.fail("search in cached_only"))
+    metadata = _lb_plugin(monkeypatch, calls)
+    assert metadata.top_tracks("Nobody Known", limit=2, cached_only=True) == []
+    assert calls == []
+
+
+def test_top_tags_names_from_listenbrainz(db, served, monkeypatch):
+    queue, calls = served
+    queue.append(Resp(200, fixture("lb_metadata_artist.json")))
+    from app import musicbrainz
+    monkeypatch.setattr(musicbrainz, "resolve_mbid", lambda n: MBID)
+    metadata = _lb_plugin(monkeypatch, calls)
+    tags = metadata.top_tags("Whoever", limit=3)
+    assert tags and all(isinstance(t, str) for t in tags)

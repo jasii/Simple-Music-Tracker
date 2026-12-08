@@ -22,7 +22,7 @@ import time
 from datetime import date, timedelta
 
 from . import album as album_detail
-from . import critics, db, lastfm, playable, ratelimit, savedaudio, similar
+from . import critics, db, lastfm, metadata, playable, ratelimit, savedaudio, similar
 from .log import caught
 
 # How far past today releases count as "this month".
@@ -206,7 +206,7 @@ def warm_release(artist, title, mbid=None, songs=None):
     # (the sampler starts a release with those), whatever else happens.
     try:
         similar.artist_info(artist)
-        lastfm.top_tracks(artist, limit=50)
+        metadata.top_tracks(artist, limit=50)
     except Exception:  # noqa: BLE001 - tags are decoration
         caught("tags are decoration", expected=True)
         pass

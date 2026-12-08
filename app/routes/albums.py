@@ -14,7 +14,6 @@ from .. import (
     downloads,
     exclusives,
     gaps,
-    lastfm,
     librarytrack,
     metadata,
     musicbrainz,
@@ -102,7 +101,7 @@ def api_album():
     # warmed alongside rather than after: a first view of an album waits for
     # the slower of the two, not the sum.
     with ThreadPoolExecutor(max_workers=2) as pool:
-        hot_job = pool.submit(lastfm.top_tracks, artist, 50)
+        hot_job = pool.submit(metadata.top_tracks, artist, 50)
         detail_job = pool.submit(
             album_detail.get_album_detail, artist, title,
             mbid=(request.args.get("mbid") or "").strip() or None,

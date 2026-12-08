@@ -39,6 +39,7 @@ def priority_setting(capability=None):
 CAPABILITIES = (
     "artist_image", "artist_bio", "artist_genres", "artist_similar",
     "album_art", "album_description", "album_tags", "track_preview",
+    "top_tracks", "top_tags",
 )
 
 # Which block of the settings page a field belongs in, so eleven lists read as
@@ -46,6 +47,7 @@ CAPABILITIES = (
 CAPABILITY_GROUPS = {
     "artist_image": "artist", "artist_bio": "artist",
     "artist_genres": "artist", "artist_similar": "artist",
+    "top_tracks": "artist", "top_tags": "artist",
     "album_art": "release", "album_description": "release",
     "album_tags": "release",
     "track_preview": "playback",
@@ -75,6 +77,16 @@ CAPABILITY_LABELS = {
         "Similar artists",
         "Who sounds like an artist: the Discover suggestions, the chips on an "
         "artist page, and the \"worth checking out\" ranking.",
+    ),
+    "top_tracks": (
+        "Top tracks",
+        "An artist's most played songs: the artist page, the play button on a "
+        "release that isn't out yet, and the hot marks on an album's tracklist.",
+    ),
+    "top_tags": (
+        "Top tags",
+        "The tags an artist is known by, used as a fallback where an artist "
+        "has no genres of their own.",
     ),
     "album_art": (
         "Album covers",
@@ -148,6 +160,19 @@ class MetadataPlugin(Plugin):
         expects, or [] when this source has no opinion.
         """
         return []
+
+    def top_tracks(self, name, mbid=None, limit=5, cached_only=False):
+        """An artist's most played tracks: [{name, playcount, mbid?, url?, album?}],
+        most played first, or None when this source has no answer.
+
+        *mbid* is the artist's MusicBrainz id when the caller has one stored.
+        *cached_only* answers from storage or not at all.
+        """
+        return None
+
+    def top_tags(self, name, mbid=None, limit=5, cached_only=False):
+        """Tag names for an artist, most voted first, or None for no answer."""
+        return None
 
     def album_art(self, artist, title, mbid=None):
         """A cover URL for one release, or None."""
@@ -249,4 +274,4 @@ def sources(capability=None):
 # Register the bundled sources (import side effect calls register()). The order
 # here is the out-of-the-box priority: the services that describe an artist
 # first, then the ones that only have a picture, then the local fallback.
-from . import lastfm, itunes, deezer, coverart, covers  # noqa: E402,F401
+from . import listenbrainz, lastfm, itunes, deezer, coverart, covers  # noqa: E402,F401
