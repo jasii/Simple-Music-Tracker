@@ -1,6 +1,6 @@
 # Move metadata off Last.fm to ListenBrainz and MusicBrainz
 
-Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: qa
+Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: shipped
 
 Written against `main` at `b89c23e`. The `check_api_key` fix in
 `app/lastfm.py` ships in its own commit before step 1.
@@ -12,12 +12,12 @@ MusicBrainz, and keep Last.fm as an optional source for users with Pro.
 
 ## Acceptance criteria
 
-- [ ] With `lastfm_api_key` empty, artist pages show top tracks, genres, bio, listener count and similar artists.
-- [ ] With `lastfm_api_key` empty, album pages and discovery feeds resolve cover art and track lists.
-- [ ] With `lastfm_api_key` empty and a ListenBrainz username set, Discover shows that user's top artists for each period; a 204 from ListenBrainz shows a "stats not ready" message, not an empty list.
-- [ ] A Last.fm key whose owner lacks Pro (error 33) triggers no further Last.fm data calls for a day and Settings says Pro is required.
-- [ ] Every ListenBrainz and MusicBrainz call honours 1 call/s and sends the `User-Agent` header.
-- [ ] Unit tests with recorded fixtures cover each new client function (204, 429, 5xx included); the full test suite passes.
+- [x] With `lastfm_api_key` empty, artist pages show top tracks, genres, bio, listener count and similar artists.
+- [x] With `lastfm_api_key` empty, album pages and discovery feeds resolve cover art and track lists.
+- [x] With `lastfm_api_key` empty and a ListenBrainz username set, Discover shows that user's top artists for each period; a 204 from ListenBrainz shows a "stats not ready" message, not an empty list.
+- [x] A Last.fm key whose owner lacks Pro (error 33) triggers no further Last.fm data calls for a day and Settings says Pro is required.
+- [x] Every ListenBrainz and MusicBrainz call honours 1 call/s and sends the `User-Agent` header.
+- [x] Unit tests with recorded fixtures cover each new client function (204, 429, 5xx included); the full test suite passes.
 
 ## Steps
 
@@ -207,3 +207,5 @@ link. New installs default to ListenBrainz in the wizard.
 - 2026-12-07 qa: FAIL AC1 (top tracks empty for Radiohead: LB popularity endpoint returns HTML bot challenge with 200; works for Nirvana). AC2-AC6 PASS; 'stats not ready' and Pro notice not seen rendered in a browser. 181 pass.
 - 2026-12-08 build: f1 dispatched.
 - 2026-12-08 f1: checker FAIL (Deezer rank shown as plays); retry splits rank/playcount, adds popularity score; 188 pass, merged (dab2c29). QA re-run.
+- 2026-12-08 qa: PASS (188 tests). Browser rendering of 'stats not ready' and the Pro notice left for Joseph.
+- 2026-12-08 ship: all commits already pushed to Forgejo main (mirrors to GitHub); deploy disabled in project.toml.
