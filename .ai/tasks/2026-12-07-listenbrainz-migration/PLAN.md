@@ -27,7 +27,7 @@ MusicBrainz, and keep Last.fm as an optional source for users with Pro.
 | s2 | ListenBrainz client and rate limit | app/listenbrainz.py, app/ratelimit.py | s1 | merged | lbmig-s2 |
 | s3 | Last.fm Pro detection | app/lastfm.py, app/plugins/metadata/lastfm.py, settings route | - | merged | lbmig-s3 |
 | s4 | Top tracks and tags via plugin list | plugins/metadata/*, tracks.py, hype.py, prewarm.py | s2 | merged | lbmig-s4 |
-| s5 | Album info and track_album | album.py, exclusives.py, plugins/discovery/* | s2 | building | lbmig-s5 |
+| s5 | Album info and track_album | album.py, exclusives.py, plugins/discovery/* | s2 | merged | lbmig-s5 |
 | s6 | Artist info and similar artists | plugins/metadata/*, routes/artists.py | s2, s4 | todo | |
 | s7 | Discover on ListenBrainz | foryou.py, routes/discover.py, settings, wizard | s2 | merged | lbmig-s7 |
 | s8 | Docs and defaults | README, docs, wizard default | s7 | todo | |
@@ -196,3 +196,4 @@ link. New installs default to ListenBrainz in the wizard.
 - 2026-12-07 s4: checker FAIL (cached_only gap, tests); genre order kept LB-first per plan; retry rebased on s7, 160 pass, merged (049cf9e).
 - 2026-12-07 Q: Joseph: run s5 then s6 sequentially, not in parallel.
 - 2026-12-07 build: s5 dispatched.
+- 2026-12-07 s5: checker FAIL (MB name search ignored artist); retry adds artist-credit match + skips Compilation/Live; 172 pass, merged (99f0a12). Note for SUMMARY: hypem 'established song' filter needs Last.fm listeners.
