@@ -1,6 +1,6 @@
 # Move metadata off Last.fm to ListenBrainz and MusicBrainz
 
-Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: planning
+Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: building
 
 Written against `main` at `b89c23e`. The `check_api_key` fix in
 `app/lastfm.py` ships in its own commit before step 1.
@@ -23,9 +23,9 @@ MusicBrainz, and keep Last.fm as an optional source for users with Pro.
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| s1 | Spike similar artists, record fixtures | docs/fixtures only | - | todo | |
+| s1 | Spike similar artists, record fixtures | docs/fixtures only | - | building | lbmig-s1 |
 | s2 | ListenBrainz client and rate limit | app/listenbrainz.py, app/ratelimit.py | s1 | todo | |
-| s3 | Last.fm Pro detection | app/lastfm.py, app/plugins/metadata/lastfm.py, settings route | - | todo | |
+| s3 | Last.fm Pro detection | app/lastfm.py, app/plugins/metadata/lastfm.py, settings route | - | building | lbmig-s3 |
 | s4 | Top tracks and tags via plugin list | plugins/metadata/*, tracks.py, hype.py, prewarm.py | s2 | todo | |
 | s5 | Album info and track_album | album.py, exclusives.py, plugins/discovery/* | s2 | todo | |
 | s6 | Artist info and similar artists | plugins/metadata/*, routes/artists.py | s2, s4 | todo | |
@@ -176,3 +176,4 @@ Done when: Discover works for an LB user with no Last.fm key.
 
 README/docs: Last.fm is optional and needs Pro; ListenBrainz setup; LB import
 link. New installs default to ListenBrainz in the wizard.
+- 2026-12-07 build: s1, s3 dispatched.
