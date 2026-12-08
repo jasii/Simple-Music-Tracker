@@ -23,9 +23,9 @@ MusicBrainz, and keep Last.fm as an optional source for users with Pro.
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| s1 | Spike similar artists, record fixtures | docs/fixtures only | - | building | lbmig-s1 |
+| s1 | Spike similar artists, record fixtures | docs/fixtures only | - | checked | lbmig-s1 |
 | s2 | ListenBrainz client and rate limit | app/listenbrainz.py, app/ratelimit.py | s1 | todo | |
-| s3 | Last.fm Pro detection | app/lastfm.py, app/plugins/metadata/lastfm.py, settings route | - | building | lbmig-s3 |
+| s3 | Last.fm Pro detection | app/lastfm.py, app/plugins/metadata/lastfm.py, settings route | - | checked | lbmig-s3 |
 | s4 | Top tracks and tags via plugin list | plugins/metadata/*, tracks.py, hype.py, prewarm.py | s2 | todo | |
 | s5 | Album info and track_album | album.py, exclusives.py, plugins/discovery/* | s2 | todo | |
 | s6 | Artist info and similar artists | plugins/metadata/*, routes/artists.py | s2, s4 | todo | |
@@ -134,6 +134,14 @@ Write the findings into this file. If labs similar-artists is unusable, fall
 back to MB artist-rels + shared LB tags, and say so here.
 Done when: every row in the mapping table has a working request and a fixture.
 
+Findings (s1, full notes in `docs/listenbrainz-spike.md`):
+- Similar artists works: `GET https://labs.api.listenbrainz.org/similar-artists/json?artist_mbids=<mbid>&algorithm=session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30`. No `algorithm` gives 400; unknown MBID gives 200 `[]`. No fallback needed.
+- Top recordings response is ~1.4 MB; slice client-side and cache only the slice.
+- Listeners: `payload.total_user_count` from `/1/stats/artist/{mbid}/listeners`.
+- Bio: MB `wikidata` url-rel → `wikidata.org/wiki/Special:EntityData/{Q}.json` `sitelinks.enwiki.title` → `en.wikipedia.org/api/rest_v1/page/summary/{title}` `extract`.
+- `track_album`: MB recording search, `limit>=25`, keep `status == Official` and `primary-type == Album`, take the earliest date (top hits can be bootlegs).
+- The s2 rate-limit rule must cover both `api.listenbrainz.org` and `labs.api.listenbrainz.org`. MusicBrainz can return a stray 503 at 1.2 s spacing; keep the retry.
+
 ## Step 2: ListenBrainz client and rate limit
 
 `app/listenbrainz.py`, rate-limit rule, shared UA helper. Unit tests.
@@ -177,3 +185,6 @@ Done when: Discover works for an LB user with no Last.fm key.
 README/docs: Last.fm is optional and needs Pro; ListenBrainz setup; LB import
 link. New installs default to ListenBrainz in the wizard.
 - 2026-12-07 build: s1, s3 dispatched.
+- 2026-12-07 build: s1 done (ff4f717), s3 retry after checker FAIL.
+- 2026-12-07 check: s1 PASS after fixture username fix (7a56475).
+- 2026-12-07 check: s3 PASS after retry (9a915c8).
