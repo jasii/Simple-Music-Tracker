@@ -1,6 +1,6 @@
 # Move metadata off Last.fm to ListenBrainz and MusicBrainz
 
-Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: building
+Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: qa
 
 Written against `main` at `b89c23e`. The `check_api_key` fix in
 `app/lastfm.py` ships in its own commit before step 1.
@@ -31,7 +31,7 @@ MusicBrainz, and keep Last.fm as an optional source for users with Pro.
 | s6 | Artist info and similar artists | plugins/metadata/*, routes/artists.py | s2, s4 | merged | lbmig-s6 |
 | s7 | Discover on ListenBrainz | foryou.py, routes/discover.py, settings, wizard | s2 | merged | lbmig-s7 |
 | s8 | Docs and defaults | README, docs, wizard default | s7 | merged | lbmig-s8 |
-| f1 | Top tracks fallback: Deezer + LB challenge-page detection | app/listenbrainz.py, plugins/metadata/deezer.py, db.py priority | s4 | building | lbmig-f1 |
+| f1 | Top tracks fallback: Deezer + LB challenge-page detection | app/listenbrainz.py, plugins/metadata/deezer.py, db.py priority | s4 | merged | lbmig-f1 |
 
 Step details are in the "Step N" sections below.
 
@@ -206,3 +206,4 @@ link. New installs default to ListenBrainz in the wizard.
 - 2026-12-07 s8: self-checked (181 pass, ruff clean), merged (ab9493b). All steps merged; QA next.
 - 2026-12-07 qa: FAIL AC1 (top tracks empty for Radiohead: LB popularity endpoint returns HTML bot challenge with 200; works for Nirvana). AC2-AC6 PASS; 'stats not ready' and Pro notice not seen rendered in a browser. 181 pass.
 - 2026-12-08 build: f1 dispatched.
+- 2026-12-08 f1: checker FAIL (Deezer rank shown as plays); retry splits rank/playcount, adds popularity score; 188 pass, merged (dab2c29). QA re-run.
