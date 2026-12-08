@@ -296,6 +296,126 @@ def fetch_release_groups(mbid, types=None):
     return groups
 
 
+def _quoted(value):
+    """*value* as a Lucene phrase body: backslashes and quotes escaped."""
+    return (value or "").replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _rg_find_key(artist, title):
+    return f"mbrgfind:{artist.strip().lower()}|{title.strip().lower()}"
+
+
+def cached_release_group(artist, title):
+    """The release-group id find_release_group stored for this name, or None.
+
+    Asks no one: for callers that can't wait on a MusicBrainz request.
+    """
+    if not artist or not title:
+        return None
+    entry = db.get_json_cache(_rg_find_key(artist, title),
+                              max_age=db.resolve_max_age(db.FROM_SETTINGS, "hit"))
+    return entry.get("value") if entry else None
+
+
+def find_release_group(artist, title, artist_mbid=None):
+    """MusicBrainz release-group id for a named release, or None.
+
+    For rows that arrive as text (a Discover feed, a pasted link) with no id.
+    Only a result whose title is the one asked for is accepted: a near miss
+    would give the page another record's tracklist. Cached, misses included.
+    A MusicBrainz that can't be reached is "no answer" and isn't remembered.
+    """
+    if not artist or not title:
+        return None
+    try:
+        return _cached_lookup(_rg_find_key(artist, title),
+                              lambda: _find_release_group_uncached(artist, title, artist_mbid))
+    except requests.RequestException:
+        return None
+
+
+def _credit_matches(item, artist, artist_mbid=None):
+    """True when *item*'s artist-credit names the artist asked for.
+
+    The stored artist id wins when known; otherwise a credited name (or the
+    credit as a whole) must equal *artist*, compared case-insensitively.
+    """
+    credits = [c for c in item.get("artist-credit") or [] if isinstance(c, dict)]
+    if artist_mbid and any((c.get("artist") or {}).get("id") == artist_mbid for c in credits):
+        return True
+    wanted = (artist or "").strip().lower()
+    if not wanted:
+        return False
+    names = {(c.get("name") or "").strip().lower() for c in credits}
+    names |= {((c.get("artist") or {}).get("name") or "").strip().lower() for c in credits}
+    names.add("".join((c.get("name") or "") + (c.get("joinphrase") or "")
+                      for c in credits).strip().lower())
+    return wanted in names
+
+
+def _find_release_group_uncached(artist, title, artist_mbid=None):
+    query = f'releasegroup:"{_quoted(title)}"'
+    query += f" AND arid:{artist_mbid}" if artist_mbid else f' AND artist:"{_quoted(artist)}"'
+    data = _rate_limited_get(f"{MB_BASE}/release-group/",
+                             {"query": query, "fmt": "json", "limit": 5})
+    wanted = title.strip().lower()
+    for group in data.get("release-groups") or []:
+        if ((group.get("title") or "").strip().lower() == wanted
+                and _credit_matches(group, artist, artist_mbid)):
+            return group.get("id")
+    return None
+
+
+def track_album(artist, track):
+    """The album a track first came out on: {album, release_group, date, image_url}.
+
+    {} when MusicBrainz has no official album carrying it, or can't be reached
+    (the latter isn't remembered). The top recording hits are often bootlegs,
+    so plenty are fetched and only Official releases in an Album release group
+    are kept, the earliest of them winning.
+    """
+    if not artist or not track:
+        return {}
+    key = f"mbtrackalbum:{artist.strip().lower()}|{track.strip().lower()}"
+    try:
+        return _cached_lookup(key, lambda: _track_album_uncached(artist, track)) or {}
+    except requests.RequestException:
+        return {}
+
+
+def _track_album_uncached(artist, track):
+    data = _rate_limited_get(f"{MB_BASE}/recording/", {
+        "query": f'recording:"{_quoted(track)}" AND artist:"{_quoted(artist)}"',
+        "fmt": "json",
+        "limit": 25,
+    })
+    best, best_date = None, None
+    for recording in data.get("recordings") or []:
+        if not _credit_matches(recording, artist):
+            continue
+        for release in recording.get("releases") or []:
+            group = release.get("release-group") or {}
+            if (release.get("status") or "").lower() != "official":
+                continue
+            if (group.get("primary-type") or "").lower() != "album":
+                continue
+            secondary = {str(t).lower() for t in group.get("secondary-types") or []}
+            if secondary & {"compilation", "live"}:
+                continue
+            when = release.get("date") or "9999"
+            if best is None or when < best_date:
+                best, best_date = (release, group), when
+    if best is None:
+        return {}
+    release, group = best
+    return {
+        "album": group.get("title") or release.get("title"),
+        "release_group": group.get("id"),
+        "date": release.get("date"),
+        "image_url": cover_art_url(group["id"]) if group.get("id") else None,
+    }
+
+
 def cover_art_url(release_group_mbid):
     """Return a Cover Art Archive front-image URL (not verified to exist)."""
     return f"{CAA_BASE}/release-group/{release_group_mbid}/front-250"

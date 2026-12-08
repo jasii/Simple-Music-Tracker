@@ -96,6 +96,11 @@ def _tracklist(artist, title, mbid=None):
         return []
 
     names = []
+    if not mbid:
+        try:
+            mbid = musicbrainz.find_release_group(artist, title)
+        except Exception:  # noqa: BLE001 - the catalogues still answer
+            caught("the catalogues still answer", expected=True)
     if mbid:
         try:
             names = [t["name"] for t in musicbrainz.release_tracks(mbid)]
