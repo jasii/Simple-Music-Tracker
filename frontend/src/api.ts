@@ -493,12 +493,14 @@ export const api = {
   testWebhook: () => postJSON<{ ok: boolean; message: string }>("/api/webhook/test"),
   healthLastfmKey: () =>
     postJSON<{ ok: boolean; message: string }>("/api/health/lastfm-key"),
+  healthListenbrainzUser: () =>
+    postJSON<{ ok: boolean; message: string }>("/api/health/listenbrainz-user"),
   healthLastfmUser: () =>
     postJSON<{ ok: boolean; message: string }>("/api/health/lastfm-user"),
-  // The user's most-played Last.fm artists, flagged against the library.
+  // The user's most-played artists (ListenBrainz or Last.fm), flagged against the library.
   lastfmTopArtists: (period: string, unowned: boolean) =>
     getJSON<LastfmTopArtists>(
-      `/api/lastfm/top-artists?period=${encodeURIComponent(period)}` +
+      `/api/discover/top-artists?period=${encodeURIComponent(period)}` +
         (unowned ? "&unowned=1" : ""),
     ),
   healthLastfmCookie: () =>

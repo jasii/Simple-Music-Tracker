@@ -399,8 +399,12 @@ export interface LastfmArtist {
 }
 
 export interface LastfmTopArtists {
+  source: "listenbrainz" | "lastfm";
   user: string;
   period: string;
+  // Why the list may be empty: ListenBrainz answers "stats_not_ready" while it
+  // is still calculating a period.
+  state: "ok" | "not_configured" | "stats_not_ready" | "unavailable" | "pro_required";
   artists: LastfmArtist[];
   configured: boolean;
 }

@@ -27,7 +27,7 @@ const PERIODS: [string, string][] = [
   ["7day", "Last week"],
 ];
 
-// The artists the user actually plays, from their Last.fm scrobbles. The point
+// The artists the user actually plays, from their ListenBrainz or Last.fm listens. The point
 // of the tab is the gap: what they listen to constantly and don't own.
 export function Scrobbles() {
   const qc = useQueryClient();
@@ -75,14 +75,15 @@ export function Scrobbles() {
   }));
   // Above the early return below: useDrawnRows is a hook. A thousand rows is
   // too many to draw at once.
+  const notReady = data?.state === "stats_not_ready";
   const drawn = useDrawnRows(artists.length, `${period}|${unowned}`, -1);
   if (data && !data.configured) {
     return (
       <p className="text-muted-foreground">
-        Add your Last.fm username in{" "}
+        Add your ListenBrainz username in{" "}
         <RouterLink to="/settings" className="hover:underline">Settings</RouterLink>{" "}
-        (next to the API key) to see the artists you play most, and which of them
-        your library is missing.
+        to see the artists you play most, and which of them your library is
+        missing.
       </p>
     );
   }
@@ -147,9 +148,11 @@ export function Scrobbles() {
       </div>
       <p className="mb-2 text-sm text-muted-foreground">
         {isPending
-          ? "Reading your scrobbles..."
-          : `${artists.length} artists${data?.user ? ` from ${data.user}` : ""}`}
-        {unowned ? ", none of which are in your library" : ""}
+          ? "Reading your listens..."
+          : notReady
+            ? ""
+            : `${artists.length} artists${data?.user ? ` from ${data.user}` : ""}`}
+        {!notReady && unowned ? ", none of which are in your library" : ""}
       </p>
       <div className="divide-y">
         {artists.slice(0, drawn.count).map((a, i) => {
@@ -169,7 +172,24 @@ export function Scrobbles() {
         })}
         {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
       </div>
-      {!isPending && !artists.length && (
+      {notReady && (
+        <p className="text-muted-foreground">
+          ListenBrainz hasn't calculated your stats for this period yet. It
+          does this in the background, so check back later or try another period.
+        </p>
+      )}
+      {data?.state === "unavailable" && (
+        <p className="text-muted-foreground">
+          Couldn't reach {data.source === "lastfm" ? "Last.fm" : "ListenBrainz"}. Try again in a moment.
+        </p>
+      )}
+      {data?.state === "pro_required" && (
+        <p className="text-muted-foreground">
+          Last.fm now needs a Pro subscription on the API key's account. Switch
+          to ListenBrainz in Settings.
+        </p>
+      )}
+      {!isPending && data?.state === "ok" && !artists.length && (
         <p className="text-muted-foreground">
           Nothing to show for this period{unowned ? " - you own everything you play here." : "."}
         </p>

@@ -114,9 +114,9 @@ function Lastfm(props: StepProps) {
   const form = useSettingsForm();
   return (
     <>
-      <Heading title="Last.fm">
-        A free Last.fm API key gives artists their bios, pictures, tags and similar artists, and powers parts of
-        Discover. Without one those stay empty; releases are still tracked.{" "}
+      <Heading title="ListenBrainz and Last.fm">
+        Your ListenBrainz username (no key needed) powers the Discover tab of the artists you play. A Last.fm API key
+        is optional and, since December 2026, only works if its owner has Last.fm Pro.{" "}
         <a href="https://www.last.fm/api/account/create" target="_blank" rel="noreferrer" className="underline underline-offset-4">
           Create a key
         </a>{" "}

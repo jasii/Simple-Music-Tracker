@@ -5,6 +5,7 @@ import { api } from "../../api";
 import type { PluginInfo } from "../../types";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Progress } from "../../components/ui/progress";
 import { Separator } from "../../components/ui/separator";
 import { Skeleton } from "../../components/ui/skeleton";
@@ -323,6 +324,7 @@ function MetadataOrder() {
 export function LastfmFields({ get, set, flush }: SettingsProps) {
   const [keyResult, setKeyResult] = useState("");
   const [userResult, setUserResult] = useState("");
+  const [lbResult, setLbResult] = useState("");
 
   function testApiKey() {
     setKeyResult("Checking...");
@@ -330,6 +332,13 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
       .then(() => api.healthLastfmKey())
       .then((r) => setKeyResult((r.ok ? "OK - " : "Failed - ") + (r.message || "")))
       .catch(() => setKeyResult("Check failed."));
+  }
+  function testListenbrainzUser() {
+    setLbResult("Checking...");
+    flush()
+      .then(() => api.healthListenbrainzUser())
+      .then((r) => setLbResult((r.ok ? "OK - " : "Failed - ") + (r.message || "")))
+      .catch(() => setLbResult("Check failed."));
   }
   function testLastfmUser() {
     setUserResult("Checking...");
@@ -341,6 +350,26 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
 
   return (
     <>
+      <Label htmlFor="listenbrainz_username">ListenBrainz username</Label>
+      <Input id="listenbrainz_username" value={get("listenbrainz_username")} onChange={(e) => set("listenbrainz_username", e.target.value)} />
+      <Hint>
+        Adds a Discover tab of the artists you actually play, with the ones
+        missing from your library called out. No key needed. Coming from
+        Last.fm? ListenBrainz can import your history at listenbrainz.org/settings/import/.{" "}
+        <Button size="xs" variant="outline" onClick={testListenbrainzUser}>Test user</Button>{" "}
+        <span className="text-muted-foreground">{lbResult}</span>
+      </Hint>
+
+      <Label htmlFor="discover_source">Discover reads your plays from</Label>
+      <Select value={get("discover_source") || "auto"} onValueChange={(v) => set("discover_source", v === "auto" ? "" : v)}>
+        <SelectTrigger id="discover_source" className="w-auto"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="auto">Whichever username is set</SelectItem>
+          <SelectItem value="listenbrainz">ListenBrainz</SelectItem>
+          <SelectItem value="lastfm">Last.fm (needs Pro)</SelectItem>
+        </SelectContent>
+      </Select>
+
       <Label htmlFor="lastfm_api_key">Last.fm API key</Label>
       <Secret id="lastfm_api_key" value={get("lastfm_api_key")} onChange={(v) => set("lastfm_api_key", v)} saved={isSaved(get, "lastfm_api_key")} />
       <Hint>
@@ -358,8 +387,7 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
       <Label htmlFor="lastfm_username">Last.fm username</Label>
       <Secret id="lastfm_username" value={get("lastfm_username")} onChange={(v) => set("lastfm_username", v)} />
       <Hint>
-        Optional. Adds a Discover tab of the artists you actually play, with the
-        ones missing from your library called out.{" "}
+        Optional, and only used when Discover reads from Last.fm.{" "}
         <Button size="xs" variant="outline" onClick={testLastfmUser}>Test user</Button>{" "}
         <span className="text-muted-foreground">{userResult}</span>
       </Hint>
@@ -371,8 +399,8 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
 function Accounts({ get, set, flush }: SettingsProps) {
   return (
     <FoldedCard title="Keys & accounts">
-      <SubHeading first note="Bios, images, tags, similar artists, your scrobbles.">
-        Last.fm
+      <SubHeading first note="Your plays for Discover; Last.fm also gives bios, tags and similar artists (needs Pro).">
+        ListenBrainz and Last.fm
       </SubHeading>
       <LastfmFields get={get} set={set} flush={flush} />
 
