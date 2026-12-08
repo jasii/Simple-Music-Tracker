@@ -22,7 +22,7 @@ import time
 from datetime import date, timedelta
 
 from . import album as album_detail
-from . import critics, db, lastfm, metadata, playable, ratelimit, savedaudio, similar
+from . import critics, db, metadata, playable, ratelimit, savedaudio, similar, topartists
 from .log import caught
 
 # How far past today releases count as "this month".
@@ -224,9 +224,9 @@ def warm_release(artist, title, mbid=None, songs=None):
 
 
 def _run():
-    # What the For you ranking reads: your Last.fm plays, and critic scores.
+    # What the For you ranking reads: your plays, and critic scores.
     try:
-        lastfm.top_artists("overall", 1000)
+        topartists.top_artists("overall", 1000)
         critics.scores()
     except Exception:  # noqa: BLE001 - the ranking works without them
         caught("the ranking works without them", expected=True)

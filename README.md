@@ -29,7 +29,7 @@ notification services. Dark (AMOLED pure black) and light themes, and installabl
   than a complete copy are flagged as incomplete.
 - **Play what you own.** Album pages stream the full track from whichever
   library has it (in the order you choose), and fall back to a 30-second preview
-  from iTunes, Deezer or Last.fm for anything you don't.
+  from iTunes or Deezer for anything you don't.
 - **Tidy artists.** Merge duplicates ("Beatles" and "The Beatles"); the app
   suggests likely duplicates itself. Match an artist to MusicBrainz by pasting a
   link. Ignore artists you don't care about; they're moved to an **Ignored** page
@@ -64,7 +64,8 @@ notification services. Dark (AMOLED pure black) and light themes, and installabl
 New music you don't have yet, in the same agenda and calendar views. Each source
 can be switched on or off:
 
-- **Last.fm** "coming soon" recommendations (needs your Last.fm session cookie),
+- **Last.fm** "coming soon" recommendations (needs your Last.fm session cookie
+  and a key whose owner has Last.fm Pro),
   with the reason for each ("you've scrobbled…", "similar to…").
 - **Metacritic** release calendar.
 - **Album of the Year** upcoming releases (behind Cloudflare: paste a clearance
@@ -78,7 +79,8 @@ can be switched on or off:
 - **New from your library:** new releases by artists you own but don't
   follow, from the same ListenBrainz list.
 - **KEXP** radio plays: new records the station is airing and how often.
-- **Hype Machine:** what music blogs are posting now.
+- **Hype Machine:** what music blogs are posting now. Its "established song"
+  filter needs a Last.fm key, because only Last.fm gives track listener counts.
 - **Reviews and announcements** from **Pitchfork**, **Stereogum**,
   **Consequence**, **Paste**, **NME**, **DIY**, **The Quietus** and
   **BrooklynVegan** (their RSS feeds), and **AnyDecentMusic?** critic
@@ -86,8 +88,9 @@ can be switched on or off:
 
 The sources from AllMusic down are off until you switch them on under
 Settings > Discovery.
-- **Similar artists**, gathered from Last.fm, and **Your Last.fm:** the
-  artists you play most that aren't in your library.
+- **Similar artists**, gathered from ListenBrainz (and Last.fm if you have a
+  Pro key), and **Your ListenBrainz** (or **Your Last.fm**): the artists you
+  play most that aren't in your library.
 
 Each release shows the artist's genres as tags, and has a **play button**: it
 plays the release's tracks (your own copy if a library has it, else a preview),
@@ -315,9 +318,14 @@ The first time you open the app it runs a short setup:
    Navidrome / Subsonic, or Plex), fill in its details, **Test** it and start
    a scan. The scan runs in the background while you carry on. Moving from
    another install? Restore a backup here instead.
-4. **Last.fm.** A free API key (<https://www.last.fm/api/account/create>) gives
-   artists their bios, pictures, tags and similar artists. Optional, but much
-   of Discover needs it.
+4. **ListenBrainz and Last.fm.** Enter your ListenBrainz username (no key
+   needed) to power Discover. Coming from Last.fm? ListenBrainz can import your
+   history at <https://listenbrainz.org/settings/import/>. A Last.fm API key
+   (<https://www.last.fm/api/account/create>) is optional: since 2026-12-01
+   Last.fm only answers data requests for keys whose owner has Last.fm Pro, so
+   without Pro it adds nothing. Artist bios, tags, similar artists, album info
+   and top tracks come from MusicBrainz, ListenBrainz and Wikipedia instead.
+   (The step id stays `lastfm` so saved wizard progress keeps working.)
 5. **Extras.** Optional: a download client (slskd), notifications (ntfy,
    Gotify, Discord) and FlareSolverr.
 
@@ -373,7 +381,7 @@ configured under Settings. Adding a service means adding one file.
 | ---- | ------- |
 | Library | Music folder, Navidrome / Subsonic, Plex |
 | Discovery | Last.fm, Metacritic, Album of the Year, Indie Is Not A Genre, AllMusic, ListenBrainz, New from your library, KEXP, Hype Machine, AnyDecentMusic?, Pitchfork, Stereogum, Consequence, Paste, NME, DIY, The Quietus, BrooklynVegan |
-| Metadata | Last.fm, Deezer, iTunes, Cover Art Archive, your own release covers |
+| Metadata | MusicBrainz / ListenBrainz / Wikipedia, Last.fm (optional, needs Pro), Deezer, iTunes, Cover Art Archive, your own release covers |
 | Download clients | slskd (Soulseek) |
 | Notifications | ntfy, Gotify, Discord |
 | Challenge solvers | FlareSolverr |
