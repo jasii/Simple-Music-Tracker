@@ -1,0 +1,178 @@
+# Move metadata off Last.fm to ListenBrainz and MusicBrainz
+
+Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: planning
+
+Written against `main` at `b89c23e`. The `check_api_key` fix in
+`app/lastfm.py` ships in its own commit before step 1.
+
+## Goal
+
+Make every SMT feature work with no Last.fm key, using ListenBrainz and
+MusicBrainz, and keep Last.fm as an optional source for users with Pro.
+
+## Acceptance criteria
+
+- [ ] With `lastfm_api_key` empty, artist pages show top tracks, genres, bio, listener count and similar artists.
+- [ ] With `lastfm_api_key` empty, album pages and discovery feeds resolve cover art and track lists.
+- [ ] With `lastfm_api_key` empty and a ListenBrainz username set, Discover shows that user's top artists for each period; a 204 from ListenBrainz shows a "stats not ready" message, not an empty list.
+- [ ] A Last.fm key whose owner lacks Pro (error 33) triggers no further Last.fm data calls for a day and Settings says Pro is required.
+- [ ] Every ListenBrainz and MusicBrainz call honours 1 call/s and sends the `User-Agent` header.
+- [ ] Unit tests with recorded fixtures cover each new client function (204, 429, 5xx included); the full test suite passes.
+
+## Steps
+
+| id | step | files/areas | depends on | status | branch |
+|----|------|-------------|------------|--------|--------|
+| s1 | Spike similar artists, record fixtures | docs/fixtures only | - | todo | |
+| s2 | ListenBrainz client and rate limit | app/listenbrainz.py, app/ratelimit.py | s1 | todo | |
+| s3 | Last.fm Pro detection | app/lastfm.py, app/plugins/metadata/lastfm.py, settings route | - | todo | |
+| s4 | Top tracks and tags via plugin list | plugins/metadata/*, tracks.py, hype.py, prewarm.py | s2 | todo | |
+| s5 | Album info and track_album | album.py, exclusives.py, plugins/discovery/* | s2 | todo | |
+| s6 | Artist info and similar artists | plugins/metadata/*, routes/artists.py | s2, s4 | todo | |
+| s7 | Discover on ListenBrainz | foryou.py, routes/discover.py, settings, wizard | s2 | todo | |
+| s8 | Docs and defaults | README, docs, wizard default | s7 | todo | |
+
+Step details are in the "Step N" sections below.
+
+## Questions and answers
+
+- 2026-12-07 Joseph: run via /conductor; fix `check_api_key` first (done, uncommitted).
+
+## Log
+
+- 2026-12-07 plan: converted to conductor format.
+
+## Why
+
+Since 2026-12-01 Last.fm only serves `track.scrobble`, `track.updateNowPlaying`,
+`track.removeNowPlaying` and `auth.*` to keys whose owner lacks Pro. Every
+other method returns error 33. SMT uses only data methods, so on a non-Pro key
+it has lost album info, artist info and bios, tags, similar artists, top
+tracks, `track_album` and the Discover tab. Each install brings its own key,
+so asking every user to buy Pro is not a fix.
+
+Goal: every feature works with no Last.fm key. Last.fm stays as an optional
+source for users who have Pro.
+
+## What exists and is kept
+
+- `app/musicbrainz.py`: rate-limited client (`_rate_limited_get`, 1 call/s via
+  `musicbrainz_rate_limit_ms`), `_user_agent()`, `resolve_mbid(name)`,
+  `lookup_artist`, `release_tracks`, `cover_art_url`, `_cached_lookup`.
+- Stored MBIDs: artists (`mbid`), releases, `owned_albums.rg_mbid`. Prefer a
+  stored MBID over a name search everywhere.
+- `app/plugins/metadata/`: per-capability priority (`priority(capability)`),
+  plugins `lastfm`, `deezer`, `itunes`, `coverart`, `covers`. New sources join
+  as plugins; callers go through the priority list rather than importing
+  `lastfm` directly.
+- `app/ratelimit.py` domain rules; `db.get_json_cache` / `resolve_max_age`
+  cache policy and the "None means try later, never cache it" rule from
+  `_lastfm_get`.
+
+## ListenBrainz / MusicBrainz mapping
+
+| Today (Last.fm) | Replacement | Key |
+|---|---|---|
+| `top_tracks` (`artist.gettoptracks`) | LB `GET /1/popularity/top-recordings-for-artist/{mbid}` | artist MBID |
+| `top_tags` (`artist.gettoptags`) | LB `GET /1/metadata/artist/?artist_mbids=…&inc=tag`, else MB artist tags | artist MBID |
+| `get_album_info` (`album.getinfo`) | MB release group + `release_tracks` + CAA cover; LB `/1/metadata/release_group` for tags | rg MBID, else MB search |
+| `track_album` (`track.getInfo`) | MB recording search (`recording:"…" AND artist:"…"`), earliest official album release group | names |
+| `get_artist_info` (bio, listeners, image) | MB `lookup_artist` + Wikidata link → Wikipedia REST summary for bio; LB `/1/stats/artist/{mbid}/listeners`; image from Deezer plugin | artist MBID |
+| `similar_artists` (`artist.getsimilar`) | LB labs `/similar-artists/json` (undocumented, see step 1) | artist MBID |
+| `top_artists` (`user.gettopartists`, Discover) | LB `GET /1/stats/user/{user}/artists?range=…` | LB username |
+
+LB rules: at most 1 call/s, `User-Agent: SimpleMusicTracker/<ver> ( <repo url> )`,
+429 on excess, honour `X-RateLimit-Reset-In`. Read endpoints need no token.
+`/1/metadata/lookup` needs a token, so name → MBID goes through MusicBrainz.
+
+## Design
+
+- New `app/listenbrainz.py`: client modelled on `musicbrainz.py` (retries,
+  backoff, 429 handling, shared UA helper). `ratelimit.py` gains a
+  `api.listenbrainz.org` / `labs.api.listenbrainz.org` rule (1/s).
+- New metadata plugin `app/plugins/metadata/listenbrainz.py` implementing
+  `artist_info`, `similar_artists`, `album_info`, `album_art` (via CAA), plus
+  two new capabilities on `MetadataPlugin`: `top_tracks(name, mbid, limit,
+  cached_only)` and `top_tags(name, mbid, limit)`. Default priority puts
+  ListenBrainz/MusicBrainz first, Last.fm last.
+- Callers that import `lastfm` directly (`tracks.py`, `hype.py`, `prewarm.py`,
+  `album.py`, `exclusives.py`, `plugins/discovery/{common,metacritic,hypem}.py`,
+  `routes/artists.py`) switch to the metadata priority list.
+- Last.fm Pro detection: on error 33 `_lastfm_get` records
+  `lastfm_pro_required=1` (cached a day) and the Last.fm plugin's `enabled()`
+  returns False while it is set, so lookups fall through without wasting calls.
+  `check_api_key` clears it on success.
+- Discover: setting `discover_source` (`listenbrainz` | `lastfm`), plus
+  `listenbrainz_username`. `foryou.py` and `routes/discover.py` read
+  through one `top_artists()` facade. Period mapping: Last.fm
+  `7day/1month/3month/6month/12month/overall` → LB
+  `week/month/quarter/half_yearly/year/all_time`. LB 204 (stats not ready) is
+  shown as "ListenBrainz hasn't calculated your stats yet", not as empty.
+- Cache keys get a source prefix (`lbtop:`, `lbsim:`…) so old Last.fm cache rows
+  are not read as LB answers. Existing `lf*` rows expire normally.
+
+## Not in this plan
+
+- Scrobbling or submitting listens.
+- Importing Last.fm history into ListenBrainz (link to LB's own importer in the
+  UI instead).
+- Removing Last.fm support.
+
+## Rules for every step
+
+- Tests for each new client function with recorded JSON fixtures; no live
+  network in tests.
+- No caller may block a page request on a network call that was cached-only
+  before (keep `cached_only` paths cached-only).
+- Run `test-runner` before each commit.
+
+## Step 1: spike similar artists and fixtures
+
+Call LB labs `/similar-artists/json` by hand and find the required params
+(`artist_mbids`, `algorithm`). Record fixtures for every endpoint in the table.
+Write the findings into this file. If labs similar-artists is unusable, fall
+back to MB artist-rels + shared LB tags, and say so here.
+Done when: every row in the mapping table has a working request and a fixture.
+
+## Step 2: ListenBrainz client and rate limit
+
+`app/listenbrainz.py`, rate-limit rule, shared UA helper. Unit tests.
+Done when: client functions return parsed data from fixtures and handle 204,
+429 and 5xx.
+
+## Step 3: Last.fm Pro detection
+
+Error 33 handling in `_lastfm_get`, `lastfm_pro_required` flag, plugin
+`enabled()` respects it, Settings shows the Pro message.
+Done when: a non-Pro key makes no further data calls after the first 33.
+
+## Step 4: top tracks and tags via the plugin list
+
+New capabilities on `MetadataPlugin`; LB plugin implements them; switch
+`tracks.py`, `hype.py`, `prewarm.py`, the Last.fm plugin's genre fallback.
+Done when: artist pages show top tracks and genres with no Last.fm key.
+
+## Step 5: album info and track_album
+
+MB/CAA-based `album_info` in the LB plugin; switch `album.py`,
+`exclusives.py`, `plugins/discovery/{common,metacritic,hypem}.py`.
+Done when: album pages and discovery feeds resolve covers and track lists
+with no Last.fm key.
+
+## Step 6: artist info and similar artists
+
+Bio via Wikidata/Wikipedia, listeners via LB, similar artists per step 1.
+`routes/artists.py` stops calling `lastfm.clean_bio` for non-Last.fm bios.
+Done when: artist page bio, listeners and similar artists render with no
+Last.fm key.
+
+## Step 7: Discover on ListenBrainz
+
+`listenbrainz_username`, `discover_source`, `top_artists()` facade,
+`foryou.py`, `routes/discover.py`, Settings and setup wizard fields, 204 state.
+Done when: Discover works for an LB user with no Last.fm key.
+
+## Step 8: docs and defaults
+
+README/docs: Last.fm is optional and needs Pro; ListenBrainz setup; LB import
+link. New installs default to ListenBrainz in the wizard.
