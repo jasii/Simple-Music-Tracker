@@ -1,6 +1,6 @@
 # Move metadata off Last.fm to ListenBrainz and MusicBrainz
 
-Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: shipped
+Task id: 2026-12-07-listenbrainz-migration · Started: 2026-12-07 · Host: Josephs-Mac-mini.local · Status: closed
 
 Written against `main` at `b89c23e`. The `check_api_key` fix in
 `app/lastfm.py` ships in its own commit before step 1.
@@ -209,3 +209,4 @@ link. New installs default to ListenBrainz in the wizard.
 - 2026-12-08 f1: checker FAIL (Deezer rank shown as plays); retry splits rank/playcount, adds popularity score; 188 pass, merged (dab2c29). QA re-run.
 - 2026-12-08 qa: PASS (188 tests). Browser rendering of 'stats not ready' and the Pro notice left for Joseph.
 - 2026-12-08 ship: all commits already pushed to Forgejo main (mirrors to GitHub); deploy disabled in project.toml.
+- 2026-12-08 close: SUMMARY.md written; no leftover worktrees.
