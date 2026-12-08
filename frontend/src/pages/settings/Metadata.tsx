@@ -348,6 +348,12 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
         <Button size="xs" variant="outline" onClick={testApiKey}>Test key</Button>{" "}
         <span className="text-muted-foreground">{keyResult}</span>
       </Hint>
+      {String(get("lastfm_pro_required")) === "true" && (
+        <Hint>
+          Your Last.fm key works, but Last.fm now needs a Pro subscription on the
+          key owner's account for lookups. Last.fm lookups are paused.
+        </Hint>
+      )}
 
       <Label htmlFor="lastfm_username">Last.fm username</Label>
       <Secret id="lastfm_username" value={get("lastfm_username")} onChange={(v) => set("lastfm_username", v)} />

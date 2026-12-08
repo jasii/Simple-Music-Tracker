@@ -50,12 +50,14 @@ def check_api_key():
     except (requests.RequestException, ValueError) as exc:
         return False, f"Could not reach Last.fm: {exc}"
     if isinstance(data, dict) and data.get("error") == _PRO_REQUIRED:
+        _set_pro_required(True)
         return False, ("This key is valid but Last.fm now needs a Pro "
                        "subscription on the key owner's account for "
                        "artist, album and stats lookups.")
     if isinstance(data, dict) and data.get("error"):
         return False, f"Last.fm error {data['error']}: {data.get('message', '')}"
     if isinstance(data, dict) and data.get("artist"):
+        _set_pro_required(False)
         return True, "API key is valid."
     return False, "Unexpected response from Last.fm."
 
@@ -71,6 +73,20 @@ _RATE_LIMITED = 29
 _PRO_REQUIRED = 33
 _TRANSIENT = {8, 11, 16}
 
+# After an error 33 no data call is made for a day; a successful key check
+# clears the flag early.
+_PRO_FLAG_KEY = "lastfm_pro_required"
+_PRO_FLAG_TTL_S = 24 * 3600
+
+
+def pro_required():
+    """True while the key is known to lack Last.fm Pro (error 33 seen today)."""
+    return bool(db.get_json_cache(_PRO_FLAG_KEY, max_age=_PRO_FLAG_TTL_S))
+
+
+def _set_pro_required(flag):
+    db.set_json_cache(_PRO_FLAG_KEY, bool(flag))
+
 
 def _lastfm_get(params):
     """GET the Last.fm API with retries/backoff. Returns parsed JSON or None.
@@ -79,6 +95,8 @@ def _lastfm_get(params):
     passing error -- which is never "nothing there": callers must not store
     it as an empty answer.
     """
+    if pro_required():
+        return None
     for attempt in range(_MAX_RETRIES + 1):
         try:
             resp = ratelimit.get(LASTFM_BASE, params=params, timeout=_TIMEOUT_S)
@@ -97,6 +115,9 @@ def _lastfm_get(params):
         error = data.get("error") if isinstance(data, dict) else None
         if error == _RATE_LIMITED:
             ratelimit.back_off(LASTFM_BASE)
+            return None
+        if error == _PRO_REQUIRED:
+            _set_pro_required(True)
             return None
         if error in _TRANSIENT and attempt < _MAX_RETRIES:
             time.sleep(0.3 * (2 ** attempt) + attempt * 0.2)
