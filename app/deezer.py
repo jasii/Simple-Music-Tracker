@@ -16,6 +16,7 @@ from .preview import _paced_get
 SEARCH_ARTIST = "https://api.deezer.com/search/artist"
 SEARCH_ALBUM = "https://api.deezer.com/search/album"
 ALBUM_TRACKS = "https://api.deezer.com/album/{}/tracks"
+ARTIST_TOP = "https://api.deezer.com/artist/{}/top"
 
 # How many photos to keep for the artwork picker.
 _MAX_IMAGES = 4
@@ -161,5 +162,47 @@ def album_tracks(artist, title):
     tracks = [{"name": row["title"], "duration": row.get("duration") or None,
                "url": row.get("link")}
               for row in data.get("data") or [] if row.get("title")]
+    db.set_json_cache(key, {"tracks": tracks})
+    return tracks
+
+
+def _top_key(name, limit):
+    return f"dztop1:{(name or '').strip().lower()}|{limit}"
+
+
+def top_tracks(name, limit=10, cached_only=False):
+    """An artist's most popular tracks on Deezer: [{name, rank, preview, url,
+    album}], best first. Deezer publishes a rank, not a play count.
+
+    [] when there's none (or, with *cached_only*, nothing stored); None when
+    Deezer didn't answer. Only real answers are stored.
+    """
+    if not name:
+        return None
+    key = _top_key(name, limit)
+    hit, stored = _cached(key)
+    if hit:
+        return (stored or {}).get("tracks") or []
+    if cached_only:
+        return []
+
+    data = _paced_get(SEARCH_ARTIST, {"q": name, "limit": 10})
+    if data is None:
+        return None
+    artist_id = None
+    for row in data.get("data") or []:
+        if row.get("id") and names.same_name(name, row.get("name")):
+            artist_id = row["id"]
+            break
+    if artist_id is None:
+        db.set_json_cache(key, {"tracks": []})
+        return []
+    top = _paced_get(ARTIST_TOP.format(int(artist_id)), {"limit": limit})
+    if top is None:
+        return None
+    tracks = [{"name": row["title"], "rank": row.get("rank") or 0,
+               "preview": row.get("preview") or None, "url": row.get("link"),
+               "album": (row.get("album") or {}).get("title")}
+              for row in top.get("data") or [] if row.get("title")]
     db.set_json_cache(key, {"tracks": tracks})
     return tracks

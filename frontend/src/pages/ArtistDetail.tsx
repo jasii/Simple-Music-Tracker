@@ -153,9 +153,11 @@ function TopTracks({ artistId }: { artistId: number }) {
                   t.name
                 )}
               </p>
-              <p className="truncate text-xs text-muted-foreground">
-                {t.playcount.toLocaleString()} plays
-              </p>
+              {typeof t.playcount === "number" && (
+                <p className="truncate text-xs text-muted-foreground">
+                  {t.playcount.toLocaleString()} plays
+                </p>
+              )}
             </div>
             {/* A corner mark for "this one plays in full from your library" --
                 which library it is belongs in the tooltip, not five times over

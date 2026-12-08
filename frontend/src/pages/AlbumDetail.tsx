@@ -413,8 +413,8 @@ export default function AlbumDetail() {
                       </span>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {t.playcount
-                        ? `${t.playcount.toLocaleString()} plays on Last.fm`
+                      {typeof t.playcount === "number"
+                        ? `${t.playcount.toLocaleString()} plays`
                         : "One of this album's most played tracks"}
                     </TooltipContent>
                   </Tooltip>

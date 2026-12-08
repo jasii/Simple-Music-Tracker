@@ -159,7 +159,7 @@ def _worth_saving(artist, titles, songs, room):
     if room <= 0 or not titles:
         return []
     named = [db.match_key(s.get("title")) for s in songs or []]
-    plays = {t["name"]: t.get("playcount") or 0
+    plays = {t["name"]: t.get("popularity") or 0
              for t in _mark_hot_tracks(artist, [{"name": t} for t in titles])}
 
     def rank(item):

@@ -505,7 +505,7 @@ DEFAULT_SETTINGS = {
     "metadata_priority_artist_bio": "",
     "metadata_priority_artist_genres": "",
     "metadata_priority_artist_similar": "lastfm",
-    "metadata_priority_top_tracks": "listenbrainz,lastfm",
+    "metadata_priority_top_tracks": "listenbrainz,deezer,lastfm",
     "metadata_priority_top_tags": "listenbrainz,lastfm",
     "metadata_priority_album_art": "coverartarchive,lastfm,listenbrainz,deezer",
     "metadata_priority_album_description": "lastfm",
@@ -757,6 +757,10 @@ def _remove_trackers(conn):
                 "skip_snatched", "collapse_snatched_torrents",
                 "metadata_priority_album_details", "metadata_priority_album_credits"):
         conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+    # Deezer joined the top-tracks order: move installs still on the old default.
+    conn.execute(
+        "UPDATE settings SET value = 'listenbrainz,deezer,lastfm' "
+        "WHERE key = 'metadata_priority_top_tracks' AND value = 'listenbrainz,lastfm'")
     # The client order named torrent clients; with one client left there's
     # nothing to order, and an empty list means "as registered".
     conn.execute("UPDATE settings SET value = '' WHERE key = 'downloader_priority'")

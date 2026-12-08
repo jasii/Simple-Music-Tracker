@@ -173,8 +173,8 @@ def api_album_playable():
         marked = _mark_hot_tracks(artist, [{"name": t} for t, _u in tracks if t],
                                   cached_only=paused)
         state["ranked"] = [t["name"] for t in sorted(
-            (t for t in marked if t.get("playcount")),
-            key=lambda t: -t["playcount"])]
+            (t for t in marked if t.get("popularity")),
+            key=lambda t: -t["popularity"])]
     return jsonify(state)
 
 

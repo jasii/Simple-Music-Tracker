@@ -29,26 +29,33 @@ def _mark_hot_tracks(artist, tracks, cached_only=False):
     Matched against the artist's top tracks, which are already cached for a
     fortnight, so an album page costs no extra API call after the first.
     """
-    plays = {
-        db.match_key(t["name"]): t["playcount"]
-        for t in metadata.top_tracks(artist, limit=50, cached_only=cached_only)
-        if t.get("playcount")
-    }
+    top = metadata.top_tracks(artist, limit=50, cached_only=cached_only)
+    real = {}   # match key -> real play count (ListenBrainz, Last.fm)
+    score = {}  # match key -> ranking score, comparable within one source
+    for pos, t in enumerate(top):
+        key = db.match_key(t["name"])
+        if t.get("playcount"):
+            real[key] = t["playcount"]
+            score[key] = t["playcount"]
+        else:
+            # No play count (Deezer gives only a popularity rank, and its list
+            # is already in popularity order): rank by list position instead.
+            score[key] = len(top) - pos
     for track in tracks:
-        track["playcount"] = plays.get(db.match_key(track.get("name")))
+        key = db.match_key(track.get("name"))
+        track["playcount"] = real.get(key)
+        track["popularity"] = score.get(key)
         track["hot"] = False
-    if not plays:
-        return tracks
     ranked = sorted(
-        (t for t in tracks if t.get("playcount")),
-        key=lambda t: t["playcount"],
+        (t for t in tracks if t.get("popularity")),
+        key=lambda t: t["popularity"],
         reverse=True,
     )
     if not ranked:
         return tracks
-    best = ranked[0]["playcount"]
+    best = ranked[0]["popularity"]
     for track in ranked[:_HOT_TRACK_LIMIT]:
-        if track["playcount"] >= best * _HOT_TRACK_SHARE:
+        if track["popularity"] >= best * _HOT_TRACK_SHARE:
             track["hot"] = True
     return tracks
 
