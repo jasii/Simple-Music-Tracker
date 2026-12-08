@@ -208,3 +208,47 @@ def album_art(artist, title, mbid=None, known=None):
 def priority(capability=None):
     """Plugin keys in the order they're asked for *capability*."""
     return registry.priority(capability)
+
+
+def top_tracks(artist, limit=5, cached_only=False, artist_id=None):
+    """An artist's most played tracks: [{name, playcount, mbid?, url?, album?}].
+
+    The first source in the top-tracks order with an answer wins; [] when none
+    has one. *cached_only* asks no outside service.
+    """
+    if not artist:
+        return []
+    mbid = _stored_mbid(artist, artist_id)
+    for plugin in registry.sources("top_tracks"):
+        try:
+            found = plugin.top_tracks(artist, mbid=mbid, limit=limit,
+                                      cached_only=cached_only)
+        except Exception:  # noqa: BLE001 - try the next source
+            caught("try the next source")
+            continue
+        if found:
+            return found[:limit]
+    return []
+
+
+def top_tags(artist, limit=5, cached_only=False, artist_id=None):
+    """Tag names for an artist, from the first source that has any, else []."""
+    if not artist:
+        return []
+    mbid = _stored_mbid(artist, artist_id)
+    for plugin in registry.sources("top_tags"):
+        try:
+            found = plugin.top_tags(artist, mbid=mbid, limit=limit,
+                                    cached_only=cached_only)
+        except Exception:  # noqa: BLE001 - try the next source
+            caught("try the next source")
+            continue
+        if found:
+            return found[:limit]
+    return []
+
+
+def _stored_mbid(artist, artist_id=None):
+    """The MusicBrainz id already stored for a library artist, else None."""
+    from .plugins.metadata.listenbrainz import stored_mbid
+    return stored_mbid(artist, artist_id)

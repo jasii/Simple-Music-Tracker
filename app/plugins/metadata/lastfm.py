@@ -21,7 +21,8 @@ class LastfmMetadata(MetadataPlugin):
     )
     enabled_setting = "metadata_lastfm_enabled"
     provides = ("artist_image", "artist_bio", "artist_genres", "artist_similar",
-                "album_art", "album_description", "album_tags", "track_preview")
+                "album_art", "album_description", "album_tags", "track_preview",
+                "top_tracks", "top_tags")
     has_test = True
 
     def enabled(self):
@@ -45,13 +46,19 @@ class LastfmMetadata(MetadataPlugin):
                     "genres": [],
                     "url": info.get("lastfm_url")}
         info = lastfm.get_artist_info(name) or {}
-        genres = info.get("genres") or lastfm.top_tags(name)
+        genres = info.get("genres") or self.top_tags(name)
         return {
             "image_url": info.get("image_url"),
             "bio": info.get("bio") or None,
             "genres": genres or [],
             "url": info.get("lastfm_url"),
         }
+
+    def top_tracks(self, name, mbid=None, limit=5, cached_only=False):
+        return lastfm.top_tracks(name, limit=limit, cached_only=cached_only) or None
+
+    def top_tags(self, name, mbid=None, limit=5, cached_only=False):
+        return lastfm.top_tags(name, limit=limit, cached_only=cached_only) or None
 
     def similar_artists(self, name):
         return lastfm.similar_artists(name)

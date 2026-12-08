@@ -147,10 +147,18 @@ def top_tracks(mbid, limit=10, cached_only=False):
     return _cached(top_tracks_key(mbid, limit), fetch)
 
 
-def artist_tags(mbid, limit=10):
-    """An artist's tags by vote count: [{name, count}], or None."""
+def artist_tags(mbid, limit=10, cached_only=False):
+    """An artist's tags by vote count: [{name, count}], or None.
+
+    With *cached_only*, None unless the answer is already stored.
+    """
     if not mbid:
         return None
+    if cached_only:
+        entry = db.get_json_cache(f"lbtags:{mbid}",
+                                  max_age=db.resolve_max_age(db.FROM_SETTINGS, "hit"))
+        found = entry.get("value") if entry else None
+        return found[:limit] if found is not None else None
 
     def fetch():
         data = _get(f"{LB_BASE}/metadata/artist/",

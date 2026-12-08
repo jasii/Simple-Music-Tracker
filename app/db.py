@@ -505,6 +505,8 @@ DEFAULT_SETTINGS = {
     "metadata_priority_artist_bio": "",
     "metadata_priority_artist_genres": "",
     "metadata_priority_artist_similar": "lastfm",
+    "metadata_priority_top_tracks": "listenbrainz,lastfm",
+    "metadata_priority_top_tags": "listenbrainz,lastfm",
     "metadata_priority_album_art": "coverartarchive,lastfm,deezer",
     "metadata_priority_album_description": "lastfm",
     "metadata_priority_album_tags": "lastfm",

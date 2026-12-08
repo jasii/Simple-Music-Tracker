@@ -8,8 +8,8 @@ from flask import (
 
 from . import (
     db,
-    lastfm,
     librarytrack,
+    metadata,
     prewarm,
     preview,
     savedaudio,
@@ -24,14 +24,14 @@ _HOT_TRACK_SHARE = 0.5
 
 
 def _mark_hot_tracks(artist, tracks, cached_only=False):
-    """Flag the tracks Last.fm's listeners actually play.
+    """Flag the tracks listeners actually play.
 
     Matched against the artist's top tracks, which are already cached for a
     fortnight, so an album page costs no extra API call after the first.
     """
     plays = {
         db.match_key(t["name"]): t["playcount"]
-        for t in lastfm.top_tracks(artist, limit=50, cached_only=cached_only)
+        for t in metadata.top_tracks(artist, limit=50, cached_only=cached_only)
         if t.get("playcount")
     }
     for track in tracks:
@@ -77,14 +77,14 @@ def _top_tracks_limit():
 
 
 def top_tracks_playable(artist, limit, cached_only=False):
-    """An artist's Last.fm top tracks, each with where it plays from.
+    """An artist's top tracks, each with where it plays from.
 
-    Names and playcounts come from Last.fm; the sample URLs from the keyless
-    catalogues (see app/preview.py). All of it is stored, so this is one round
+    Names and playcounts come from the top-tracks sources (ListenBrainz,
+    Last.fm); the sample URLs from the keyless catalogues (see app/preview.py). All of it is stored, so this is one round
     of lookups per artist -- which the pre-load job pays ahead of time.
     *cached_only* answers from what's stored, asking no outside service.
     """
-    tracks = lastfm.top_tracks(artist, limit=limit, cached_only=cached_only)
+    tracks = metadata.top_tracks(artist, limit=limit, cached_only=cached_only)
     # The user's own copy beats a thirty-second sample, so ask the libraries
     # first and only look a sample up for what they haven't got.
     owned = librarytrack.markers(artist, [t["name"] for t in tracks])
