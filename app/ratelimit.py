@@ -66,7 +66,10 @@ _RULES = {
     # it gets a much gentler pace than the API.
     "last.fm": Rule(1, 2),
     "lastfm.freetls.fastly.net": Rule(10, 1),
-    # ListenBrainz also says what's left in X-RateLimit-* headers.
+    # ListenBrainz asks for one call a second and also says what's left in
+    # X-RateLimit-* headers. Its labs host shares the same bucket (_SHARED).
+    "api.listenbrainz.org": Rule(1, 1, cooldown=5),
+    "labs.api.listenbrainz.org": Rule(1, 1, cooldown=5),
     "listenbrainz.org": Rule(5, 1),
     "kexp.org": Rule(2, 1),
     "hypem.com": Rule(2, 1),
@@ -77,6 +80,9 @@ _RULES = {
     # Discord: five messages per two seconds per webhook.
     "discord.com": Rule(5, 2),
 }
+# Hosts that draw on another host's bucket: the services behind them are one
+# server farm with one budget.
+_SHARED = {"labs.api.listenbrainz.org": "api.listenbrainz.org"}
 # Anything else: review sites, blogs, image hosts, notification services.
 _DEFAULT = Rule(2, 1)
 # Doubling stops here.
@@ -117,7 +123,7 @@ def _rule_for(host):
         if domain == "musicbrainz.org":
             return domain, _musicbrainz_rule()
         if domain in _RULES:
-            return domain, _RULES[domain]
+            return _SHARED.get(domain, domain), _RULES[domain]
     return host, _DEFAULT
 
 
