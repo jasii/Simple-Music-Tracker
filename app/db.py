@@ -386,6 +386,8 @@ DEFAULT_SETTINGS = {
     "plex_section": "",        # optional music section id; blank = all music libraries
     "lastfm_api_key": "",
     "lastfm_username": "",          # whose scrobbles feed the Discover tab
+    "listenbrainz_username": "",    # whose listens feed the Discover tab
+    "discover_source": "",          # listenbrainz | lastfm; blank follows whichever username is set
     "lastfm_cookie": "",            # session cookie for scraping login-only Last.fm pages
     "discover_refresh_hours": "24", # how often the Discover scrape is refreshed
     "discover_enrich_workers": "8", # parallel threads enriching Discover releases (art/genres)

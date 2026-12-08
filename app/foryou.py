@@ -5,7 +5,7 @@ already knows -- nothing here goes to the network:
 
 - you follow the artist, or have them in the library;
 - how many of your artists they're similar to (the similar-artist table);
-- how often you've played them (your Last.fm top artists, as last fetched);
+- how often you've played them (your top artists on ListenBrainz or Last.fm, as last fetched);
 - the genres your library leans to, and whether the row shares them;
 - the critic score (Metacritic, see app/critics.py);
 - how many sources list the release, and whether Last.fm picked it for you.
@@ -16,7 +16,7 @@ when a source first listed it.
 
 import math
 
-from . import critics, db, lastfm
+from . import critics, db, topartists
 
 # How many of the library's genres count as "yours".
 _TOP_GENRES = 40
@@ -73,9 +73,9 @@ def _artist_facts(names):
 
 
 def _plays():
-    """lower name -> your Last.fm playcount (all time), as last fetched."""
+    """lower name -> your playcount (all time), as last fetched."""
     out = {}
-    for entry in lastfm.cached_top_artists("overall", 1000):
+    for entry in topartists.cached_top_artists("overall", 1000):
         name = (entry.get("name") or "").lower()
         if name:
             out[name] = int(entry.get("playcount") or 0)
@@ -87,6 +87,7 @@ def annotate(items):
     names = {(it.get("artist") or "").strip().lower() for it in items if it.get("artist")}
     facts, similar = _artist_facts(names)
     plays = _plays()
+    service = "ListenBrainz" if topartists.source() == topartists.LISTENBRAINZ else "Last.fm"
     genres = _library_genres()
     scores = critics.scores()
     heard = db.heard_set()
@@ -119,7 +120,7 @@ def annotate(items):
         played = plays.get(a, 0)
         if played:
             parts.append((min(25, round(6 * math.log2(1 + played / 10))),
-                          f"{played:,} plays on Last.fm"))
+                          f"{played:,} plays on {service}"))
         tags = list(it.get("artist_genres") or []) + list(it.get("genres") or [])
         matched = []
         for g in tags:

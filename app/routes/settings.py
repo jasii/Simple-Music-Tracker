@@ -18,10 +18,12 @@ from .. import (
     auth,
     db,
     lastfm,
+    listenbrainz,
     maintenance,
     plugins,
     scheduler,
     secrets_policy,
+    topartists,
     webhooks,
 )
 
@@ -200,6 +202,24 @@ def api_health_lastfm_key():
     ok, message = lastfm.check_api_key()
     return jsonify({"ok": ok, "message": message,
                     "pro_required": lastfm.pro_required()})
+
+
+@bp.route("/api/health/listenbrainz-user", methods=["GET", "POST"])
+def api_health_listenbrainz_user():
+    user = topartists.lb_username()
+    if not user:
+        return jsonify({"ok": False, "message": "No ListenBrainz username set."})
+    data = listenbrainz.user_top_artists(user, "overall", 5)
+    if data == listenbrainz.STATS_NOT_READY:
+        return jsonify({"ok": True, "message": (
+            f"Found {user}, but ListenBrainz hasn't calculated their stats yet.")})
+    if data is None:
+        return jsonify({"ok": False, "message": (
+            f"Couldn't read '{user}' (is the name right, or is ListenBrainz down?).")})
+    if not data:
+        return jsonify({"ok": False, "message": f"No listens found for '{user}'."})
+    return jsonify({"ok": True, "message": (
+        f"OK - {user} listens to {data[0]['name']} most.")})
 
 
 @bp.route("/api/health/lastfm-cookie", methods=["GET", "POST"])

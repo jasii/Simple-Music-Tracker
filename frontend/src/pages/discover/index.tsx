@@ -370,7 +370,7 @@ export default function Discover() {
               Wanted{saved?.items.length ? ` (${saved.items.length})` : ""}
             </TabsTrigger>
             <TabsTrigger value="similar">Similar Artists</TabsTrigger>
-            <TabsTrigger value="scrobbles">Your Last.fm</TabsTrigger>
+            <TabsTrigger value="scrobbles">What you play</TabsTrigger>
           </TabsList>
           </div>
         </div>

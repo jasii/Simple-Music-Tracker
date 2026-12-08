@@ -12,12 +12,12 @@ from flask import (
 from .. import (
     db,
     digest,
-    lastfm,
     names,
     prewarm,
     similar,
     similar_enrich,
     similar_scan,
+    topartists,
     wishlist,
 )
 from ..plugins import notifier
@@ -220,23 +220,28 @@ def api_similar_artist():
     })
 
 
+@bp.route("/api/discover/top-artists")
 @bp.route("/api/lastfm/top-artists")
-def api_lastfm_top_artists():
-    """The user's most-played Last.fm artists, flagged against the library.
+def api_top_artists():
+    """The user's most-played artists (ListenBrainz or Last.fm, see
+    app/topartists.py), flagged against the library.
 
     Params: period (overall|7day|1month|3month|6month|12month), limit,
     unowned=1 to drop the ones already in the library. Cached server-side for
-    a few hours, so switching periods is cheap.
+    a few hours, so switching periods is cheap. `state` says why the list may
+    be empty: stats_not_ready (ListenBrainz hasn't calculated them yet),
+    unavailable, pro_required (Last.fm) or not_configured.
     """
     period = request.args.get("period") or "overall"
     unowned = request.args.get("unowned") == "1"
-    # Asking for the ones not in the library digs deeper (up to Last.fm's
-    # 1000): most of a top 200 is usually owned, which left a handful.
+    # Asking for the ones not in the library digs deeper (up to 1000): most
+    # of a top 200 is usually owned, which left a handful.
     try:
         limit = min(int(request.args.get("limit", 1000 if unowned else 200)), 1000)
     except ValueError:
         limit = 200
-    artists = lastfm.top_artists(period=period, limit=limit)
+    result = topartists.top_artists(period=period, limit=limit)
+    artists = result["artists"]
     _attach_local_artist_ids(artists)
     if unowned:
         artists = _drop_credit_owned([a for a in artists if not a.get("owned")])
@@ -245,10 +250,12 @@ def api_lastfm_top_artists():
     ignored, _albums = db.discover_ignore_sets()
     artists = [a for a in artists if (a.get("name") or "").lower() not in ignored]
     return jsonify({
-        "user": lastfm.username(),
-        "period": period,
+        "source": result["source"],
+        "user": result["user"],
+        "period": result["period"],
+        "state": result["state"],
         "artists": artists,
-        "configured": bool(lastfm.username() and db.get_setting("lastfm_api_key")),
+        "configured": result["state"] != topartists.NOT_CONFIGURED,
     })
 
 
