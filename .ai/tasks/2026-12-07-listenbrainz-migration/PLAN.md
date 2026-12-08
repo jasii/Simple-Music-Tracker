@@ -30,7 +30,7 @@ MusicBrainz, and keep Last.fm as an optional source for users with Pro.
 | s5 | Album info and track_album | album.py, exclusives.py, plugins/discovery/* | s2 | merged | lbmig-s5 |
 | s6 | Artist info and similar artists | plugins/metadata/*, routes/artists.py | s2, s4 | merged | lbmig-s6 |
 | s7 | Discover on ListenBrainz | foryou.py, routes/discover.py, settings, wizard | s2 | merged | lbmig-s7 |
-| s8 | Docs and defaults | README, docs, wizard default | s7 | todo | |
+| s8 | Docs and defaults | README, docs, wizard default | s7 | building | lbmig-s8 |
 
 Step details are in the "Step N" sections below.
 
@@ -199,3 +199,4 @@ link. New installs default to ListenBrainz in the wizard.
 - 2026-12-07 s5: checker FAIL (MB name search ignored artist); retry adds artist-credit match + skips Compilation/Live; 172 pass, merged (99f0a12). Note for SUMMARY: hypem 'established song' filter needs Last.fm listeners.
 - 2026-12-07 build: s6 dispatched.
 - 2026-12-07 s6: checker FAIL (stored XSS via dangerouslySetInnerHTML bio, pre-existing for Last.fm too; listeners not surfaced); retry renders bio as text, surfaces listeners; 181 pass, merged (61e9b0d).
+- 2026-12-07 build: s8 dispatched.
