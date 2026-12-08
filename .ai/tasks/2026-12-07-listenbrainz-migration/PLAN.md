@@ -23,9 +23,9 @@ MusicBrainz, and keep Last.fm as an optional source for users with Pro.
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| s1 | Spike similar artists, record fixtures | docs/fixtures only | - | checked | lbmig-s1 |
+| s1 | Spike similar artists, record fixtures | docs/fixtures only | - | merged | lbmig-s1 |
 | s2 | ListenBrainz client and rate limit | app/listenbrainz.py, app/ratelimit.py | s1 | todo | |
-| s3 | Last.fm Pro detection | app/lastfm.py, app/plugins/metadata/lastfm.py, settings route | - | checked | lbmig-s3 |
+| s3 | Last.fm Pro detection | app/lastfm.py, app/plugins/metadata/lastfm.py, settings route | - | merged | lbmig-s3 |
 | s4 | Top tracks and tags via plugin list | plugins/metadata/*, tracks.py, hype.py, prewarm.py | s2 | todo | |
 | s5 | Album info and track_album | album.py, exclusives.py, plugins/discovery/* | s2 | todo | |
 | s6 | Artist info and similar artists | plugins/metadata/*, routes/artists.py | s2, s4 | todo | |
@@ -188,3 +188,4 @@ link. New installs default to ListenBrainz in the wizard.
 - 2026-12-07 build: s1 done (ff4f717), s3 retry after checker FAIL.
 - 2026-12-07 check: s1 PASS after fixture username fix (7a56475).
 - 2026-12-07 check: s3 PASS after retry (9a915c8).
+- 2026-12-07 merge: s1 (e48038a), s3 (197f04a) merged to main.
