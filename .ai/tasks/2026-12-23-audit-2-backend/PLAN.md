@@ -36,9 +36,9 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 | b6 | Library scanner | `app/scanner.py`, `app/scans.py` | - | merged | audit2-b6 |
 | b7 | Merge, add and unfollow artists | `app/db.py`, `app/routes/artists_add.py`, `app/maintenance.py` | b2, b6 | merged | audit2-b7 |
 | b8 | Missing-albums table | `app/gaps.py`, `app/routes/library.py` | b7 | merged | audit2-b8 |
-| b9 | Name matching and MusicBrainz lookups | `app/names.py`, `app/album.py`, `app/musicbrainz.py`, `app/scanner.py`, `app/tracker.py` | b4, b6 | building | audit2-b9 |
+| b9 | Name matching and MusicBrainz lookups | `app/names.py`, `app/album.py`, `app/musicbrainz.py`, `app/scanner.py`, `app/tracker.py` | b4, b6 | checking | audit2-b9 |
 | b10 | Stop flags, video audio cache, small leaks | `app/metascan.py`, `app/prewarm.py`, `app/similar_scan.py`, `app/similar_enrich.py`, `app/videoaudio.py`, `app/savedaudio.py` | - | merged | audit2-b10 |
-| b11 | Request waiting time and Discover cost | `app/ratelimit.py`, `app/discover_feed.py`, `app/routes/discover.py`, `app/maintenance.py` | b3, b7 | building | audit2-b11 |
+| b11 | Request waiting time and Discover cost | `app/ratelimit.py`, `app/discover_feed.py`, `app/routes/discover.py`, `app/maintenance.py` | b3, b7 | checking | audit2-b11 |
 | b12 | One app address, password check, dead setting | `app/routes/settings.py`, `app/routes/auth.py`, `app/routes/backup.py`, `app/db.py`, `app/digest.py`, `app/oidc.py`, `SecuritySection.tsx`, `NotificationsSection.tsx`, `SystemSection.tsx` | b7 | merged | audit2-b12 |
 
 ## Rules for every builder
@@ -279,3 +279,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 15:47 b3, b7 merged; b4, b8, b12 building
 - 2026-12-25 15:50 b4, b8, b12 built; checkers running
 - 2026-12-25 15:52 b4, b8, b12 merged. b4 checker failure waived: the step asks for a non-blocking lock per pass and no thread ever waits on it; a release refused by every peer counts as not found, with the reason in the detail. b9, b11 building
+- 2026-12-25 15:55 b9, b11 built; checkers running
