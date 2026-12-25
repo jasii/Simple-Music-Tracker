@@ -29,7 +29,7 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
 | b1 | Cache races and missing indexes | `app/db.py`, `app/auth.py` | - | merged | audit2-b1 |
-| b2 | Partial release dates | `app/dates.py` (new), `app/upcoming.py`, `app/tracker.py`, `app/calendar_feed.py`, `app/grabber.py`, `app/db.py` | b1 | building | audit2-b2 |
+| b2 | Partial release dates | `app/dates.py` (new), `app/upcoming.py`, `app/tracker.py`, `app/calendar_feed.py`, `app/grabber.py`, `app/db.py` | b1 | checking | audit2-b2 |
 | b3 | Scheduler and Wanted retries | `app/scheduler.py`, `app/wishlist.py`, `app/discover_feed.py` | b2 | todo | |
 | b4 | Notifications and automatic grabs | `app/tracker.py`, `app/grabber.py`, `app/plugins/notifier/__init__.py` | b3 | todo | |
 | b5 | Download jobs and slskd | `app/downloads.py`, `app/plugins/downloader/slskd.py` | - | merged | audit2-b5 |
@@ -37,7 +37,7 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 | b7 | Merge, add and unfollow artists | `app/db.py`, `app/routes/artists_add.py`, `app/maintenance.py` | b2, b6 | todo | |
 | b8 | Missing-albums table | `app/gaps.py`, `app/routes/library.py` | b7 | todo | |
 | b9 | Name matching and MusicBrainz lookups | `app/names.py`, `app/album.py`, `app/musicbrainz.py`, `app/scanner.py`, `app/tracker.py` | b4, b6 | todo | |
-| b10 | Stop flags, video audio cache, small leaks | `app/metascan.py`, `app/prewarm.py`, `app/similar_scan.py`, `app/similar_enrich.py`, `app/videoaudio.py`, `app/savedaudio.py` | - | building | audit2-b10 |
+| b10 | Stop flags, video audio cache, small leaks | `app/metascan.py`, `app/prewarm.py`, `app/similar_scan.py`, `app/similar_enrich.py`, `app/videoaudio.py`, `app/savedaudio.py` | - | checking | audit2-b10 |
 | b11 | Request waiting time and Discover cost | `app/ratelimit.py`, `app/discover_feed.py`, `app/routes/discover.py`, `app/maintenance.py` | b3, b7 | todo | |
 | b12 | One app address, password check, dead setting | `app/routes/settings.py`, `app/routes/auth.py`, `app/routes/backup.py`, `app/db.py`, `app/digest.py`, `app/oidc.py`, `SecuritySection.tsx`, `NotificationsSection.tsx`, `SystemSection.tsx` | b7 | todo | |
 
@@ -202,6 +202,8 @@ Read this section, then only your own step below.
 3. `find_track_file`: an exact normalised title (after removing a leading track number and the artist name) through `names.same_name`. Substring matching goes away.
 4. In `refresh_artist`, after a **complete** fetch (all pages, no throttling, not empty), update changed dates and titles, and delete future or undated stored releases that are no longer returned. Keep past ones, manual ones and any with a download or Wanted entry. Keep the `notified` flag when only the date changed.
 
+**Also** (found in b2): the "recent" cutoff in `musicbrainz.find_upcoming` still treats a partial date such as `2027` as the first day, so a refresh can drop it. Use the end of the period from `app/dates.py`.
+
 **Tests**: a matching table in Latin, Japanese, Cyrillic, Greek, "Björk"/"Bjork", "!!!" and "+/-"; score cases; a 503 is not cached; "One" does not match "Someone"; a removed release goes only after a complete fetch.
 
 ### b10. Stop flags, video audio cache, small leaks
@@ -235,6 +237,8 @@ Read this section, then only your own step below.
 3. Store `first_seen` in a real column or table with an index, with a migration.
 4. New setting `art_cache_max_mb` (default 2048, 0 means no limit). Prune the least recently used files daily, and never files kept by `_kept_art_keys`.
 
+**Also** (found in b10): `app/artcache.py` still uses `running` as its stop flag, so a stop followed by a start can leave two runs going. Move it to the helper in `app/jobs.py`, as the other jobs do.
+
 **Tests**: a wait inside a request is capped; the feed is built once for ten unseen calls and again after a follow; the migration keeps first-seen dates; pruning order. `tests/test_performance.py` shows the style for counting queries.
 
 ### b12. One app address, password check, dead setting
@@ -267,3 +271,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 15:33 building: phase 1 merged and pushed
 - 2026-12-25 15:37 b1, b5, b6 built; checkers running
 - 2026-12-25 15:40 b1, b5, b6 merged. b5 checker failure waived: slskd._lock exists only to run Soulseek searches one at a time, as its docstring says, and nothing else waits on it. b2, b10 building
+- 2026-12-25 15:42 b2, b10 built; checkers running. Follow-ups from b2, b6 and b10 added to b9, b11, f7 and f11

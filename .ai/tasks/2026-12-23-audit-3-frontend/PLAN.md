@@ -162,6 +162,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 5. Move `DayButton` to module level and pass data through context or props. First check with a test that focus is really lost; if not, leave it and say so.
 6. Use `PageState`. Show partial dates ("March 2027") when `date_precision` is present, in a group at the end of that month.
 
+**Also** (from phase 2, b2): the API now sends `date_precision` with each release. Show "March 2027" or "2027" for partial dates instead of the last day of the period, and do not place them on a single day in the calendar.
+
 **Tests**: focus stays on a calendar day after a re-render; only the first 30 rows are drawn, and jumping to a later date shows it.
 
 ### f8. Missing, Wanted, downloads, artwork review
@@ -220,6 +222,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 5. Show the whole test or scan error, wrapping, in an `Alert` under the row, with a copy button.
 6. Reload the digest preview after the settings save finishes, using `flush()`.
 7. Label the calendar address and give it a copy button through `copyText`.
+
+**Also** (from phase 2, b6): a full music-folder scan that would remove a large part of the library now stops with the status `warning` and a message. Show that message and a "Remove them anyway" button, behind a confirmation, that calls the same scan with `?confirm_removals=1`. Read `app/scans.py` and `app/routes/library.py` for the exact answer.
 
 **Tests**: Login with a failed state request; the import dialog text for three combinations; a deleted token fails and stays listed.
 
