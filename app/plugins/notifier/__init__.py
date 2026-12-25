@@ -15,6 +15,7 @@ Importing this package registers every bundled notifier.
 
 import threading
 from ...log import caught
+from ...redact import redact
 
 from .. import Plugin, register, get_plugins, get_plugin  # noqa: F401 - re-exported
 
@@ -106,28 +107,33 @@ def subscribers(event):
     return [p for p in get_plugins("notifier") if p.configured() and p.wants(event)]
 
 
-def notify(event, title, message, url=None, background=True):
-    """Send one event to every notifier subscribed to it. Returns how many.
+def notify(event, title, message, url=None, background=True, only=None):
+    """Send one event to every notifier subscribed to it.
 
     Delivery is fire-and-forget by default: a slow or broken notification
-    service must never hold up a scan, a refresh or a request.
+    service must never hold up a scan, a refresh or a request. That form
+    returns how many notifiers were tried. With ``background=False`` it waits
+    and returns ``{key: True, or what went wrong}``. *only* limits it to
+    those keys.
     """
-    targets = subscribers(event)
-    if not targets:
-        return 0
+    targets = [p for p in subscribers(event) if only is None or p.key in only]
 
     def deliver():
+        results = {}
         for plugin in targets:
             try:
                 plugin.send(title, message, url=url, event=event)
-            except Exception:  # noqa: BLE001 - one bad service can't break the rest
-                caught("one bad service can't break the rest")
-                pass
+            except Exception as exc:  # noqa: BLE001 - one bad service can't break the rest
+                caught("notification failed")
+                results[plugin.key] = redact(str(exc) or type(exc).__name__)
+            else:
+                results[plugin.key] = True
+        return results
 
-    if background:
+    if not background:
+        return deliver()
+    if targets:
         threading.Thread(target=deliver, daemon=True).start()
-    else:
-        deliver()
     return len(targets)
 
 

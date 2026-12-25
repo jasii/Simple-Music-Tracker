@@ -29,6 +29,7 @@ from . import dates, db, downloads, gaps, quality
 from .plugins import downloader
 from .plugins import notifier
 from .log import caught
+from .redact import redact
 
 # How long before a failed attempt is worth retrying.
 RETRY_AFTER = 6 * 3600
@@ -141,6 +142,7 @@ def grab(artist, title, *, downloader_key=None, reason="manual", refetch=False):
     # Hand over the profile's extensions so the search obeys the profile.
     formats = quality.profile_extensions(quality.quality_order())
     tried = []
+    broke = False  # something failed, as opposed to there being no copy
     for client in clients:
         if _skip_in_client() and not refetch and _client_holds(client, artist, title):
             tried.append(f"{client.label}: already has it")
@@ -156,15 +158,22 @@ def grab(artist, title, *, downloader_key=None, reason="manual", refetch=False):
                 message = client.download_release(artist, title, formats=formats)
         except (RuntimeError, NotImplementedError) as exc:
             tried.append(f"{client.label}: {exc}")
+            broke = broke or not isinstance(exc, downloads.NotFound)
+            continue
+        if job and job["status"] == "failed":
+            # Every peer refused it on the spot: nothing was sent.
+            tried.append(f"{client.label}: {job['message']}")
             continue
         result = {"sent": True, "client": client.label, "message": message}
         if job:
             result["job_id"] = job["id"]
+            result["job_status"] = job["status"]
         _announce(artist, title, result, reason)
         return result
 
     detail = "; ".join(tried) if tried else "nothing available"
-    return {"error": f"no copy of {artist} - {title} could be grabbed ({detail})"}
+    return {"error": f"no copy of {artist} - {title} could be grabbed ({detail})",
+            "not_found": not broke}
 
 
 def grab_missing(artist, title, tracks, *, downloader_key=None, owned_format=None):
@@ -354,27 +363,71 @@ def record(artist_id, title, status, detail=""):
             conn.close()
 
 
+_passing = threading.Lock()
+
+
 def run_pass(force=False):
-    """One automatic round. Returns {checked, sent, failed, results}."""
+    """One automatic round. Returns {checked, sent, failed, results}, or
+    ``{"running": True}`` when one is already going."""
+    if not _passing.acquire(blocking=False):
+        return {"running": True}
+    try:
+        return _run_pass(force)
+    finally:
+        _passing.release()
+
+
+def run_pass_async():
+    """run_pass in a daemon thread, for callers with a time limit of their own."""
+    def run():
+        try:
+            run_pass()
+        except Exception:  # noqa: BLE001 - nobody is waiting to hear it
+            caught("automatic grab pass failed")
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _grab_item(item):
+    """Grab one pending release and log how it went. Returns the outcome."""
+    try:
+        outcome = grab(item["artist"], item["title"], reason="auto")
+    except Exception as exc:  # noqa: BLE001 - one release can't stop the pass
+        caught("automatic grab failed")
+        outcome = {"error": redact(str(exc) or type(exc).__name__)}
+    if outcome.get("sent"):
+        status, detail = "sent", f"via {outcome.get('client') or ''}"
+    elif outcome.get("skipped"):
+        # Recorded as sent: it is already had, so nothing should ask again.
+        status, detail = "sent", outcome.get("reason", "")
+    else:
+        status = "not_found" if outcome.get("not_found") else "error"
+        detail = outcome.get("error", "")
+    # A download that already ended partial has logged that itself.
+    if outcome.get("job_status") != "partial":
+        record(item["artist_id"], item["title"], status, detail)
+    return {**item, **outcome, "status": status}
+
+
+def _run_pass(force):
     if not force and not _enabled():
         return {"checked": 0, "sent": 0, "skipped": 0, "failed": 0, "results": []}
     items = pending()
     results = []
     sent = failed = skipped = 0
     for item in items:
-        outcome = grab(item["artist"], item["title"], reason="auto")
-        if outcome.get("sent"):
-            sent += 1
-            record(item["artist_id"], item["title"], "sent",
-                   f"via {outcome.get('client') or ''}")
-        elif outcome.get("skipped"):
+        try:
+            result = _grab_item(item)
+        except Exception:  # noqa: BLE001 - not even the log may stop the pass
+            caught("automatic grab failed")
+            result = {**item, "status": "error"}
+        if result.get("skipped"):
             skipped += 1
-            # Recorded as sent: it is already had, so nothing should ask again.
-            record(item["artist_id"], item["title"], "sent", outcome.get("reason", ""))
+        elif result.get("sent"):
+            sent += 1
         else:
             failed += 1
-            record(item["artist_id"], item["title"], "failed", outcome.get("error", ""))
-        results.append({**item, **outcome})
+        results.append(result)
     if sent or skipped:
         gaps.invalidate()
     return {"checked": len(items), "sent": sent, "skipped": skipped,

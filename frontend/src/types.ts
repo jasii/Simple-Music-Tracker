@@ -395,6 +395,7 @@ export interface AutograbStatus {
 }
 
 export interface AutograbRun {
+  running?: boolean; // a pass was already going; nothing else is set
   checked: number;
   sent: number;
   skipped: number;   // already owned, or already in the client

@@ -104,7 +104,10 @@ def test_announce_waits_for_end_of_month(db, make_artist, make_release, monkeypa
     make_release(make_artist("Clinic", subscription="notify"), "Someday", "2027-03")
     messages = []
     monkeypatch.setattr(tracker.webhooks, "fire", lambda *a: (True, "ok"))
-    monkeypatch.setattr(notifier, "notify", lambda event, title, message, **k: messages.append(message))
+    monkeypatch.setattr(notifier, "subscribers",
+                        lambda event: [type("Fake", (), {"key": "fake"})()])
+    monkeypatch.setattr(notifier, "notify", lambda event, title, message, **k:
+                        messages.append(message) or {"fake": True})
     noon = datetime(today.year, today.month, today.day, 12).timestamp()
     monkeypatch.setattr(tracker.time, "time", lambda: noon)
     assert tracker.process_pending_webhooks() == (1 if out else 0)

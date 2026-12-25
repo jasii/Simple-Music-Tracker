@@ -125,6 +125,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_releases_artist_mbid
 CREATE INDEX IF NOT EXISTS idx_releases_date ON releases (release_date);
 CREATE INDEX IF NOT EXISTS idx_releases_mbid ON releases (mbid);
 
+-- One row per channel ('webhook' or a notifier's key) a release is announced
+-- on, so a failed one is retried without repeating the others.
+CREATE TABLE IF NOT EXISTS deliveries (
+    release_id      INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+    target          TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending',  -- pending | sent | failed
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at REAL,
+    last_error      TEXT,
+    PRIMARY KEY (release_id, target)
+);
+
+-- Announced releases that were dropped from ``releases`` (monitored types or
+-- MusicBrainz match changed), so they aren't announced again on return.
+CREATE TABLE IF NOT EXISTS notified_releases (
+    artist_id INTEGER NOT NULL REFERENCES artists (id) ON DELETE CASCADE,
+    mbid      TEXT NOT NULL,
+    PRIMARY KEY (artist_id, mbid)
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -870,6 +890,17 @@ def clean_types(value):
     else:
         items = [str(v).strip().lower() for v in (value or [])]
     return [t for t in MONITOR_TYPE_OPTIONS if t in items]
+
+
+def remember_notified(conn, artist_id):
+    """Call before deleting an artist's releases; the caller commits."""
+    conn.execute(
+        "INSERT OR IGNORE INTO notified_releases (artist_id, mbid) "
+        "SELECT artist_id, mbid FROM releases WHERE artist_id = ? AND mbid IS NOT NULL "
+        "AND (notified = 1 OR id IN "
+        "(SELECT release_id FROM deliveries WHERE status = 'sent'))",
+        (artist_id,),
+    )
 
 
 def monitored_types(stored):

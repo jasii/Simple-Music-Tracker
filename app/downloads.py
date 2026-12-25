@@ -348,6 +348,10 @@ def _status_of(job):
 
 # --- starting -----------------------------------------------------------------
 
+class NotFound(RuntimeError):
+    """The search worked and there is no copy to be had."""
+
+
 def start_album(client, artist, title, formats=None):
     """Search for a release, queue the best folder, and start following it.
 
@@ -356,7 +360,7 @@ def start_album(client, artist, title, formats=None):
     """
     candidates = client.search_release(artist, title, formats)
     if not candidates:
-        raise RuntimeError(
+        raise NotFound(
             f"nothing on Soulseek for {artist} - {title} in "
             f"{client.formats_label(formats)}")
     best = candidates[0]

@@ -120,6 +120,10 @@ export function DownloadsSection({ get, set, flush }: SettingsProps) {
     api
       .autograbRun()
       .then((r) => {
+        if (r.running) {
+          setRunResult("A grab pass is already running.");
+          return;
+        }
         const skipped = r.skipped ? `, ${r.skipped} already had` : "";
         setRunResult(`Checked ${r.checked}, sent ${r.sent}${skipped}, failed ${r.failed}.`);
         refetchAutograb();

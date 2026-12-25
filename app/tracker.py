@@ -18,6 +18,7 @@ from datetime import datetime
 
 from . import album as album_detail, artwork, dates, db, metadata, musicbrainz, webhooks
 from .log import caught
+from .redact import redact
 
 
 class _RefreshQueue(queue.Queue):
@@ -208,10 +209,12 @@ def refresh_artist(artist_id, fire_webhooks=True):
                 else:
                     conn.execute(
                         "INSERT INTO releases (artist_id, mbid, title, release_date, "
-                        "primary_type, secondary_types, image_url) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "primary_type, secondary_types, image_url, notified) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, EXISTS(SELECT 1 FROM "
+                        "notified_releases WHERE artist_id = ? AND mbid = ?))",
                         (artist_id, rel["mbid"], rel["title"], rel["release_date"],
-                         rel["primary_type"], _secondary(rel), rel["image_url"]),
+                         rel["primary_type"], _secondary(rel), rel["image_url"],
+                         artist_id, rel["mbid"]),
                     )
                     new_releases.append(rel)
             conn.execute(
@@ -251,16 +254,15 @@ def refresh_artist(artist_id, fire_webhooks=True):
 
         # Fire any webhooks now due for this artist (honours the trigger timing).
         notified = process_pending_webhooks(artist_id) if fire_webhooks else 0
+        if isinstance(notified, dict):
+            notified = 0  # another pass is sending; it or the next one has these
 
         # A release that just landed is exactly what automatic grabbing is for,
         # so don't wait for the next scheduled pass to notice it.
         if new_releases:
             from . import grabber  # local: grabber imports plugins, which import us
-            try:
-                grabber.run_pass()
-            except Exception:  # noqa: BLE001 - a grab failure can't fail a refresh
-                caught("a grab failure can't fail a refresh")
-                pass
+            # Its own thread: searches would eat into this artist's time limit.
+            grabber.run_pass_async()
 
         return {
             "artist": artist["name"],
@@ -290,12 +292,123 @@ def _lead_seconds():
     return value * _UNIT_SECONDS.get(unit, 86400)
 
 
+_sending = threading.Lock()
+
+
+def _delivery_rows(release_id, targets):
+    """{target: row} for a release, adding the ones it has none for yet."""
+    with db._write_lock:
+        conn = db.get_connection()
+        try:
+            conn.executemany(
+                "INSERT OR IGNORE INTO deliveries (release_id, target) VALUES (?, ?)",
+                [(release_id, t) for t in targets])
+            conn.commit()
+            return {r["target"]: dict(r) for r in conn.execute(
+                "SELECT * FROM deliveries WHERE release_id = ?", (release_id,))}
+        finally:
+            conn.close()
+
+
+def _mark_delivery(row, result, now):
+    """Store how one try went (*result* is True or the error). Returns the status."""
+    from .wishlist import MAX_ATTEMPTS, RETRY_DELAYS  # one retry schedule
+
+    status, attempts, again, error = "sent", row["attempts"], None, None
+    if result is not True:
+        attempts += 1
+        error = str(result)[:500]
+        if attempts < MAX_ATTEMPTS:
+            status = "pending"
+            again = now + RETRY_DELAYS[min(attempts, len(RETRY_DELAYS)) - 1]
+        else:
+            status = "failed"
+    with db._write_lock:
+        conn = db.get_connection()
+        try:
+            conn.execute(
+                "UPDATE deliveries SET status = ?, attempts = ?, next_attempt_at = ?, "
+                "last_error = ? WHERE release_id = ? AND target = ?",
+                (status, attempts, again, error, row["release_id"], row["target"]))
+            conn.commit()
+        finally:
+            conn.close()
+    return status
+
+
+def _mark_notified(release_id):
+    with db._write_lock:
+        conn = db.get_connection()
+        try:
+            conn.execute("UPDATE releases SET notified = 1 WHERE id = ?", (release_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _deliver(row, webhook_url, mode, now):
+    """Send what's due for one release. True once it is announced."""
+    from .plugins import notifier
+
+    artist = {"name": row["name"]}
+    release = {
+        "title": row["title"],
+        "release_date": row["release_date"],
+        "primary_type": row["primary_type"],
+        "image_url": row["image_url"],
+    }
+    # 'before_release' mode only gets this far inside the lead window, so
+    # that is the release-day event; otherwise it's a fresh discovery.
+    event = "release_day" if mode == "before_release" else "release_found"
+    targets = ["webhook"] if webhook_url else []
+    targets += [p.key for p in notifier.subscribers(event)]
+    rows = _delivery_rows(row["rid"], targets)
+    statuses = []
+    for target in targets:
+        delivery = rows[target]
+        status = delivery["status"]
+        if status == "pending" and (delivery["next_attempt_at"] or 0) <= now:
+            if target == "webhook":
+                try:
+                    ok, message = webhooks.fire(artist, release)
+                    result = True if ok else redact(message)
+                except Exception as exc:  # noqa: BLE001 - retried later
+                    caught("webhook failed")
+                    result = redact(str(exc) or type(exc).__name__)
+            else:
+                when = dates.label(row["release_date"]) or "date TBA"
+                result = notifier.notify(
+                    event,
+                    f"{row['name']} - {row['title']}",
+                    f"{row['primary_type'] or 'Release'} out {when}.",
+                    background=False, only=[target],
+                ).get(target, "not sent")
+            status = _mark_delivery(delivery, result, now)
+        statuses.append(status)
+    if "pending" in statuses:
+        return False
+    _mark_notified(row["rid"])
+    # Given up on every channel is finished, but nothing was sent.
+    return not statuses or "sent" in statuses
+
+
 def process_pending_webhooks(artist_id=None):
-    """Fire due 'notify' webhooks for un-notified releases. Returns count sent.
+    """Fire due 'notify' webhooks for un-notified releases. Returns count sent,
+    or ``{"running": True}`` when another pass is at it.
 
     'discovery' mode fires as soon as a release is stored; 'before_release'
-    mode waits until the configured lead time before the release date.
+    mode waits until the configured lead time before the release date. A
+    channel that fails is tried again later, on its own.
     """
+    if not _sending.acquire(blocking=False):
+        return {"running": True}
+    try:
+        return _send_pending(artist_id)
+    finally:
+        _sending.release()
+
+
+def _send_pending(artist_id):
     from .plugins import notifier  # local: avoids an import cycle at module load
 
     webhook_url = (db.get_setting("webhook_url") or "").strip()
@@ -336,37 +449,10 @@ def process_pending_webhooks(artist_id=None):
             if now < release_ts - lead:
                 continue  # not within the lead window yet
 
-        artist = {"name": row["name"]}
-        release = {
-            "title": row["title"],
-            "release_date": row["release_date"],
-            "primary_type": row["primary_type"],
-            "image_url": row["image_url"],
-        }
-        ok = True
-        if webhook_url:
-            ok, _msg = webhooks.fire(artist, release)
-        # 'before_release' mode only gets this far inside the lead window, so
-        # that is the release-day event; otherwise it's a fresh discovery.
-        event = "release_day" if mode == "before_release" else "release_found"
-        when = dates.label(row["release_date"]) or "date TBA"
-        sent_to = notifier.notify(
-            event,
-            f"{row['name']} - {row['title']}",
-            f"{row['primary_type'] or 'Release'} out {when}.",
-        )
-        ok = ok or bool(sent_to)
-        if ok:
-            with db._write_lock:
-                wconn = db.get_connection()
-                try:
-                    wconn.execute(
-                        "UPDATE releases SET notified = 1 WHERE id = ?", (row["rid"],)
-                    )
-                    wconn.commit()
-                finally:
-                    wconn.close()
-            sent += 1
+        try:
+            sent += _deliver(row, webhook_url, mode, now)
+        except Exception:  # noqa: BLE001 - one bad release isn't the list
+            caught("release notification failed")
     return sent
 
 

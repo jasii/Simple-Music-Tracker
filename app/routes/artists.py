@@ -374,6 +374,7 @@ def api_set_monitor_types(artist_id):
             )
             if cur.rowcount:
                 # Drop stored releases whose type is no longer monitored.
+                db.remember_notified(conn, artist_id)
                 labels = [t.capitalize() if t != "ep" else "EP" for t in kept]
                 if labels:
                     placeholders = ",".join("?" for _ in labels)
@@ -419,6 +420,7 @@ def api_set_mbid(artist_id):
                 "UPDATE artists SET mbid = ? WHERE id = ?", (mbid, artist_id)
             )
             # Drop releases gathered under the old identity so they re-fetch.
+            db.remember_notified(conn, artist_id)
             conn.execute("DELETE FROM releases WHERE artist_id = ?", (artist_id,))
             conn.commit()
         finally:
