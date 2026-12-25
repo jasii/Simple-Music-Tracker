@@ -1,5 +1,12 @@
 """Step 4 of the audit: the faster paths give the same answers as before."""
+import sys
+
+import pytest
+
 from app import main
+
+# app.discover_feed the module: main re-exports a function of the same name.
+discover_feed = sys.modules["app.discover_feed"]
 
 
 def test_owned_indexes_matches_owned_index(db, make_artist):
@@ -49,7 +56,13 @@ def test_drop_credit_owned(db, make_artist):
     assert [a["name"] for a in main._drop_credit_owned(artists)] == ["Nobody You Know"]
 
 
-def test_discover_feed_304_when_unchanged(client):
+@pytest.fixture()
+def no_scrapes(monkeypatch):
+    """Reading the feed starts background scrapes that outlive the test."""
+    monkeypatch.setattr(discover_feed, "_kick_refresh", lambda key, plugin: None)
+
+
+def test_discover_feed_304_when_unchanged(client, no_scrapes):
     first = client.get("/api/discover/releases")
     tag = first.headers.get("ETag")
     assert first.status_code == 200 and tag
@@ -59,7 +72,7 @@ def test_discover_feed_304_when_unchanged(client):
     assert other.status_code == 200
 
 
-def test_discover_etag_survives_gzip(client):
+def test_discover_etag_survives_gzip(client, no_scrapes):
     first = client.get("/api/discover/releases", headers={"Accept-Encoding": "gzip"})
     tag = first.headers.get("ETag")
     again = client.get("/api/discover/releases",

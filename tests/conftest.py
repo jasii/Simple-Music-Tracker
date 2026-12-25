@@ -4,7 +4,9 @@ Each test gets its own empty database (a temp file), and the app is imported
 with SMT_NO_BACKGROUND=1 so no scheduler or warm-up thread starts. Both env
 vars must be set before anything under app/ is imported.
 """
+import ipaddress
 import os
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -15,6 +17,39 @@ os.environ.setdefault("SMT_DB_PATH", os.path.join(tempfile.mkdtemp(prefix="smt-b
 sys.path.insert(0, str(ROOT))
 
 import pytest  # noqa: E402
+import requests  # noqa: E402
+
+
+def _refuse(*args, **kwargs):
+    raise requests.ConnectionError("tests may not use the network")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def no_network():
+    """Any real outgoing request raises. Never undone: a background thread
+    still running after its test, or at exit, must not get out either."""
+    requests.Session.send = _refuse
+    try:
+        from curl_cffi import requests as cffi_requests
+    except ImportError:
+        pass
+    else:
+        cffi_requests.Session.request = _refuse
+        cffi_requests.AsyncSession.request = _refuse
+
+    connect = socket.create_connection
+
+    def loopback_only(address, *args, **kwargs):
+        host = address[0]
+        try:
+            local = host == "localhost" or ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            local = False
+        if not local:
+            raise OSError("tests may not use the network")
+        return connect(address, *args, **kwargs)
+
+    socket.create_connection = loopback_only
 
 
 @pytest.fixture(autouse=True)

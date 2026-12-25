@@ -17,14 +17,13 @@ def _json():
 def _code_ok():
     """None when the request carries the right setup code, else a response."""
     key = "setup:" + client_ip()
-    wait = auth.limiter.wait(key)
+    wait = auth.limiter.attempt(key)
     if wait:
         resp = jsonify({"error": f"Too many tries. Wait {wait} seconds.", "retry_after": wait})
         resp.status_code = 429
         resp.headers["Retry-After"] = str(wait)
         return resp
     if not setup.check_code(_json().get("code")):
-        auth.limiter.fail(key)
         auth.log.warning("setup code refused from %s", client_ip())
         return jsonify({"error": "That setup code isn't right."}), 403
     auth.limiter.clear(key)

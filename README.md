@@ -583,9 +583,11 @@ Settings > Security sets how people sign in:
   the database keeps only their hash. Settings > Security lists signed-in
   devices and signs any of them out. Changing the password signs out every
   other device.
-- **Guessing** is slowed down: after 5 wrong tries from one address or for
-  one username, each further try waits twice as long as the last, up to 15
-  minutes.
+- **Guessing** is slowed down: after 5 wrong tries from one address, each
+  further try waits twice as long as the last, up to 15 minutes. Wrong tries
+  for one username from all addresses together are only slowed after 50, and
+  never by more than 30 seconds, so nobody can lock you out by guessing. Old
+  failures fade, and a valid API token works while its address is waiting.
 - **API tokens** for scripts are made (and shown once) in Settings >
   Security, and sent as `Authorization: Bearer <token>`. `SMT_AUTH_TOKEN` in
   the environment also works as one. A token can use the whole API but can't

@@ -36,11 +36,10 @@ def attempt_login(form):
     ip_key = "ip:" + client_ip()
     remember = str(form.get("remember", "true")).lower() not in ("false", "0", "off", "")
     if mode == "token":
-        wait = auth.limiter.wait(ip_key)
+        wait = auth.limiter.attempt(ip_key)
         if wait:
             return {"error": f"Too many tries. Wait {wait} seconds.", "retry_after": wait}, 429
         if not auth.check_token(form.get("token") or ""):
-            auth.limiter.fail(ip_key)
             auth.log.warning("sign-in failed: access token from %s", client_ip())
             return {"error": "That token isn't right."}, 401
         auth.limiter.clear(ip_key)
@@ -48,16 +47,15 @@ def attempt_login(form):
     if not auth.password_allowed(mode):
         return {"error": "Password sign-in is turned off."}, 403
     username = (form.get("username") or "").strip()
-    user_key = "user:" + username.lower()
-    wait = auth.limiter.wait(ip_key, user_key)
+    keys = auth.login_keys(client_ip(), username)
+    wait = auth.limiter.attempt(*keys)
     if wait:
         return {"error": f"Too many tries. Wait {wait} seconds.", "retry_after": wait}, 429
     user = auth.verify_password(username, form.get("password") or "")
     if not user:
-        auth.limiter.fail(ip_key, user_key)
         auth.log.warning("sign-in failed: %r from %s", username[:64], client_ip())
         return {"error": _WRONG}, 401
-    auth.limiter.clear(ip_key, user_key)
+    auth.limiter.clear(*keys)
     return lambda resp: sign_in(resp, user, "password", remember)
 
 
@@ -203,14 +201,13 @@ def api_auth_password():
     user = auth.get_user(session["user_id"])
     data = _json()
     if user.get("password_hash"):
-        key = "user:" + user["username"].lower()
-        wait = auth.limiter.wait(key)
+        keys = auth.login_keys(client_ip(), user["username"])
+        wait = auth.limiter.attempt(*keys)
         if wait:
             return _too_many(wait)
         if not auth.verify_password(user["username"], data.get("current") or ""):
-            auth.limiter.fail(key)
             return jsonify({"error": "Your current password isn't right."}), 403
-        auth.limiter.clear(key)
+        auth.limiter.clear(*keys)
     try:
         auth.set_password(user["id"], data.get("new"))
     except ValueError as exc:

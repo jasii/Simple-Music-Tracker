@@ -147,8 +147,30 @@ def safe_next(value):
     return "/"
 
 
+_warned_shared_address = False
+
+
+def _warn_shared_address(ip):
+    """Say once that an unconfigured proxy makes every visitor look alike."""
+    global _warned_shared_address
+    if (_warned_shared_address or os.environ.get("SMT_TRUSTED_PROXIES")
+            or not request.headers.get("X-Forwarded-For")):
+        return
+    try:
+        private = ipaddress.ip_address(ip).is_private
+    except ValueError:
+        return
+    if private:
+        _warned_shared_address = True
+        auth.log.warning(
+            "X-Forwarded-For from %s is ignored, so all visitors through it share one "
+            "address for the guessing limit; set SMT_TRUSTED_PROXIES if it is your proxy", ip)
+
+
 def client_ip():
-    return request.remote_addr or ""
+    ip = request.remote_addr or ""
+    _warn_shared_address(ip)
+    return ip
 
 
 def cookie_name():
@@ -178,17 +200,19 @@ def _session():
     return auth.session_for(raw) if raw else None
 
 
-def _bearer_ok():
+def _bearer():
+    """(ok, wait) for the request's bearer token.
+
+    A valid token works while its address is limited, unless it is short
+    enough to guess; only bad ones are counted, and *wait* is their delay.
+    """
     header = request.headers.get("Authorization") or ""
     if not header.lower().startswith("bearer "):
-        return False
-    wait = auth.limiter.wait("ip:" + client_ip())
-    if wait:
-        return False
-    if auth.check_token(header[7:]):
-        return True
-    auth.limiter.fail("ip:" + client_ip())
-    return False
+        return False, 0
+    key = "ip:" + client_ip()
+    if auth.check_token(header[7:], strong_only=auth.limiter.limited(key)):
+        return True, 0
+    return False, auth.limiter.attempt(key)
 
 
 def sign_in(resp, user, method, remember=True):
@@ -218,9 +242,13 @@ def register(app):
         g.session = _session() if mode != "none" or request.path.startswith("/api/auth/") else None
         if mode == "none" or _open_route(request.path) or g.session:
             return None
-        if _bearer_ok():
+        ok, wait = _bearer()
+        if ok:
             g.via_token = True
             return None
+        if wait:
+            return (jsonify({"error": f"Too many tries. Wait {wait} seconds.", "retry_after": wait}),
+                    429, {"Retry-After": str(wait)})
         if mode == "setup" and request.path.startswith(_SETUP_PREFIX):
             return None
         if request.path.startswith("/api/") or request.path == "/art" or request.method != "GET":

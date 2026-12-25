@@ -422,13 +422,21 @@ def delete_token(token_id):
             conn.close()
 
 
-def check_token(raw):
-    """True when *raw* is ``SMT_AUTH_TOKEN`` or a stored API token."""
+# An SMT_AUTH_TOKEN this long can't be guessed; a shorter one may be a word
+# somebody chose, so it stays behind the guess limiter.
+STRONG_TOKEN = 32
+
+
+def check_token(raw, strong_only=False):
+    """True when *raw* is ``SMT_AUTH_TOKEN`` or a stored API token.
+
+    *strong_only* leaves out an ``SMT_AUTH_TOKEN`` short enough to guess.
+    """
     raw = (raw or "").strip()
     if not raw or len(raw) > 256:
         return False
     env = env_token()
-    if env and hmac.compare_digest(raw.encode(), env.encode()):
+    if env and not (strong_only and len(env) < STRONG_TOKEN) and hmac.compare_digest(raw.encode(), env.encode()):
         return True
     conn = db.get_connection()
     try:
@@ -454,35 +462,57 @@ def check_token(raw):
 
 FREE_FAILURES = 5
 MAX_WAIT = 15 * 60
+# A name alone is counted across every address, so anyone can add to it: it
+# gets far more room and a short wait, or they could lock the owner out.
+USER_FREE_FAILURES = 50
+USER_MAX_WAIT = 30
+
+
+def login_keys(ip, username):
+    """The limiter keys for a password guess."""
+    name = username.lower()
+    return f"pair:{ip} {name}", f"ip:{ip}", f"user:{name}"
 
 
 class Limiter:
-    """Failed attempts per key: a few free, then a wait that doubles.
+    """Failed attempts per key: a few free, then a wait that doubles. The
+    count halves for every MAX_WAIT without a failure.
 
     In memory: the app runs as one process, and a restart forgetting the
     counts costs an attacker a restart they can't cause.
     """
 
     def __init__(self):
-        self._fails = {}
+        self._fails = {}  # key -> (count, last failure, wait until)
         self._lock = threading.Lock()
 
-    def wait(self, *keys):
-        """Seconds until any of *keys* may try again (0 = now)."""
-        now = _now()
-        with self._lock:
-            return max([0] + [int(self._fails[k][1] - now) + 1 for k in keys
-                              if k in self._fails and self._fails[k][1] > now])
+    def attempt(self, *keys):
+        """Seconds to wait before any of *keys* may try; 0 = go ahead.
 
-    def fail(self, *keys):
+        Going ahead is counted as a failure at once, so parallel requests
+        can't all pass before one is counted. Call clear() on success.
+        """
         now = _now()
         with self._lock:
+            wait = max([0] + [int(self._fails[k][2] - now) + 1 for k in keys
+                              if k in self._fails and self._fails[k][2] > now])
+            if wait:
+                return wait
             if len(self._fails) > 10000:
                 self._fails = {k: v for k, v in self._fails.items() if v[1] > now - 86400}
             for k in keys:
-                count = self._fails.get(k, (0, 0))[0] + 1
-                until = now + min(MAX_WAIT, 2 ** (count - FREE_FAILURES)) if count >= FREE_FAILURES else 0
-                self._fails[k] = (count, until)
+                free, cap = ((USER_FREE_FAILURES, USER_MAX_WAIT) if k.startswith("user:")
+                             else (FREE_FAILURES, MAX_WAIT))
+                count, last, _ = self._fails.get(k, (0, now, 0))
+                count = (count >> int((now - last) // MAX_WAIT)) + 1
+                until = now + min(cap, 2 ** (count - free)) if count >= free else 0
+                self._fails[k] = (count, now, until)
+            return 0
+
+    def limited(self, key):
+        """True while *key* has to wait. Counts nothing."""
+        with self._lock:
+            return key in self._fails and self._fails[key][2] > _now()
 
     def clear(self, *keys):
         with self._lock:

@@ -1,11 +1,13 @@
 """Accounts, sessions, API tokens, guessing limits and sign-in modes."""
 import io
 import json
+import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from app import auth
+from app import access, auth
 
 PW = "correct horse battery"
 
@@ -225,3 +227,82 @@ def test_safe_next_refuses_other_sites():
     for bad in ("//evil.example", "/\\evil.example", "/\t/evil.example", "https://evil.example", None):
         assert safe_next(bad) == "/"
     assert safe_next("/artists?q=x") == "/artists?q=x"
+
+
+# --- guessing limits ----------------------------------------------------------
+
+ADDRESS_A = {"REMOTE_ADDR": "203.0.113.5"}
+ADDRESS_B = {"REMOTE_ADDR": "198.51.100.7"}
+
+
+@pytest.fixture()
+def clock(monkeypatch):
+    """auth._now() that only moves when the test says so."""
+    now = [auth._now()]
+    monkeypatch.setattr(auth, "_now", lambda: now[0])
+    return now
+
+
+def test_old_failures_decay(clock):
+    for _ in range(4):
+        assert auth.limiter.attempt("ip:x") == 0
+    clock[0] += 2 * auth.MAX_WAIT  # 4 halves twice, to 1
+    for _ in range(4):
+        assert auth.limiter.attempt("ip:x") == 0
+    assert auth.limiter.attempt("ip:x") > 0
+
+
+def test_parallel_attempts_cannot_all_pass(clock):
+    start = threading.Barrier(20)
+
+    def go(_):
+        start.wait()
+        return auth.limiter.attempt("ip:x")
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        waits = list(pool.map(go, range(20)))
+    assert waits.count(0) == auth.FREE_FAILURES
+
+
+def test_lockout_from_one_address_leaves_the_owner_in(client, owner, clock):
+    for _ in range(5):
+        resp = client.post("/api/auth/login", environ_base=ADDRESS_A,
+                           json={"username": "joseph", "password": "wrong wrong wrong"})
+        assert resp.status_code == 401
+    for address, status in ((ADDRESS_A, 429), (ADDRESS_B, 200)):
+        resp = client.post("/api/auth/login", environ_base=address,
+                           json={"username": "joseph", "password": PW})
+        assert resp.status_code == status
+
+
+def test_guesses_from_many_addresses_slow_the_name_briefly(clock):
+    waits = []
+    for n in range(200):
+        wait = auth.limiter.attempt(*auth.login_keys(f"192.0.2.{n}", "Joseph"))
+        waits.append(wait)
+        clock[0] += wait  # each guesser sits out the wait, then moves on
+    assert waits[:50] == [0] * 50
+    assert 0 < max(waits) <= auth.USER_MAX_WAIT + 1
+
+
+def test_valid_token_passes_while_the_address_is_limited(client, owner, clock, monkeypatch):
+    monkeypatch.setenv("SMT_AUTH_TOKEN", "env-token-value")
+    bad = {"Authorization": "Bearer nonsense"}
+    for _ in range(5):
+        assert client.get("/api/nav", headers=bad).status_code == 401
+    resp = client.get("/api/nav", headers=bad)
+    assert resp.status_code == 429 and int(resp.headers["Retry-After"]) >= 1
+    # Short enough to guess, so it waits like the rest; a long one doesn't.
+    short = {"Authorization": "Bearer env-token-value"}
+    assert client.get("/api/nav", headers=short).status_code == 429
+    monkeypatch.setenv("SMT_AUTH_TOKEN", "k" * 40)
+    assert client.get("/api/nav", headers={"Authorization": "Bearer " + "k" * 40}).status_code == 200
+
+
+def test_unbelieved_forwarded_for_is_warned_about_once(client, owner, monkeypatch, caplog):
+    monkeypatch.delenv("SMT_TRUSTED_PROXIES", raising=False)
+    monkeypatch.setattr(access, "_warned_shared_address", False)
+    for _ in range(2):
+        client.post("/api/auth/login", headers={"X-Forwarded-For": "203.0.113.9"},
+                    json={"username": "joseph", "password": PW})
+    assert sum("SMT_TRUSTED_PROXIES" in r.getMessage() for r in caplog.records) == 1
