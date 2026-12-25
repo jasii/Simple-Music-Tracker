@@ -27,6 +27,8 @@ _current = None      # the running job, same shape plus "started_at"
 _stop = False        # cancellation flag for the running job
 _results = {}        # key -> {"status", "message", "finished_at"}
 _worker = None
+# Longest wait before a failed scheduled scan is tried again.
+_RETRY_SECONDS = 3600
 # key -> callable(quick) that actually performs the scan. Registered by ensure_library_runners().
 _runners = {}
 
@@ -62,10 +64,24 @@ def due_libraries():
         hours = plugin.scan_interval_hours()
         if not hours:
             continue
-        last = db.library_stats(plugin.key)["last_scanned"] or 0
-        if (time.time() - float(last)) >= hours * 3600:
+        wait = hours * 3600
+        attempt = float(db.get_setting(f"library_last_attempt_{plugin.key}") or 0)
+        if attempt:
+            last = float(db.get_setting(f"library_last_finished_{plugin.key}") or 0)
+            if last < attempt:  # failed, or never got to the end
+                last, wait = attempt, min(wait, _RETRY_SECONDS)
+        else:  # not attempted since attempts were recorded
+            last = float(db.library_stats(plugin.key)["last_scanned"] or 0)
+        if (time.time() - last) >= wait:
             due.append(plugin.key)
     return due
+
+
+def _stamp(key, what):
+    """Remember when *key*'s scan last started ("attempt") or ended well."""
+    from . import db
+
+    db.set_setting(f"library_last_{what}_{key}", repr(time.time()))
 
 
 def should_stop():
@@ -173,10 +189,12 @@ def _run_next():
         _stop = False
     runner = _runners.get(job["key"])
     try:
+        _stamp(job["key"], "attempt")
         summary = runner["run"](job["quick"]) if runner else None
         if isinstance(summary, dict) and summary.get("error"):
             _record(job["key"], "error", str(summary["error"]))
         else:
+            _stamp(job["key"], "finished")
             _record(job["key"], "done", _summarise(summary))
             # A finished scan has just rewritten what's owned and in what
             # quality, so the missing/incomplete table is stale. Imported here,
@@ -191,6 +209,7 @@ def _run_next():
                 caught("a scan's result stands regardless")
                 pass
     except Cancelled:
+        _stamp(job["key"], "finished")  # stopped on purpose: don't retry early
         _record(job["key"], "cancelled", "Cancelled.")
     except Exception as exc:  # noqa: BLE001 - one bad scan must not kill the worker
         caught("one bad scan must not kill the worker")

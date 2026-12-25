@@ -1645,7 +1645,14 @@ def recompute_track_count(conn, artist_id):
     )
 
 
-def replace_library_owned(source, records, *, full=True):
+class EmptyScan(RuntimeError):
+    """A full scan found no albums where there were some."""
+
+    def __init__(self):
+        super().__init__("The library answered with no albums, so nothing was changed.")
+
+
+def replace_library_owned(source, records, *, full=True, allow_empty=False):
     """Apply a library scan for *source*. Returns the number of artists touched.
 
     *records* is a list of
@@ -1653,12 +1660,33 @@ def replace_library_owned(source, records, *, full=True):
     With *full* (the default) this source's owned rows and stats are cleared first
     so removals on the remote side propagate; otherwise counts are incremented
     (used by a quick filesystem sync of just the newly added files).
+
+    A full replace with no albums raises :class:`EmptyScan` if the source has
+    some: a server rebuilding its library answers that way. Pass *allow_empty*
+    when the user really is removing the library.
     """
+    records = list(records)
     touched = set()
+    cleared = set()
     with _write_lock:
         conn = get_connection()
         try:
             if full:
+                found = any(
+                    owned_album_key(alb.get("title"))
+                    for rec in records
+                    if not is_non_artist((rec.get("name") or "").strip())
+                    for alb in rec.get("albums", [])
+                )
+                if not found and not allow_empty and conn.execute(
+                        "SELECT 1 FROM owned_albums WHERE source = ? LIMIT 1",
+                        (source,)).fetchone():
+                    raise EmptyScan()
+                # Artists about to lose this source need their totals redone too.
+                cleared = {row["artist_id"] for row in conn.execute(
+                    "SELECT artist_id FROM owned_albums WHERE source = ? "
+                    "UNION SELECT artist_id FROM artist_library_stats WHERE source = ?",
+                    (source, source))}
                 conn.execute("DELETE FROM owned_albums WHERE source = ?", (source,))
                 conn.execute("DELETE FROM artist_library_stats WHERE source = ?", (source,))
             for rec in records:
@@ -1689,7 +1717,7 @@ def replace_library_owned(source, records, *, full=True):
                                tracks=alb.get("tracks"))
                 set_library_stat(conn, artist_id, source, rec.get("track_count"), increment=not full)
                 touched.add(artist_id)
-            for artist_id in touched:
+            for artist_id in touched | cleared:
                 recompute_track_count(conn, artist_id)
             conn.commit()
         finally:

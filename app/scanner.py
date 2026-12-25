@@ -325,6 +325,11 @@ def scan_directory(directory, quick=False):
                                     artists_found=len(seen_artists),
                                     message=f"scanning {root}")
 
+        # An unmounted share looks like an empty folder. Say so rather than
+        # report a good scan.
+        if not quick and not seen_artists and db.library_stats("filesystem")["albums"]:
+            raise db.EmptyScan()
+
         # Final flush of whatever is left.
         _flush(conn, running, increment=quick)
 
