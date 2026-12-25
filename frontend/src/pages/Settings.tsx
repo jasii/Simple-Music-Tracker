@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   LuBell,
@@ -59,13 +58,12 @@ export default function Settings() {
   // The open pane is reflected in the URL (?tab=discovery) so other pages can
   // deep-link straight to it.
   const [searchParams, setSearchParams] = useSearchParams();
-  const [section, setSection] = useState(() => resolveSection(searchParams.get("tab")));
+  const section = resolveSection(searchParams.get("tab"));
 
   function changeSection(next: string) {
     // A pane that holds its own state reloads it from the server when it's
     // opened again, so write whatever is queued before leaving it.
     void flushNow();
-    setSection(next);
     setSearchParams(next === DEFAULT_SECTION ? {} : { tab: next }, { replace: true });
   }
 

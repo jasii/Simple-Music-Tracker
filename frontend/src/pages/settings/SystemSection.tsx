@@ -8,6 +8,8 @@ import { Progress } from "../../components/ui/progress";
 import { Check, fmtAgo, fmtBytes, GroupHeading, Hint, Label, Legend, Nested, Section, SubHeading, Toggle } from "./shared";
 import type { SettingsProps } from "./shared";
 import { About } from "./About";
+import { useConfirmPassword } from "../../components/ConfirmPassword";
+import { authCall } from "../../lib/auth";
 
 // Artist pictures are served from disk; anything not yet fetched is downloaded
 // while a page waits for it, so this reports the gap and fills it.
@@ -132,6 +134,9 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
   const [backupSections, setBackupSections] = useState(new Set(["settings", "artists", "lists", "artwork"]));
   const [importSections, setImportSections] = useState(new Set(["settings", "artists", "lists", "artwork"]));
   const [importResult, setImportResult] = useState("");
+  const [noSecrets, setNoSecrets] = useState(false);
+  const [backupError, setBackupError] = useState("");
+  const { guard, dialog } = useConfirmPassword();
   const fileRef = useRef<HTMLInputElement>(null);
 
   function loadCacheStats() {
@@ -193,7 +198,13 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
   function downloadBackup() {
     const sections = Array.from(backupSections);
     if (!sections.length) return;
-    window.location.href = "/api/backup?sections=" + encodeURIComponent(sections.join(","));
+    const url = "/api/backup?sections=" + encodeURIComponent(sections.join(",")) + (noSecrets ? "&secrets=0" : "");
+    setBackupError("");
+    // Ask first: a refusal on the download itself would replace the page.
+    guard(async () => {
+      await authCall(url + "&check=1", "GET");
+      window.location.href = url;
+    }).catch((err) => setBackupError(err instanceof Error ? err.message : "Backup failed."));
   }
 
   function doImport() {
@@ -386,7 +397,19 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
             <Check key={v} checked={backupSections.has(v)} onChange={(c) => toggleSet(setBackupSections, v, c)}>{l}</Check>
           ))}
         </div>
-        <div className="my-3"><Button variant="outline" onClick={downloadBackup}>Download backup</Button></div>
+        {backupSections.has("settings") && (
+          <div className="mt-3">
+            {!noSecrets && (
+              <p className="mb-2 text-sm">This file contains your saved passwords and tokens. Keep it somewhere private.</p>
+            )}
+            <Toggle checked={noSecrets} onChange={setNoSecrets}>Leave out passwords and tokens</Toggle>
+          </div>
+        )}
+        <div className="my-3">
+          <Button variant="outline" onClick={downloadBackup}>Download backup</Button>
+          {backupError && <p role="alert" className="mt-2 text-sm text-destructive">{backupError}</p>}
+        </div>
+        {dialog}
 
         <Label htmlFor="backup-file">Restore from a backup file</Label>
         <div className="mt-1"><input ref={fileRef} id="backup-file" type="file" accept=".zip,application/zip,application/json,.json" /></div>

@@ -489,7 +489,7 @@ export const api = {
 
   settings: () => getJSON<Settings>("/api/settings"),
   saveSettings: (values: Record<string, string>) =>
-    postJSON<{ updated: Record<string, string> }>("/api/settings", values),
+    postJSON<{ updated: Record<string, string>; errors?: Record<string, string> }>("/api/settings", values),
   testWebhook: () => postJSON<{ ok: boolean; message: string }>("/api/webhook/test"),
   healthLastfmKey: () =>
     postJSON<{ ok: boolean; message: string }>("/api/health/lastfm-key"),

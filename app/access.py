@@ -121,9 +121,8 @@ def _host_allowed(name):
         pass
     if name and ("." not in name or name.endswith(_LOCAL_SUFFIXES)):
         return True
-    configured = [urlsplit(v).netloc for v in
-                  (db.get_setting(k) or "" for k in ("base_url", "app_base_url")) if v]
-    return bool(name) and name in {_hostname(h) for h in configured + extra}
+    configured = urlsplit(db.get_setting("base_url") or "").netloc
+    return bool(name) and name in {_hostname(h) for h in [configured] + extra}
 
 
 def _wrong_host(name):
@@ -213,6 +212,18 @@ def _bearer():
     if auth.check_token(header[7:], strong_only=auth.limiter.limited(key)):
         return True, 0
     return False, auth.limiter.attempt(key)
+
+
+def password_gate():
+    """A 403 response unless this request may do something sensitive: never
+    with an API token, and only after the password was typed again recently
+    where the account has one (app/auth.py)."""
+    if g.get("via_token"):
+        return jsonify({"error": "An API token can't do this. Sign in."}), 403
+    session = g.get("session")
+    if session and auth.confirmation_needed(session):
+        return jsonify({"error": "confirm_password"}), 403
+    return None
 
 
 def sign_in(resp, user, method, remember=True):

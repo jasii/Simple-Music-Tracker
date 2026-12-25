@@ -31,12 +31,14 @@ export function useSettingsForm() {
     setSaveResult("Saving...");
     return api
       .saveSettings(values)
-      .then(() => {
+      .then((r) => {
         // The Subsonic password is write-only: the server swaps it for a
         // token, so drop it from the form once it's gone through.
         if (values.subsonic_password) setForm((f) => ({ ...f, subsonic_password: "" }));
-        setSaveResult("Saved");
         if (savedTimer.current) clearTimeout(savedTimer.current);
+        // A refused value stays on show until the next change.
+        if (r.errors) return setSaveResult(Object.values(r.errors).join(" "));
+        setSaveResult("Saved");
         savedTimer.current = setTimeout(() => setSaveResult(""), 2000);
       })
       .catch(() => {

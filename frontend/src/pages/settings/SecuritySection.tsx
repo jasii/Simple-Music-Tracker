@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LuCopy, LuTrash2 } from "react-icons/lu";
+import { useConfirmPassword } from "../../components/ConfirmPassword";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { RadioGroup, RadioGroupItem } from "../../components/ui/radio-group";
@@ -153,14 +154,17 @@ function SignInMode({ state }: { state: AuthState }) {
   const qc = useQueryClient();
   const current = state.mode === "token" ? "" : state.mode;
   const ssoReady = state.oidc.configured && state.has_sso;
+  const { guard, dialog } = useConfirmPassword();
 
   async function choose(mode: string) {
     if (mode === current) return;
     if (mode === "none" && !window.confirm("Turn the login off? Anyone who can reach this app will be able to use it.")) return;
     setError("");
     try {
-      await authCall("/api/auth/mode", "POST", { mode });
-      await qc.invalidateQueries({ queryKey: AUTH_KEY });
+      await guard(async () => {
+        await authCall("/api/auth/mode", "POST", { mode });
+        await qc.invalidateQueries({ queryKey: AUTH_KEY });
+      });
     } catch (err) {
       setError(message(err));
     }
@@ -192,6 +196,7 @@ function SignInMode({ state }: { state: AuthState }) {
         <Hint>The single sign-on choices open up once SSO is set up and connected to your account below.</Hint>
       )}
       <ErrorLine text={error} />
+      {dialog}
     </Section>
   );
 }
@@ -269,14 +274,23 @@ function ApiTokens() {
   });
   const [name, setName] = useState("");
   const [made, setMade] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const { guard, dialog } = useConfirmPassword();
   const refresh = () => qc.invalidateQueries({ queryKey: ["auth", "tokens"] });
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    const r = await authCall<{ token: string }>("/api/auth/tokens", "POST", { name });
-    setMade(r.token);
-    setName("");
-    void refresh();
+    setError("");
+    try {
+      await guard(async () => {
+        const r = await authCall<{ token: string }>("/api/auth/tokens", "POST", { name });
+        setMade(r.token);
+        setName("");
+        void refresh();
+      });
+    } catch (err) {
+      setError(message(err));
+    }
   }
 
   return (
@@ -320,6 +334,8 @@ function ApiTokens() {
         <Input aria-label="Token name" placeholder="Name, e.g. Home Assistant" value={name} onChange={(e) => setName(e.target.value)} />
         <Button type="submit" variant="outline">Create</Button>
       </form>
+      <ErrorLine text={error} />
+      {dialog}
     </Section>
   );
 }
@@ -332,7 +348,7 @@ function Address({ get, set }: SettingsProps) {
       <Input id="base_url" placeholder="https://music.example.com" value={get("base_url")}
         onChange={(e) => set("base_url", e.target.value.trim())} />
       <Hint more={<>Behind a reverse proxy, also set <code>SMT_TRUSTED_PROXIES=1</code> (one proxy) so the app believes the address and visitor IP the proxy passes on. Without it those headers are ignored, because anyone could send them.</>}>
-        Used for the single sign-on return address. Blank uses whatever address each visit came in on.
+        Used for single sign-on, calendar links and links in notifications. Blank uses whatever address each visit came in on, and sends notifications without links.
       </Hint>
     </Section>
   );

@@ -6,6 +6,7 @@ import hashlib
 import os
 import secrets
 import time
+from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
@@ -48,6 +49,7 @@ PAGE_DEFS = {
 }
 PAGE_KEYS = list(PAGE_DEFS)
 DEFAULT_HOME = "upcoming"
+_BAD_ADDRESS = "Enter the address as http://host or https://host, with an optional port and path."
 
 
 def _ordered_subset(value, keys):
@@ -61,6 +63,18 @@ def _ordered_subset(value, keys):
         if key not in ordered:
             ordered.append(key)
     return ordered
+
+
+def _valid_address(value):
+    """True for "http(s)://host[:port][/path]"."""
+    if any(c.isspace() for c in value) or "?" in value or "#" in value:
+        return False
+    try:
+        parts = urlsplit(value)
+        parts.port  # noqa: B018 - raises on a port that isn't a number
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
 
 
 def normalize_nav_order(value):
@@ -85,6 +99,12 @@ def api_settings():
     payload = request.get_json(silent=True)
     if payload is None:
         payload = request.form.to_dict()
+    # Notifications used to have its own name for the app's address.
+    if "app_base_url" in payload:
+        payload = dict(payload)
+        old_address = payload.pop("app_base_url")
+        payload.setdefault("base_url", old_address)
+    errors = {}
     allowed = settings_keys.writable()
     secret = secrets_policy.secret_keys()
     updated = {}
@@ -117,8 +137,11 @@ def api_settings():
             value = db.normalize_monitor_types(value)
         elif key == "discography_autohide":
             value = ",".join(db.clean_types(value))
-        elif key == "home_page":
-            value = value if value in PAGE_DEFS else DEFAULT_HOME
+        elif key == "base_url":
+            value = str(value or "").strip().rstrip("/")
+            if value and not _valid_address(value):
+                errors[key] = _BAD_ADDRESS
+                continue
         elif key == "nav_order":
             value = ",".join(normalize_nav_order(value))
         elif key == "nav_hidden":
@@ -174,7 +197,7 @@ def api_settings():
     if "lastfm_api_key" in writes:
         # A new key may have Pro; let lookups try again.
         lastfm._set_pro_required(False)
-    return jsonify({"updated": updated})
+    return jsonify({"updated": updated, **({"errors": errors} if errors else {})})
 
 
 @bp.route("/api/webhook/test", methods=["POST"])
@@ -324,7 +347,7 @@ def api_nav():
     """Bootstrap config for the SPA: ordered nav items, home page, theme.
 
     Reuses normalize_nav_order so the navigation honours the same Settings
-    (nav_order / nav_hidden / home) the server templates used to.
+    (nav_order / nav_hidden) the server templates used to.
     """
     order = normalize_nav_order(db.get_setting("nav_order"))
     hidden_keys = set((db.get_setting("nav_hidden") or "").split(","))

@@ -35,7 +35,7 @@ def count():
 
 def base_url():
     """The app's public address for links in messages, or '' when unset."""
-    return (db.get_setting("app_base_url") or "").strip().rstrip("/")
+    return (db.get_setting("base_url") or "").strip().rstrip("/")
 
 
 def _slot():

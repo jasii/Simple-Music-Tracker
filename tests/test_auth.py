@@ -24,6 +24,10 @@ def _login(client, username="joseph", password=PW, **extra):
     return client.post("/api/auth/login", json={"username": username, "password": password, **extra})
 
 
+def _confirm(client):
+    assert client.post("/api/auth/confirm", json={"password": PW}).status_code == 200
+
+
 def _cookie(client):
     found = client.get_cookie(auth.COOKIE)
     return found.value if found else None
@@ -91,6 +95,7 @@ def test_bearer_tokens(client, owner, monkeypatch):
     monkeypatch.setenv("SMT_AUTH_TOKEN", "env-token-value")
     assert client.get("/api/nav", headers={"Authorization": "Bearer env-token-value"}).status_code == 200
     _login(client)
+    _confirm(client)
     made = client.post("/api/auth/tokens", json={"name": "script"}).get_json()
     client.post("/api/auth/logout")
     header = {"Authorization": "Bearer " + made["token"]}
@@ -179,6 +184,7 @@ def test_sign_in_settings_are_protected(client, db, owner):
 
 def test_backup_carries_no_sign_in(client, db, owner):
     _login(client)
+    _confirm(client)
     client.post("/api/auth/tokens", json={"name": "script"})
     resp = client.get("/api/backup")
     z = zipfile.ZipFile(io.BytesIO(resp.data))
@@ -193,6 +199,7 @@ def test_backup_carries_no_sign_in(client, db, owner):
 
 def test_mode_change_rules(client, db, owner):
     _login(client)
+    _confirm(client)
     assert client.post("/api/auth/mode", json={"mode": "oidc"}).status_code == 400
     assert client.post("/api/auth/mode", json={"mode": "bogus"}).status_code == 400
     assert client.post("/api/auth/mode", json={"mode": "none"}).status_code == 200

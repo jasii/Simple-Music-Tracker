@@ -472,8 +472,6 @@ DEFAULT_SETTINGS = {
     "discover_digest_day": "4",       # 0 = Monday ... 4 = Friday
     "discover_digest_time": "09:00",
     "discover_digest_count": "10",
-    # This app's public address, for links in notifications. Blank = none.
-    "app_base_url": "",
     # Send a saved release to the download client on its release day.
     "wishlist_autograb": "false",
     "discover_lastfm_enabled": "true",      # show the Last.fm source on Discover
@@ -500,8 +498,9 @@ DEFAULT_SETTINGS = {
     "setup_complete": "",
     # Wizard step to resume at.
     "setup_step": "",
-    # Address the app is reached at, e.g. https://music.example.com. Blank =
-    # the address each request came in on. Used for the SSO redirect.
+    # Address the app is reached at, e.g. https://music.example.com. Used for
+    # the SSO redirect, links in notifications and calendars. Blank = the
+    # address each request came in on, and no links in notifications.
     "base_url": "",
     "webhook_headers": "",          # JSON object, one per line "Key: Value" also accepted
     "webhook_template": "",         # JSON body template, blank = built-in default
@@ -567,7 +566,6 @@ DEFAULT_SETTINGS = {
     "store_miss_days": "7",
     "store_marker_days": "30",
     "store_scrobble_hours": "6",
-    "home_page": "upcoming",                # which page '/' opens (Upcoming on first run)
     "nav_order": "artists,following,upcoming,discover,ignored,settings",
     "nav_hidden": "",                       # comma separated list of hidden nav pages
     "prefer_album_artist": "true",          # use the album-artist tag before the track artist
@@ -775,6 +773,29 @@ def _migrate(conn):
         have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         if "scan_id" not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN scan_id INTEGER")
+
+    # Until when a session that re-entered its password counts as confirmed.
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
+    if "confirmed_until" not in have:
+        conn.execute("ALTER TABLE sessions ADD COLUMN confirmed_until REAL")
+
+    _merge_app_address(conn)
+    # Stored and validated, never read: the menu order decides the first page.
+    conn.execute("DELETE FROM settings WHERE key = 'home_page'")
+
+
+def _merge_app_address(conn):
+    """Notifications had its own "app_base_url" for what "base_url" holds."""
+    old = conn.execute("SELECT value FROM settings WHERE key = 'app_base_url'").fetchone()
+    if old is None:
+        return
+    if (old["value"] or "").strip():
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('base_url', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value "
+            "WHERE TRIM(COALESCE(settings.value, '')) = ''",
+            (old["value"].strip(),))
+    conn.execute("DELETE FROM settings WHERE key = 'app_base_url'")
 
 
 # The discovery sources that exist, so cached rows from any other can go.
@@ -2483,14 +2504,18 @@ def _insert_row(conn, table, columns, row):
     )
 
 
-def export_settings():
+def export_settings(include_secrets=True):
     """Stored settings (the 'settings' backup section).
 
     Only what a restore accepts: sign-in settings and internal flags stay out.
+    Without secrets their keys are left out entirely, so a restore keeps the
+    ones already saved.
     """
-    from . import settings_keys
+    from . import secrets_policy, settings_keys
 
     keys = settings_keys.restorable()
+    if not include_secrets:
+        keys -= secrets_policy.secret_keys()
     conn = get_connection()
     try:
         return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")
@@ -2609,6 +2634,12 @@ def _check_settings(settings):
     if not isinstance(settings, dict) or not all(map(_scalar, settings.values())):
         raise ValueError("the backup's settings are not readable")
     keys = settings_keys.restorable()
+    settings = dict(settings)
+    # Older backups: a setting that is gone, and the address's other name.
+    settings.pop("home_page", None)
+    old_address = settings.pop("app_base_url", None)
+    if old_address and not settings.get("base_url"):
+        settings["base_url"] = old_address
     keep = {k: None if v is None else str(v) for k, v in settings.items() if k in keys}
     return keep, sorted(str(k) for k in settings if k not in keys)
 

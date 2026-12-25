@@ -59,6 +59,8 @@ SHORT_IDLE = 12 * 3600
 ABSOLUTE = 90 * 86400
 # last_seen_at is written at most this often per session.
 TOUCH_EVERY = 60
+# How long re-entering the password covers sensitive actions.
+CONFIRM_FOR = 10 * 60
 
 COOKIE = "smt_session"
 SECURE_COOKIE = "__Host-smt_session"
@@ -335,6 +337,33 @@ def session_for(raw):
             finally:
                 conn.close()
     return session
+
+
+def confirm_session(session_id):
+    """Note that this session's owner has just typed their password again."""
+    with db._write_lock:
+        conn = db.get_connection()
+        try:
+            conn.execute("UPDATE sessions SET confirmed_until = ? WHERE id = ?",
+                         (_now() + CONFIRM_FOR, session_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def confirmation_needed(session):
+    """True when *session* has to type the password before a sensitive action.
+
+    Only where there is a password to type: not with the login off, not with
+    passwords turned off (single sign-on only), and not for an account that
+    never had one.
+    """
+    if mode() in ("none", "oidc"):
+        return False
+    user = get_user(session["user_id"])
+    if not user or not user.get("password_hash"):
+        return False
+    return (session.get("confirmed_until") or 0) <= _now()
 
 
 def list_sessions(user_id):

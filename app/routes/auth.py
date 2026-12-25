@@ -4,7 +4,7 @@ the sign-in mode. The rules themselves live in app/auth.py."""
 from flask import Blueprint, g, jsonify, request
 
 from .. import auth, db
-from ..access import clear_session_cookie, client_ip, sign_in
+from ..access import clear_session_cookie, client_ip, password_gate, sign_in
 
 bp = Blueprint("auth", __name__)
 
@@ -133,6 +133,25 @@ def api_auth_logout():
     return end_session(jsonify({"ok": True}))
 
 
+@bp.route("/api/auth/confirm", methods=["POST"])
+def api_auth_confirm():
+    """Type the password again before a sensitive action."""
+    denied = _need_user()
+    if denied:
+        return denied
+    user = auth.get_user(g.session["user_id"])
+    keys = auth.login_keys(client_ip(), user["username"])
+    wait = auth.limiter.attempt(*keys)
+    if wait:
+        return _too_many(wait)
+    if not auth.verify_password(user["username"], _json().get("password") or ""):
+        auth.log.warning("password confirmation failed: %s from %s", user["username"], client_ip())
+        return jsonify({"error": "Your password isn't right."}), 403
+    auth.limiter.clear(*keys)
+    auth.confirm_session(g.session["id"])
+    return jsonify({"ok": True})
+
+
 @bp.route("/api/auth/account", methods=["POST"])
 def api_auth_account():
     """Make the owner account on an install that has none (or rename the
@@ -200,7 +219,10 @@ def api_auth_password():
     session = g.session
     user = auth.get_user(session["user_id"])
     data = _json()
-    if user.get("password_hash"):
+    # The current password, sent along, is as good as confirming first.
+    if user.get("password_hash") and (data.get("current") or auth.confirmation_needed(session)):
+        if not data.get("current"):
+            return jsonify({"error": "confirm_password"}), 403
         keys = auth.login_keys(client_ip(), user["username"])
         wait = auth.limiter.attempt(*keys)
         if wait:
@@ -252,6 +274,9 @@ def api_auth_tokens():
     if denied:
         return denied
     if request.method == "POST":
+        denied = password_gate()
+        if denied:
+            return denied
         tid, raw = auth.create_token(_json().get("name"))
         return jsonify({"id": tid, "token": raw})
     return jsonify({"tokens": auth.list_tokens(), "env_token": bool(auth.env_token())})
@@ -279,6 +304,10 @@ def api_auth_mode():
     want = (_json().get("mode") or "").strip()
     if want not in auth.SETTABLE_MODES:
         return jsonify({"error": "Unknown sign-in mode."}), 400
+    if want == "none":
+        denied = password_gate()
+        if denied:
+            return denied
     session = g.get("session")
     user = auth.get_user(session["user_id"]) if session else auth.first_user()
     if want in ("local", "local+oidc") and not (user and user.get("password_hash")):

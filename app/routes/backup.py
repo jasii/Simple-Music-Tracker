@@ -26,6 +26,7 @@ from .. import (
     lastfm,
     maintenance,
 )
+from ..access import password_gate
 
 bp = Blueprint("backup", __name__)
 
@@ -48,9 +49,22 @@ def api_backup():
     - artists:  artist information (artists + tracked releases)
     - lists:    Wanted, Discover ignores, not interested, album matches, heard
     - artwork:  the cached album-art/artist-image files on disk
+
+    ``secrets=0`` leaves passwords and tokens out of the settings; with them
+    in, the password has to be confirmed first. ``check=1`` only answers
+    whether the download would be allowed, so the page can ask before it
+    navigates to the file.
     """
     requested = (request.args.get("sections") or "").strip()
     sections = [s for s in requested.split(",") if s in BACKUP_SECTIONS] or list(BACKUP_SECTIONS)
+
+    include_secrets = request.args.get("secrets") != "0"
+    if "settings" in sections and include_secrets:
+        denied = password_gate()
+        if denied:
+            return denied
+    if request.args.get("check"):
+        return jsonify({"ok": True})
 
     # Built in a temp file, not memory: with artwork a backup runs to
     # hundreds of MB. The file has no name on disk and goes away when the
@@ -63,7 +77,7 @@ def api_backup():
             "sections": sections,
         }))
         if "settings" in sections:
-            z.writestr("settings.json", json.dumps(db.export_settings()))
+            z.writestr("settings.json", json.dumps(db.export_settings(include_secrets)))
         if "artists" in sections:
             z.writestr("artists.json", json.dumps(db.export_artists()))
         if "lists" in sections:

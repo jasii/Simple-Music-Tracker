@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { api } from "../../api";
 import type { NavConfig } from "../../types";
 import { Alert, AlertDescription } from "../../components/ui/alert";
@@ -100,17 +101,12 @@ function DigestSection({ get, set }: Pick<SettingsProps, "get" | "set">) {
           />
         </div>
       </div>
-      <Label htmlFor="app_base_url">This app's address</Label>
-      <Input
-        id="app_base_url"
-        placeholder="https://music.example.com"
-        value={get("app_base_url")}
-        onChange={(e) => set("app_base_url", e.target.value)}
-      />
-      <Hint>
-        Where you open the app from. Messages link back to it (the digest to Discover, a
-        Wanted album to its album page); leave blank for no links.
-      </Hint>
+      <p className="my-3 text-sm text-muted-foreground">
+        {get("base_url")
+          ? <>Messages link back to <span className="break-all text-foreground">{get("base_url")}</span>. </>
+          : "No app address is set, so messages carry no links. "}
+        <Link className="underline" to="/settings?tab=security">Change it under Security</Link>.
+      </p>
       {preview && preview.subscribers === 0 && (
         <Alert className="mb-3">
           <AlertDescription>

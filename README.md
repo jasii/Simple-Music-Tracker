@@ -479,7 +479,7 @@ Everything the UI does goes through the JSON API. The most useful endpoints:
 | POST | `/api/scan` | Scan the music folder. Body `{"quick": true}` for only added/changed files. |
 | POST | `/api/refresh` | Refresh all followed artists. |
 | GET/POST | `/api/settings` | Read or update settings. |
-| GET  | `/api/backup` | Download a ZIP backup. `?sections=settings,artists,artwork` (default all). |
+| GET  | `/api/backup` | Download a ZIP backup. `?sections=settings,artists,artwork` (default all). `&secrets=0` leaves out passwords and tokens; with them in, a signed-in password account must confirm first (`POST /api/auth/confirm`), and API tokens are refused. |
 | POST | `/api/import` | Restore from a backup (multipart `file`). ZIP or legacy JSON. |
 | GET  | `/calendar/<token>.ics` | The private calendar feed (the link is under Settings > Maintenance). |
 | POST | `/api/webhook/test` | Fire a sample webhook. |

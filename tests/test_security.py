@@ -182,9 +182,8 @@ def test_refused_host_is_escaped(client):
     assert "<script>" not in body
 
 
-@pytest.mark.parametrize("key", ["base_url", "app_base_url"])
-def test_configured_address_is_allowed(client, db, key):
-    db.set_setting(key, "https://Music.example.com:8443/smt")
+def test_configured_address_is_allowed(client, db):
+    db.set_setting("base_url", "https://Music.example.com:8443/smt")
     assert _get_as(client, "music.example.com").status_code == 200
     assert _get_as(client, "other.example.com").status_code == 421
 

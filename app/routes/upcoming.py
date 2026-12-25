@@ -14,6 +14,7 @@ from flask import (
 from .. import (
     calendar_feed,
     db,
+    digest,
     hype,
 )
 from ..log import caught
@@ -21,6 +22,11 @@ from ..discover_feed import _discover_history_months, _months_ago
 from ..upcoming import WINDOWS, _apply_art_overrides, _dated_item, _query_upcoming, _timeline_key, upcoming_between
 
 bp = Blueprint("upcoming", __name__)
+
+
+def _app_address():
+    """The configured app address, else the one this request came in on."""
+    return digest.base_url() or request.url_root.rstrip("/")
 
 
 @bp.route("/api/upcoming")
@@ -152,7 +158,7 @@ def api_upcoming_playlist_state():
 def api_calendar_info():
     """The subscribe URL for the release calendar (token generated on demand)."""
     return jsonify({
-        "url": request.url_root.rstrip("/") + "/calendar/" + calendar_feed.token() + ".ics",
+        "url": _app_address() + "/calendar/" + calendar_feed.token() + ".ics",
     })
 
 
@@ -161,7 +167,7 @@ def api_calendar_reset():
     """Issue a new token, breaking every existing subscription."""
     token = calendar_feed.reset_token()
     return jsonify({
-        "url": request.url_root.rstrip("/") + "/calendar/" + token + ".ics",
+        "url": _app_address() + "/calendar/" + token + ".ics",
     })
 
 
@@ -171,7 +177,7 @@ def calendar_ics(token):
     expected = calendar_feed.token(create=False)
     if not expected or not secrets.compare_digest(token.encode(), expected.encode()):
         abort(404)
-    body = calendar_feed.build(base_url=request.url_root.rstrip("/"))
+    body = calendar_feed.build(base_url=_app_address())
     return current_app.response_class(
         body,
         mimetype="text/calendar",
