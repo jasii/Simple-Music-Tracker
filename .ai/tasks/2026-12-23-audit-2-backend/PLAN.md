@@ -28,12 +28,12 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| b1 | Cache races and missing indexes | `app/db.py`, `app/auth.py` | - | building | audit2-b1 |
+| b1 | Cache races and missing indexes | `app/db.py`, `app/auth.py` | - | checking | audit2-b1 |
 | b2 | Partial release dates | `app/dates.py` (new), `app/upcoming.py`, `app/tracker.py`, `app/calendar_feed.py`, `app/grabber.py`, `app/db.py` | b1 | todo | |
 | b3 | Scheduler and Wanted retries | `app/scheduler.py`, `app/wishlist.py`, `app/discover_feed.py` | b2 | todo | |
 | b4 | Notifications and automatic grabs | `app/tracker.py`, `app/grabber.py`, `app/plugins/notifier/__init__.py` | b3 | todo | |
-| b5 | Download jobs and slskd | `app/downloads.py`, `app/plugins/downloader/slskd.py` | - | building | audit2-b5 |
-| b6 | Library scanner | `app/scanner.py`, `app/scans.py` | - | building | audit2-b6 |
+| b5 | Download jobs and slskd | `app/downloads.py`, `app/plugins/downloader/slskd.py` | - | checking | audit2-b5 |
+| b6 | Library scanner | `app/scanner.py`, `app/scans.py` | - | checking | audit2-b6 |
 | b7 | Merge, add and unfollow artists | `app/db.py`, `app/routes/artists_add.py`, `app/maintenance.py` | b2, b6 | todo | |
 | b8 | Missing-albums table | `app/gaps.py`, `app/routes/library.py` | b7 | todo | |
 | b9 | Name matching and MusicBrainz lookups | `app/names.py`, `app/album.py`, `app/musicbrainz.py`, `app/scanner.py`, `app/tracker.py` | b4, b6 | todo | |
@@ -263,3 +263,4 @@ Each has a default, so building can start without an answer.
 
 - 2026-12-23 planning: written from the audit of `cd634e2`.
 - 2026-12-25 15:33 building: phase 1 merged and pushed
+- 2026-12-25 15:37 b1, b5, b6 built; checkers running
