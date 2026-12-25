@@ -25,8 +25,8 @@ _MAX_BYTES = 10 * 1024 * 1024  # 10 MB ceiling per image
 # Cover Art Archive 404s take seconds each; without this every page view
 # re-pays that cost for every release-group that has no front image.
 _NEG_TTL = 3 * 86400
-_locks = {}
-_locks_guard = threading.Lock()
+# A fixed set, shared by hash: one lock per image ever fetched never ends.
+_locks = [threading.Lock() for _ in range(64)]
 
 
 def art_dir():
@@ -100,11 +100,7 @@ def _mark_miss(key):
 
 
 def _lock_for(key):
-    with _locks_guard:
-        lock = _locks.get(key)
-        if lock is None:
-            lock = _locks[key] = threading.Lock()
-        return lock
+    return _locks[hash(key) % len(_locks)]
 
 
 def sniff(first_bytes):

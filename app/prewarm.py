@@ -17,12 +17,12 @@ Politeness: one release at a time, a short pause after each one that had to
 go to the network, cached releases passed over for free, one run at a time.
 """
 
-import threading
 import time
 from datetime import date, timedelta
 
 from . import album as album_detail
 from . import critics, db, metadata, playable, ratelimit, savedaudio, similar, topartists
+from .jobs import Job
 from .log import caught
 
 # How far past today releases count as "this month".
@@ -38,29 +38,12 @@ TOP_TRACKS = 10
 # The last finished run, for the settings page.
 _LAST_KEY = "prewarm:last"
 
-_state = {"running": False, "done": 0, "total": 0, "current": "",
-          "playable": 0, "fallback": 0, "silent": 0, "saved": 0, "message": ""}
-_state_lock = threading.Lock()
-_run_lock = threading.Lock()
-
-
-def _set(**kw):
-    with _state_lock:
-        _state.update(kw)
-
-
-def _bump(key):
-    with _state_lock:
-        _state[key] += 1
-
-
-def _snapshot():
-    with _state_lock:
-        return dict(_state)
+_job = Job(done=0, total=0, current="", playable=0, fallback=0, silent=0,
+           saved=0, message="")
 
 
 def get_state():
-    state = _snapshot()
+    state = _job.get_state()
     state["enabled"] = enabled()
     state["last"] = db.get_json_cache(_LAST_KEY)
     state["disk"] = savedaudio.stats()
@@ -80,7 +63,7 @@ def running():
     audio_lookups_paused in app/tracks.py): the pre-load is already spending
     the catalogues' request budgets, and it's finding the same things.
     """
-    return _run_lock.locked()
+    return _job.get_state()["running"]
 
 
 def _week_start(today):
@@ -174,7 +157,7 @@ def _save(fn, *args):
     """Keep one sample on disk (see app/savedaudio.py), counting new files."""
     try:
         if fn(*args):
-            _bump("saved")
+            _job.add("saved")
     except Exception:  # noqa: BLE001 - a file that won't save isn't the release
         caught("a file that won't save isn't the release", expected=True)
         pass
@@ -223,7 +206,7 @@ def warm_release(artist, title, mbid=None, songs=None):
     return "fallback" if any(t.get("stream") for t in top) else "silent"
 
 
-def _run():
+def _run(stop):
     # What the For you ranking reads: your plays, and critic scores.
     try:
         topartists.top_artists("overall", 1000)
@@ -234,60 +217,44 @@ def _run():
     todo = releases()
     # Files deleted from the folder by hand stop counting.
     savedaudio.reconcile()
-    _set(running=True, done=0, total=len(todo), current="", playable=0,
+    _job.set(done=0, total=len(todo), current="", playable=0,
          fallback=0, silent=0, saved=0, message="")
     stopped = False
-    try:
-        for artist, title, mbid, songs in todo:
-            if not _snapshot()["running"]:  # stopped from the UI
-                stopped = True
-                break
-            _set(current=f"{artist} - {title}")
-            began = time.time()
-            try:
-                _bump(warm_release(artist, title, mbid, songs))
-            except Exception:  # noqa: BLE001 - one bad release isn't the run
-                caught("one bad release isn't the run", expected=True)
-                _bump("silent")
-            _bump("done")
-            # Answered from the cache in no time: nothing was asked of anyone.
-            if time.time() - began > _CACHED_S:
-                time.sleep(_RELEASE_GAP)
-        state = _snapshot()
-        summary = (f"{state['playable']} releases play from their own tracks, "
-                   f"{state['fallback']} from the artist's top tracks, "
-                   f"{state['silent']} have nothing to play, "
-                   f"{state['saved']} new previews saved")
-        _set(running=False, current="",
-             message=("Stopped" if stopped else "Done") +
-                     f" ({state['done']} of {state['total']}): {summary}.")
-        if not stopped:
-            db.set_json_cache(_LAST_KEY, {
-                "finished_at": time.time(), "total": state["total"],
-                "playable": state["playable"], "fallback": state["fallback"],
-                "silent": state["silent"], "saved": state["saved"],
-            })
-    except Exception as exc:  # noqa: BLE001
-        caught("pre-load run failed")
-        _set(running=False, current="", message=f"Failed: {exc}")
+    for artist, title, mbid, songs in todo:
+        if stop.is_set():  # stopped from the UI
+            stopped = True
+            break
+        _job.set(current=f"{artist} - {title}")
+        began = time.time()
+        try:
+            _job.add(warm_release(artist, title, mbid, songs))
+        except Exception:  # noqa: BLE001 - one bad release isn't the run
+            caught("one bad release isn't the run", expected=True)
+            _job.add("silent")
+        _job.add("done")
+        # Answered from the cache in no time: nothing was asked of anyone.
+        if time.time() - began > _CACHED_S:
+            time.sleep(_RELEASE_GAP)
+    state = _job.get_state()
+    summary = (f"{state['playable']} releases play from their own tracks, "
+               f"{state['fallback']} from the artist's top tracks, "
+               f"{state['silent']} have nothing to play, "
+               f"{state['saved']} new previews saved")
+    _job.set(message=("Stopped" if stopped else "Done") +
+             f" ({state['done']} of {state['total']}): {summary}.")
+    if not stopped:
+        db.set_json_cache(_LAST_KEY, {
+            "finished_at": time.time(), "total": state["total"],
+            "playable": state["playable"], "fallback": state["fallback"],
+            "silent": state["silent"], "saved": state["saved"],
+        })
 
 
 def start():
     """Start a run in a daemon thread. Returns False if one is running."""
-    if not _run_lock.acquire(blocking=False):
-        return False
-
-    def runner():
-        try:
-            _run()
-        finally:
-            _run_lock.release()
-
-    _set(running=True, message="")
-    threading.Thread(target=runner, daemon=True).start()
-    return True
+    return _job.start(_run, failed="pre-load run failed", message="")
 
 
 def stop():
     """Ask a running pre-load to stop after the current release."""
-    _set(running=False)
+    _job.stop()

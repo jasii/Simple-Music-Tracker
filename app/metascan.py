@@ -12,10 +12,10 @@ lookup per artist per missing field and a library of a few thousand artists
 takes minutes, not seconds.
 """
 
-import threading
 import time
 
 from . import artreview, artwork, db, metadata
+from .jobs import Job
 from .log import caught
 
 # What can be missing, in the order the UI lists it: (key, column, label).
@@ -29,20 +29,12 @@ KINDS = (
 # seen, and there are thousands of them.
 _SCOPE = "subscription IN ('subscribed', 'notify') AND ignored = 0"
 
-_state = {"running": False, "done": 0, "total": 0, "images": 0, "bios": 0,
-          "genres": 0, "message": "", "cancelling": False}
-_lock = threading.Lock()
-_run_lock = threading.Lock()
-
-
-def _set(**kw):
-    with _lock:
-        _state.update(kw)
+_job = Job(done=0, total=0, images=0, bios=0, genres=0, message="",
+           cancelling=False)
 
 
 def get_state():
-    with _lock:
-        return dict(_state)
+    return _job.get_state()
 
 
 def _suspect_images(conn):
@@ -159,28 +151,30 @@ def _write(artist, found, wanted, needs_image):
     return filled
 
 
-def _run(wanted):
+def _run(stop, wanted):
     conn = db.get_connection()
     try:
         artists = _pending(conn, wanted)
     finally:
         conn.close()
-    _set(running=True, cancelling=False, done=0, total=len(artists),
-         images=0, bios=0, genres=0, message="")
+    _job.set(total=len(artists), message="")
     try:
         for artist in artists:
-            if get_state()["cancelling"]:
+            if stop.is_set():
                 break
             # One download attempt on the stored photo settles whether it is
             # artwork or just a URL; it lands in the image cache either way.
-            needs_image = "images" in wanted and not artwork.usable(
-                artist["image_url"])
+            # Only a confirmed miss: a host that is down for the moment says
+            # nothing about a photo that may well be a good one.
+            url = artist["image_url"]
+            needs_image = "images" in wanted and (
+                not url or (not artwork.usable(url) and artwork.broken(url)))
             other_gaps = any(
                 not artist[column] for key, column, _l in KINDS
                 if key in wanted and key != "images"
             )
             if not needs_image and not other_gaps:
-                _set(done=get_state()["done"] + 1)
+                _job.add("done")
                 continue
             try:
                 found = metadata.artist_info(artist["name"], artist_id=artist["id"])
@@ -194,16 +188,16 @@ def _run(wanted):
                 caught("one bad artist isn't the run")
                 found = {}
             for kind in _write(artist, found, wanted, needs_image):
-                _set(**{kind: get_state()[kind] + 1})
-            _set(done=get_state()["done"] + 1)
+                _job.add(kind)
+            _job.add("done")
     finally:
         if "images" in wanted:
             artreview.mark_pass_done(time.time())
         state = get_state()
-        _set(running=False, cancelling=False, message=(
+        _job.set(cancelling=False, message=(
             f"Filled {state['images']} photos, {state['bios']} biographies, "
             f"{state['genres']} genre tags across {state['done']} artists"
-            + (" (cancelled)" if state["cancelling"] else "")))
+            + (" (cancelled)" if stop.is_set() else "")))
     # Newly found photos are worth having on disk before a page asks for them.
     if state["images"]:
         from . import artcache
@@ -213,18 +207,12 @@ def _run(wanted):
 def start(kinds=None):
     """Begin a fill in the background. Returns False if one is already going."""
     wanted = {k for k, _c, _l in KINDS if not kinds or k in kinds}
-    with _run_lock:
-        if get_state()["running"]:
-            return False
-        _set(running=True, message="starting")
-        threading.Thread(target=_run, args=(wanted,), daemon=True,
-                         name="metadata-fill").start()
-    return True
+    return _job.start(
+        lambda stop: _run(stop, wanted), failed="metadata fill failed",
+        name="metadata-fill", done=0, total=0, images=0, bios=0, genres=0,
+        message="starting", cancelling=False)
 
 
 def stop():
     """Ask a running fill to stop after the artist it's on."""
-    if get_state()["running"]:
-        _set(cancelling=True)
-        return True
-    return False
+    return _job.stop(cancelling=True)

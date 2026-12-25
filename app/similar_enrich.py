@@ -11,10 +11,10 @@ lookups that actually hit the network, cached artists skipped for free, one run
 at a time, manual start only.
 """
 
-import threading
 import time
 
 from . import db, similar
+from .jobs import Job
 from .log import caught
 
 # Pause between artists that had to be fetched (cache misses). Last.fm is
@@ -24,20 +24,12 @@ _ARTIST_GAP = 1.0
 # backend picks it back up instead of silently dropping it.
 _ACTIVE_KEY = "simenrich:active"
 
-_state = {"running": False, "done": 0, "total": 0, "fetched": 0,
-          "skipped_cached": 0, "current": "", "message": ""}
-_state_lock = threading.Lock()
-_run_lock = threading.Lock()
-
-
-def _set(**kw):
-    with _state_lock:
-        _state.update(kw)
+_job = Job(done=0, total=0, fetched=0, skipped_cached=0, current="",
+           message="")
 
 
 def get_state():
-    with _state_lock:
-        return dict(_state)
+    return _job.get_state()
 
 
 def _configured():
@@ -47,46 +39,46 @@ def _configured():
     return bool(registry.sources("artist_genres"))
 
 
-def _run(limit, names=None):
+def _run(stop, limit, names=None):
+    try:
+        _enrich(stop, limit, names)
+    finally:
+        db.set_json_cache(_ACTIVE_KEY, {"running": False})
+
+
+def _enrich(stop, limit, names):
     if not _configured():
-        _set(running=False, message="No metadata source can look up genre tags.")
+        _job.set(message="No metadata source can look up genre tags.")
         return
     # Given names (the Discover feed's artists) or the suggestion ranking.
     if names is None:
         names = db.similar_artists_missing_genres(limit or None)
-    _set(running=True, done=0, total=len(names), fetched=0, skipped_cached=0,
-         current="", message="")
+    _job.set(total=len(names))
     stopped = False
-    try:
-        for name in names:
-            if not get_state()["running"]:  # stopped from the UI
-                stopped = True
-                break
-            # Someone may have loaded this artist's row (or created them) since
-            # the list was built -- then the lookup is free.
-            was_cached = similar.cached_info(name) is not None
-            _set(current=name)
-            try:
-                similar.artist_info(name)
-                if not was_cached:
-                    _set(fetched=get_state()["fetched"] + 1)
-            except Exception:  # noqa: BLE001 - one bad artist must not kill the
-                caught("one bad artist must not kill the")
-                pass           # run; they're simply left without tags
-            _set(done=get_state()["done"] + 1,
-                 skipped_cached=get_state()["skipped_cached"] + (1 if was_cached else 0))
+    for name in names:
+        if stop.is_set():  # stopped from the UI
+            stopped = True
+            break
+        # Someone may have loaded this artist's row (or created them) since
+        # the list was built -- then the lookup is free.
+        was_cached = similar.cached_info(name) is not None
+        _job.set(current=name)
+        try:
+            similar.artist_info(name)
             if not was_cached:
-                time.sleep(_ARTIST_GAP)
-        state = get_state()
-        _set(running=False, current="",
-             message=("Stopped" if stopped else "Done") +
-                     f": genres looked up for {state['fetched']} artists"
-                     f" ({state['done']} of {state['total']} checked).")
-    except Exception as exc:  # noqa: BLE001
-        caught("genre enrichment run failed")
-        _set(running=False, current="", message=f"Failed: {exc}")
-    finally:
-        db.set_json_cache(_ACTIVE_KEY, {"running": False})
+                _job.add("fetched")
+        except Exception:  # noqa: BLE001 - one bad artist must not kill the
+            caught("one bad artist must not kill the")
+            pass           # run; they're simply left without tags
+        _job.add("done")
+        if was_cached:
+            _job.add("skipped_cached")
+        else:
+            time.sleep(_ARTIST_GAP)
+    state = _job.get_state()
+    _job.set(message=("Stopped" if stopped else "Done") +
+             f": genres looked up for {state['fetched']} artists"
+             f" ({state['done']} of {state['total']} checked).")
 
 
 def start(limit=0, names=None):
@@ -96,23 +88,19 @@ def start(limit=0, names=None):
     *names* looks up those artists instead of the ranking (Discover's
     New Releases); such a run isn't resumed after a restart.
     """
-    if not _run_lock.acquire(blocking=False):
-        return False
-    def runner():
-        try:
-            _run(limit, names)
-        finally:
-            _run_lock.release()
-    _set(running=True, message="")
-    if names is None:
-        db.set_json_cache(_ACTIVE_KEY, {"running": True, "limit": limit})
-    threading.Thread(target=runner, daemon=True).start()
-    return True
+    def remember():
+        if names is None:
+            db.set_json_cache(_ACTIVE_KEY, {"running": True, "limit": limit})
+
+    return _job.start(
+        lambda stop: _run(stop, limit, names), failed="genre enrichment run failed",
+        before=remember,
+        done=0, total=0, fetched=0, skipped_cached=0, current="", message="")
 
 
 def stop():
     """Ask a running lookup to stop after the current artist."""
-    _set(running=False)
+    _job.stop()
     db.set_json_cache(_ACTIVE_KEY, {"running": False})
 
 

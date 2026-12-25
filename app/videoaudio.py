@@ -36,6 +36,12 @@ _FORMAT = "bestaudio[acodec^=mp4a]/bestaudio[ext=m4a]/bestaudio"
 # The extracted URL carries its own expiry -- a few hours -- so it is cached
 # for less than that and re-resolved after.
 _URL_TTL = 2 * 3600
+# How long a video that wouldn't resolve or download is left alone.
+_FAIL_TTL = 6 * 3600
+# A stalled connection gives up rather than holding the request (and lock).
+_SOCKET_TIMEOUT = 15
+# One track is a few megabytes; anything far past that is a mix or a whole set.
+_MAX_BYTES = 30 * 1024 * 1024
 
 # What a video's requests count against in app/ratelimit.py.
 _WATCH = "https://www.youtube.com/watch"
@@ -47,8 +53,8 @@ _BROWSER_UA = (
 
 # One extraction per video at a time: an album page can ask for several tracks
 # at once and each extraction is a second of work.
-_locks = {}
-_locks_guard = threading.Lock()
+# A fixed set, shared by hash: one lock per video ever asked for never ends.
+_locks = [threading.Lock() for _ in range(64)]
 
 
 def available():
@@ -57,15 +63,29 @@ def available():
 
 
 def _lock_for(video_id):
-    with _locks_guard:
-        lock = _locks.get(video_id)
-        if lock is None:
-            lock = _locks[video_id] = threading.Lock()
-        return lock
+    return _locks[hash(video_id) % len(_locks)]
 
 
 def _key(video_id):
     return f"ytaudio:{video_id}"
+
+
+def _failed(key):
+    """Did this fail recently enough not to be tried again?"""
+    entry = db.get_json_cache(key, max_age=_FAIL_TTL)
+    return entry is not None and not entry.get("url")
+
+
+def _remember_failure(key, exc=None):
+    """Store a failure, unless it was a timeout: that says nothing of the video."""
+    if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
+        return
+    db.set_json_cache(key, {"url": None, "at": time.time()})
+
+
+def _file_key(video_id):
+    # Apart from the URL's: a failed download doesn't unresolve a good URL.
+    return f"ytfile:{video_id}"
 
 
 def audio_url(video_id):
@@ -75,15 +95,20 @@ def audio_url(video_id):
     cached = db.get_json_cache(_key(video_id), max_age=_URL_TTL)
     if cached and cached.get("url"):
         return cached["url"]
+    if _failed(_key(video_id)):
+        return None
 
     with _lock_for(video_id):
         # Someone else may have resolved it while we waited.
         cached = db.get_json_cache(_key(video_id), max_age=_URL_TTL)
         if cached and cached.get("url"):
             return cached["url"]
+        if _failed(_key(video_id)):
+            return None
         options = {
             "quiet": True, "no_warnings": True, "skip_download": True,
             "format": _FORMAT, "noplaylist": True,
+            "socket_timeout": _SOCKET_TIMEOUT,
         }
         try:
             # yt-dlp sends its own requests; they count against YouTube's
@@ -95,9 +120,9 @@ def audio_url(video_id):
             with yt_dlp.YoutubeDL(options) as ydl:
                 info = ydl.extract_info(
                     f"https://www.youtube.com/watch?v={video_id}", download=False)
-        except Exception:  # noqa: BLE001 - a video that won't resolve is a miss
+        except Exception as exc:  # noqa: BLE001 - a video that won't resolve is a miss
             caught("a video that won't resolve is a miss", expected=True)
-            db.set_json_cache(_key(video_id), {"url": None, "at": time.time()})
+            _remember_failure(_key(video_id), exc)
             return None
         url = (info or {}).get("url")
         db.set_json_cache(_key(video_id), {"url": url, "at": time.time()})
@@ -180,12 +205,15 @@ def fetch_file(video_id):
     with _lock_for(video_id):
         if os.path.isfile(path) and os.path.getsize(path) > 0:
             return path
+        if _failed(_file_key(video_id)):
+            return None
         options = {
             "quiet": True, "no_warnings": True, "noprogress": True,
             "format": _FORMAT,
             "noplaylist": True, "outtmpl": path, "overwrites": True,
             # No merging, no conversion: one stream, saved as it arrives.
             "postprocessors": [],
+            "socket_timeout": _SOCKET_TIMEOUT, "max_filesize": _MAX_BYTES,
         }
         try:
             ratelimit.acquire(_WATCH, max_wait=30)
@@ -194,11 +222,18 @@ def fetch_file(video_id):
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
                 ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
-        except Exception:  # noqa: BLE001 - a video that won't fetch is a miss
+        except Exception as exc:  # noqa: BLE001 - a video that won't fetch is a miss
             caught("a video that won't fetch is a miss", expected=True)
+            _remember_failure(_file_key(video_id), exc)
             return None
-    if not (os.path.isfile(path) and os.path.getsize(path) > 0):
-        return None
+        # yt-dlp skips a file over the limit without raising, and can't tell
+        # the size of every stream in advance.
+        size = os.path.getsize(path) if os.path.isfile(path) else 0
+        if not 0 < size <= _MAX_BYTES:
+            if size:
+                os.remove(path)
+            _remember_failure(_file_key(video_id))
+            return None
     _prune()
     return path
 

@@ -16,6 +16,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from flask import send_file
@@ -42,6 +43,10 @@ _UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]+')
 # Keys being fetched right now, so a play and the pre-load don't both fetch.
 _busy = set()
 _busy_lock = threading.Lock()
+# Saves behind a play: a couple at a time, however fast tracks are skipped.
+_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="save-audio")
+# Ids waiting or being saved by the pool (guarded by _busy_lock).
+_queued = set()
 
 
 def enabled():
@@ -175,7 +180,20 @@ def save_async(fn, *args, **kwargs):
     """Run a save in the background: what a play does after it's started."""
     if not enabled():
         return
-    threading.Thread(target=lambda: _quietly(fn, *args, **kwargs), daemon=True).start()
+    ident = _hypem_key(args[0]) if fn is save_hypem else _key(*args[:2])
+    with _busy_lock:
+        if ident in _queued:
+            return
+        _queued.add(ident)
+
+    def run():
+        try:
+            _quietly(fn, *args, **kwargs)
+        finally:
+            with _busy_lock:
+                _queued.discard(ident)
+
+    _pool.submit(run)
 
 
 def _quietly(fn, *args, **kwargs):

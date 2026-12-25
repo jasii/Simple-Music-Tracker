@@ -11,10 +11,10 @@ an artist done once isn't asked again for a month, one scan at a time, manual
 start only.
 """
 
-import threading
 import time
 
 from . import db, similar
+from .jobs import Job
 from .log import caught
 
 # Pause between artists.
@@ -25,20 +25,12 @@ _MARK_TTL = 30 * 86400
 # (dev reloader, redeploy) picks it back up instead of silently dying.
 _ACTIVE_KEY = "simscan:active"
 
-_state = {"running": False, "done": 0, "total": 0, "recorded": 0,
-          "skipped_cached": 0, "current": "", "message": ""}
-_state_lock = threading.Lock()
-_run_lock = threading.Lock()
-
-
-def _set(**kw):
-    with _state_lock:
-        _state.update(kw)
+_job = Job(done=0, total=0, recorded=0, skipped_cached=0, current="",
+           message="")
 
 
 def get_state():
-    with _state_lock:
-        return dict(_state)
+    return _job.get_state()
 
 
 def _owned_artist_names():
@@ -62,72 +54,64 @@ def _already_scanned(scope, name):
     return db.get_json_cache(_mark_key(scope, name), max_age=_MARK_TTL) is not None
 
 
-def _run():
+def _run(stop):
+    try:
+        _scan(stop)
+    finally:
+        db.set_json_cache(_ACTIVE_KEY, {"running": False})
+
+
+def _scan(stop):
     if not similar.sources_available():
-        _set(running=False, message=(
+        _job.set(message=(
             "Nothing can suggest similar artists yet: add a Last.fm API key, "
             "and check the Similar artists list in Settings > Metadata has a "
             "source switched on."))
         return
     marker_scope = "lastfm"
     names = _owned_artist_names()
-    _set(running=True, done=0, total=len(names), recorded=0, skipped_cached=0,
-         current="", message="")
+    _job.set(total=len(names))
     stopped = False
     sources_seen = set()
-    try:
-        for name in names:
-            if not get_state()["running"]:  # stopped from the UI
-                stopped = True
-                break
-            # Durable skip: completed in an earlier run (marker survives restarts).
-            if _already_scanned(marker_scope, name):
-                _set(done=get_state()["done"] + 1,
-                     skipped_cached=get_state()["skipped_cached"] + 1)
-                continue
-            _set(current=name)
-            try:
-                suggestions, sources = similar.collect(name)
-                sources_seen.update(sources)
-                if suggestions:
-                    _set(recorded=get_state()["recorded"] + len(suggestions))
-                db.set_json_cache(_mark_key(marker_scope, name), {"at": time.time()})
-            except Exception:  # noqa: BLE001 - one bad artist must not kill the
-                caught("one bad artist must not kill the")
-                pass           # scan; unmarked, so the next run retries it
-            _set(done=get_state()["done"] + 1)
-            time.sleep(_GAP)
-        state = get_state()
-        via = ", ".join(sorted(sources_seen)) or "no source"
-        _set(running=False, current="",
-             message=("Stopped" if stopped else "Done") +
-                     f": {state['done']} artists scanned via {via}, "
-                     f"{state['recorded']} suggestions recorded.")
-    except Exception as exc:  # noqa: BLE001
-        caught("similar-artist scan failed")
-        _set(running=False, current="", message=f"Failed: {exc}")
-    finally:
-        db.set_json_cache(_ACTIVE_KEY, {"running": False})
+    for name in names:
+        if stop.is_set():  # stopped from the UI
+            stopped = True
+            break
+        # Durable skip: completed in an earlier run (marker survives restarts).
+        if _already_scanned(marker_scope, name):
+            _job.add("done")
+            _job.add("skipped_cached")
+            continue
+        _job.set(current=name)
+        try:
+            suggestions, sources = similar.collect(name)
+            sources_seen.update(sources)
+            if suggestions:
+                _job.add("recorded", len(suggestions))
+            db.set_json_cache(_mark_key(marker_scope, name), {"at": time.time()})
+        except Exception:  # noqa: BLE001 - one bad artist must not kill the
+            caught("one bad artist must not kill the")
+            pass           # scan; unmarked, so the next run retries it
+        _job.add("done")
+        time.sleep(_GAP)
+    state = _job.get_state()
+    via = ", ".join(sorted(sources_seen)) or "no source"
+    _job.set(message=("Stopped" if stopped else "Done") +
+             f": {state['done']} artists scanned via {via}, "
+             f"{state['recorded']} suggestions recorded.")
 
 
 def start():
     """Start the scan in a daemon thread. Returns False if already running."""
-    if not _run_lock.acquire(blocking=False):
-        return False
-    def runner():
-        try:
-            _run()
-        finally:
-            _run_lock.release()
-    _set(running=True, message="")
-    db.set_json_cache(_ACTIVE_KEY, {"running": True})
-    threading.Thread(target=runner, daemon=True).start()
-    return True
+    return _job.start(
+        _run, failed="similar-artist scan failed",
+        before=lambda: db.set_json_cache(_ACTIVE_KEY, {"running": True}),
+        done=0, total=0, recorded=0, skipped_cached=0, current="", message="")
 
 
 def stop():
     """Ask a running scan to stop after the current artist."""
-    _set(running=False)
+    _job.stop()
     db.set_json_cache(_ACTIVE_KEY, {"running": False})
 
 
