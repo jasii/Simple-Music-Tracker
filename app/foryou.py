@@ -57,10 +57,7 @@ def _artist_facts(names):
     conn = db.get_connection()
     try:
         marks = ",".join("?" * len(names))
-        rows = conn.execute(
-            f"SELECT sort_name, track_count, subscription FROM artists "
-            f"WHERE sort_name IN ({marks})", list(names),
-        ).fetchall()
+        rows = db.artists_by_name(conn, names, "track_count, subscription")
         similar = conn.execute(
             f"SELECT lower(name) AS n, COUNT(DISTINCT lower(source_artist)) AS c "
             f"FROM similar_artists WHERE lower(name) IN ({marks}) GROUP BY lower(name)",
@@ -68,7 +65,7 @@ def _artist_facts(names):
         ).fetchall()
     finally:
         conn.close()
-    facts = {r["sort_name"]: (r["track_count"] or 0, r["subscription"]) for r in rows}
+    facts = {n: (r["track_count"] or 0, r["subscription"]) for n, r in rows.items()}
     return facts, {r["n"]: r["c"] for r in similar}
 
 

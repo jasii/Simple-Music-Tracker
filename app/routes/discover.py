@@ -379,14 +379,8 @@ def _attach_local_artist_ids(entries):
         return
     conn = db.get_connection()
     try:
-        placeholders = ",".join("?" for _ in names)
-        rows = conn.execute(
-            f"SELECT id, sort_name, track_count, subscription FROM artists "
-            f"WHERE sort_name IN ({placeholders})",
-            list(names),
-        ).fetchall()
-        known = {r["sort_name"]: (r["id"], r["track_count"], r["subscription"])
-                 for r in rows}
+        known = {name: (r["id"], r["track_count"], r["subscription"]) for name, r in
+                 db.artists_by_name(conn, names, "id, track_count, subscription").items()}
     finally:
         conn.close()
     for e in entries:

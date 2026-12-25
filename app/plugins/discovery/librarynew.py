@@ -24,10 +24,15 @@ def _library():
             "SELECT sort_name, mbid, track_count FROM artists "
             "WHERE track_count > 0 AND subscription = 'none' AND ignored = 0"
         ).fetchall()
+        aliases = conn.execute(
+            "SELECT al.sort_name, a.track_count FROM artist_aliases al "
+            "JOIN artists a ON a.id = al.artist_id "
+            "WHERE a.track_count > 0 AND a.subscription = 'none' AND a.ignored = 0"
+        ).fetchall()
     finally:
         conn.close()
     by_mbid = {r["mbid"]: r["track_count"] for r in rows if r["mbid"]}
-    by_name = {r["sort_name"]: r["track_count"] for r in rows}
+    by_name = {r["sort_name"]: r["track_count"] for r in [*aliases, *rows]}
     return by_mbid, by_name
 
 

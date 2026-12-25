@@ -37,17 +37,12 @@ def _flag_known_artists(items):
         return
     conn = db.get_connection()
     try:
-        placeholders = ",".join("?" for _ in names)
-        rows = conn.execute(
-            f"SELECT id, sort_name, subscription, genres FROM artists "
-            f"WHERE sort_name IN ({placeholders})",
-            list(names),
-        ).fetchall()
-        known = {r["sort_name"]: (r["id"], r["subscription"]) for r in rows}
+        rows = db.artists_by_name(conn, names, "id, subscription, genres")
+        known = {name: (r["id"], r["subscription"]) for name, r in rows.items()}
         # The artist's own genre tags: kept on the row when there is one, else
         # whatever the suggested-artist lookup cached (the pre-load job fills
         # that in for this month's releases).
-        artist_genres = {r["sort_name"]: db.parse_genres(r["genres"]) for r in rows}
+        artist_genres = {name: db.parse_genres(r["genres"]) for name, r in rows.items()}
         # Which of those artists' albums the library already holds, by title key
         # and by release-group mbid (set when the library source tagged one).
         owned_keys = set()

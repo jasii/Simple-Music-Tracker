@@ -14,7 +14,7 @@ would otherwise let thousands of requests fan out at once and get blocked.)
 import queue
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 
 from . import album as album_detail, artwork, dates, db, metadata, musicbrainz, webhooks
 from .log import caught
@@ -142,6 +142,60 @@ def _discography_max_age():
     return hours * 3600
 
 
+def _reconcile_releases(artist_id, items):
+    """Bring stored releases in line with a complete discography.
+
+    MusicBrainz deletes, merges and re-dates releases. Changed dates and titles
+    are copied over (leaving ``notified`` alone), and a future or undated one
+    that is gone is removed. Kept: past ones, ones added by hand (no mbid) and
+    any with a download or a Wanted entry. *items* comes from fetch_discography,
+    which never returns part of a list; an empty one proves nothing.
+    """
+    if not items:
+        return
+    listed = {item["mbid"]: item for item in items}
+    today = date.today()
+    with db._write_lock:
+        conn = db.get_connection()
+        try:
+            name = conn.execute(
+                "SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()["name"]
+            artist_key = db.match_key(name)
+            downloads = {db.match_key(r["title"]) for r in conn.execute(
+                "SELECT artist_id, artist, title FROM download_jobs")
+                if r["artist_id"] == artist_id or db.match_key(r["artist"]) == artist_key}
+            wanted = conn.execute("SELECT artist, album, mbid FROM wishlist").fetchall()
+            wanted_ids = {r["mbid"] for r in wanted if r["mbid"]}
+            wanted_titles = {db.match_key(r["album"]) for r in wanted
+                             if db.match_key(r["artist"]) == artist_key}
+            gone = []
+            for row in conn.execute(
+                    "SELECT id, mbid, title, release_date FROM releases "
+                    "WHERE artist_id = ? AND mbid IS NOT NULL", (artist_id,)).fetchall():
+                item = listed.get(row["mbid"])
+                if item:
+                    conn.execute(
+                        "UPDATE releases SET title = ?, release_date = ? WHERE id = ?",
+                        (item["title"], item["release_date"], row["id"]))
+                    continue
+                last = dates.latest(row["release_date"])
+                title_key = db.match_key(row["title"])
+                if ((last is None or last > today) and title_key not in downloads
+                        and title_key not in wanted_titles and row["mbid"] not in wanted_ids):
+                    gone.append(row)
+            for row in gone:
+                # So one that comes back isn't announced a second time.
+                conn.execute(
+                    "INSERT OR IGNORE INTO notified_releases (artist_id, mbid) "
+                    "SELECT artist_id, mbid FROM releases WHERE id = ? AND (notified = 1 "
+                    "OR id IN (SELECT release_id FROM deliveries WHERE status = 'sent'))",
+                    (row["id"],))
+                conn.execute("DELETE FROM releases WHERE id = ?", (row["id"],))
+            conn.commit()
+        finally:
+            conn.close()
+
+
 def refresh_artist(artist_id, fire_webhooks=True):
     """Refresh a single artist. Returns dict with counts and any error."""
     conn = db.get_connection()
@@ -240,6 +294,7 @@ def refresh_artist(artist_id, fire_webhooks=True):
                 # Already cached by find_upcoming above (same browse request),
                 # so this costs nothing and includes any new release.
                 items = musicbrainz.fetch_discography(mbid, max_age=disco_max_age)
+                _reconcile_releases(artist_id, items)
                 groups, owned = album_detail.group_discography(artist_id, items)
                 totals = album_detail.counted_totals(groups)
                 db.set_discography_counts(

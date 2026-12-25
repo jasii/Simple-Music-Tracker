@@ -71,13 +71,13 @@ def served(monkeypatch):
 
 def test_artist_info_cached_only_no_network(no_network):
     assert plugin().artist_info("Radiohead", cached_only=True) is None
-    dbmod.set_json_cache("mbsearch:radiohead", {"value": MBID})
+    dbmod.set_json_cache("mbsearch2:radiohead", {"value": MBID})
     assert plugin().artist_info("Radiohead", cached_only=True) is None
     assert no_network == []
 
 
 def test_cached_only_reads_stored(no_network):
-    dbmod.set_json_cache("mbsearch:radiohead", {"value": MBID})
+    dbmod.set_json_cache("mbsearch2:radiohead", {"value": MBID})
     dbmod.set_json_cache(f"wpbio:{MBID}", {"value": "Radiohead are a band."})
     dbmod.set_json_cache(f"lblisteners:{MBID}",
                          {"value": {"listeners": 7, "plays": 9}})
@@ -105,7 +105,7 @@ def test_bio_failure_not_cached(monkeypatch):
 
 
 def test_artist_info_and_similar(served):
-    dbmod.set_json_cache("mbsearch:radiohead", {"value": MBID})
+    dbmod.set_json_cache("mbsearch2:radiohead", {"value": MBID})
     info = plugin().artist_info("Radiohead")
     assert info["bio"].startswith("Radiohead")
     assert info["listeners"] > 0

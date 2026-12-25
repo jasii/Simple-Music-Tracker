@@ -118,8 +118,8 @@ def api_album():
     conn = db.get_connection()
     try:
         row = conn.execute(
-            "SELECT id, subscription, mbid FROM artists WHERE sort_name = ?",
-            (artist.lower(),),
+            "SELECT id, subscription, mbid FROM artists WHERE id = ?",
+            (db.find_artist_id(conn, artist),),
         ).fetchone()
         owned = False
         owned_format = None
@@ -149,7 +149,12 @@ def api_album():
     # ...and how many a complete copy has: the shortest official edition, so
     # a standard-edition rip isn't short of the Japanese bonus track.
     rg = (request.args.get("mbid") or "").strip() or data.get("mbid")
-    data["complete_tracks"] = (musicbrainz.min_track_count(rg) or None) if owned_tracks and rg else None
+    data["complete_tracks"] = None
+    if owned_tracks and rg:
+        try:
+            data["complete_tracks"] = musicbrainz.min_track_count(rg) or None
+        except Exception:  # noqa: BLE001 - the page matters more than the count
+            caught("the page matters more than the count", expected=True)
     job = downloads.latest_for(artist, title)
     data["download"] = downloads.describe(job) if job else None
     data["tracks"] = _mark_hot_tracks(artist, data.get("tracks") or [])

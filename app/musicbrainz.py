@@ -11,11 +11,11 @@ User-Agent: the pace is kept by app/ratelimit.py, the User-Agent here.
 
 import re
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import requests
 
-from . import db, ratelimit
+from . import dates, db, names, ratelimit
 
 # Matches a MusicBrainz artist id (UUID), whether pasted raw or inside a URL
 # like https://musicbrainz.org/artist/<mbid>.
@@ -122,28 +122,56 @@ def _cached_lookup(key, fetch, ttl=db.FROM_SETTINGS, miss_ttl=db.FROM_SETTINGS):
     return value
 
 
+def search_key(name):
+    """Where a name search's answer is stored. Versioned: the first ones took
+    the top hit however poor."""
+    return f"mbsearch2:{name.strip().lower()}"
+
+
 def resolve_mbid(name):
-    """Look up an artist MBID by name. Returns the best match or None."""
+    """Look up an artist MBID by name. Returns the matching artist's or None."""
     if not name:
         return None
-    return _cached_lookup(f"mbsearch:{name.strip().lower()}",
-                          lambda: _resolve_mbid_uncached(name))
+    return _cached_lookup(search_key(name), lambda: _resolve_mbid_uncached(name))
+
+
+# Without a matching name or alias, how sure MusicBrainz has to be, and by how
+# much over the next artist.
+_SURE_SCORE = 95
+_CLEAR_LEAD = 10
+
+
+def _score(artist):
+    try:
+        return int(artist.get("score") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _resolve_mbid_uncached(name):
     data = _rate_limited_get(
         f"{MB_BASE}/artist",
-        {"query": f'artist:"{name}"', "fmt": "json", "limit": 5},
+        {"query": f'artist:"{_quoted(name)}"', "fmt": "json", "limit": 5},
     )
-    artists = data.get("artists", [])
+    artists = sorted(data.get("artists") or [], key=_score, reverse=True)
     if not artists:
         return None
-    # MusicBrainz returns a score; prefer an exact case-insensitive name match.
-    lowered = name.lower()
-    for artist in artists:
-        if artist.get("name", "").lower() == lowered:
-            return artist["id"]
-    return artists[0]["id"]
+    lowered = name.strip().lower()
+    wanted = names.normalise(name)
+    for matches in (
+        lambda a: (a.get("name") or "").lower() == lowered,
+        lambda a: names.normalise(a.get("name")) == wanted,
+        lambda a: any(names.normalise(alias.get("name")) == wanted
+                      for alias in a.get("aliases") or []),
+    ):
+        for artist in artists:
+            if matches(artist):
+                return artist["id"]
+    top = _score(artists[0])
+    runner_up = _score(artists[1]) if len(artists) > 1 else 0
+    if top >= _SURE_SCORE and top - runner_up >= _CLEAR_LEAD:
+        return artists[0]["id"]
+    return None
 
 
 def extract_mbid(text):
@@ -152,6 +180,11 @@ def extract_mbid(text):
         return None
     match = _MBID_RE.search(text)
     return match.group(0).lower() if match else None
+
+
+def _not_found(exc):
+    """Only a 404 is a miss worth storing; anything else is "no answer"."""
+    return exc.response is not None and exc.response.status_code == 404
 
 
 def lookup_artist(mbid):
@@ -164,7 +197,9 @@ def lookup_artist(mbid):
 def _lookup_artist_uncached(mbid):
     try:
         data = _rate_limited_get(f"{MB_BASE}/artist/{mbid}", {"fmt": "json"})
-    except requests.HTTPError:
+    except requests.HTTPError as exc:
+        if not _not_found(exc):
+            raise
         return None
     name = data.get("name")
     if not name:
@@ -198,7 +233,9 @@ def _release_tracks_uncached(rg_mbid):
             "limit": 5,
             "fmt": "json",
         })
-    except requests.HTTPError:
+    except requests.HTTPError as exc:
+        if not _not_found(exc):
+            raise
         return []
     # Several releases (editions) hang off one group, so pick the one whose
     # tracklist is the record as published: an official release first, then the
@@ -259,18 +296,6 @@ def min_track_count(rg_mbid, fetch=True):
     return (cached or {}).get("value") or 0
 
 
-def _parse_date(value):
-    """Parse a possibly-partial MusicBrainz date into a date object."""
-    if not value:
-        return None
-    for fmt in ("%Y-%m-%d", "%Y-%m", "%Y"):
-        try:
-            return datetime.strptime(value, fmt).date()
-        except ValueError:
-            continue
-    return None
-
-
 def fetch_release_groups(mbid, types=None):
     """Return release-groups for an artist MBID, paging through results."""
     groups = []
@@ -291,8 +316,11 @@ def fetch_release_groups(mbid, types=None):
         groups.extend(batch)
         total = data.get("release-group-count", len(groups))
         offset += len(batch)
-        if not batch or offset >= total:
+        if offset >= total:
             break
+        if not batch:
+            # Never stored as the whole list: a refresh deletes what's absent.
+            raise requests.RequestException("MusicBrainz returned an incomplete list")
     return groups
 
 
@@ -346,11 +374,11 @@ def _credit_matches(item, artist, artist_mbid=None):
     wanted = (artist or "").strip().lower()
     if not wanted:
         return False
-    names = {(c.get("name") or "").strip().lower() for c in credits}
-    names |= {((c.get("artist") or {}).get("name") or "").strip().lower() for c in credits}
-    names.add("".join((c.get("name") or "") + (c.get("joinphrase") or "")
+    credited = {(c.get("name") or "").strip().lower() for c in credits}
+    credited |= {((c.get("artist") or {}).get("name") or "").strip().lower() for c in credits}
+    credited.add("".join((c.get("name") or "") + (c.get("joinphrase") or "")
                       for c in credits).strip().lower())
-    return wanted in names
+    return wanted in credited
 
 
 def _find_release_group_uncached(artist, title, artist_mbid=None):
@@ -512,36 +540,36 @@ def find_release_art(name, title, mbid=None):
     if not name or not title:
         return {}
     key = f"mbrelart:{name.strip().lower()}|{title.strip().lower()}"
-    return _cached_lookup(key, lambda: _find_release_art_uncached(name, title, mbid)) or {}
+    try:
+        return _cached_lookup(key, lambda: _find_release_art_uncached(name, title, mbid)) or {}
+    except requests.RequestException:
+        return {}
 
 
 def _find_release_art_uncached(name, title, mbid=None):
-    try:
-        if not mbid:
-            mbid = resolve_mbid(name)
-        if not mbid:
-            return {}
-        wanted = title.strip().lower()
-        match = None
-        for rg in fetch_release_groups(mbid, {"album", "ep"}):
-            if (rg.get("title") or "").strip().lower() == wanted:
-                match = rg
-                break
-        if match is None:
-            return {}
-        # Re-fetch the release-group with genres included (browse omits them).
-        detail = _rate_limited_get(
-            f"{MB_BASE}/release-group/{match['id']}", {"fmt": "json", "inc": "genres"}
-        )
-        ranked = sorted(
-            (g for g in (detail.get("genres") or []) if g.get("name")),
-            key=lambda g: g.get("count", 0),
-            reverse=True,
-        )
-        genres = [g["name"] for g in ranked]
-        return {"image_url": cover_art_url(match["id"]), "genres": genres}
-    except requests.RequestException:
+    if not mbid:
+        mbid = resolve_mbid(name)
+    if not mbid:
         return {}
+    wanted = title.strip().lower()
+    match = None
+    for rg in fetch_release_groups(mbid, {"album", "ep"}):
+        if (rg.get("title") or "").strip().lower() == wanted:
+            match = rg
+            break
+    if match is None:
+        return {}
+    # Re-fetch the release-group with genres included (browse omits them).
+    detail = _rate_limited_get(
+        f"{MB_BASE}/release-group/{match['id']}", {"fmt": "json", "inc": "genres"}
+    )
+    ranked = sorted(
+        (g for g in (detail.get("genres") or []) if g.get("name")),
+        key=lambda g: g.get("count", 0),
+        reverse=True,
+    )
+    genres = [g["name"] for g in ranked]
+    return {"image_url": cover_art_url(match["id"]), "genres": genres}
 
 
 def find_upcoming(name, mbid=None, types=None, max_age=None):
@@ -570,7 +598,8 @@ def find_upcoming(name, mbid=None, types=None, max_age=None):
     for item in fetch_discography(mbid, max_age=max_age):
         if item.get("primary_type") not in wanted_labels:
             continue
-        released = _parse_date(item.get("release_date"))
+        # A partial date is recent until its whole month or year is behind us.
+        released = dates.latest(item.get("release_date"))
         if released is None or released < cutoff:
             continue
         results.append(dict(item))

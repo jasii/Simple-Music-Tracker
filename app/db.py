@@ -1225,6 +1225,13 @@ def record_similar_artists(source_artist, entries, site):
             conn.close()
 
 
+# The library artist a suggestion names, by their own name or a merged one.
+_SIMILAR_ARTIST_JOIN = (
+    "LEFT JOIN artists a ON a.id = COALESCE("
+    "(SELECT id FROM artists WHERE sort_name = lower(s.name)), "
+    "(SELECT artist_id FROM artist_aliases WHERE sort_name = lower(s.name)))"
+)
+
 # SQL fragment: genre tags for a suggested artist, preferring the ones stored on
 # their library row (permanent) over the weekly 'simartinfo:' lookup cache.
 _SIMILAR_GENRES_SQL = (
@@ -1267,7 +1274,7 @@ def similar_artist_rankings():
             "COALESCE(a.subscription, 'none') AS subscription, "
             f"{_SIMILAR_GENRES_SQL} AS genres "
             "FROM similar_artists s "
-            "LEFT JOIN artists a ON a.sort_name = lower(s.name) "
+            f"{_SIMILAR_ARTIST_JOIN} "
             "GROUP BY lower(s.name) "
             "HAVING COALESCE(a.track_count, 0) = 0 "
             "ORDER BY n DESC, total_score DESC, s.name COLLATE NOCASE"
@@ -1297,7 +1304,7 @@ def similar_artists_missing_genres(limit=None):
         sql = (
             "SELECT s.name AS name, COUNT(*) AS n "
             "FROM similar_artists s "
-            "LEFT JOIN artists a ON a.sort_name = lower(s.name) "
+            f"{_SIMILAR_ARTIST_JOIN} "
             "GROUP BY lower(s.name) "
             "HAVING COALESCE(a.track_count, 0) = 0 "
             f"   AND COALESCE({_SIMILAR_GENRES_SQL}, '[]') IN ('', '[]') "
@@ -1322,7 +1329,7 @@ def similar_genre_coverage():
             "SUM(CASE WHEN g IS NULL OR g IN ('', '[]') THEN 0 ELSE 1 END) AS known "
             "FROM (SELECT " + _SIMILAR_GENRES_SQL + " AS g "
             "      FROM similar_artists s "
-            "      LEFT JOIN artists a ON a.sort_name = lower(s.name) "
+            f"      {_SIMILAR_ARTIST_JOIN} "
             "      GROUP BY lower(s.name) "
             "      HAVING COALESCE(a.track_count, 0) = 0)"
         ).fetchone()
@@ -1783,6 +1790,23 @@ def find_artist_id(conn, name):
         "SELECT artist_id AS id FROM artist_aliases WHERE sort_name = ?", (sort_name,)
     ).fetchone()
     return row["id"] if row else None
+
+
+def artists_by_name(conn, names, columns):
+    """{lowercased name: row of *columns*} for the *names* that mean an artist,
+    merged spellings included (an artist with the name itself wins)."""
+    names = list(names)
+    if not names:
+        return {}
+    marks = ",".join("?" for _ in names)
+    wanted = ", ".join(f"a.{c}" for c in columns.split(", "))
+    found = {r["by_name"]: r for r in conn.execute(
+        f"SELECT al.sort_name AS by_name, {wanted} FROM artist_aliases al "
+        f"JOIN artists a ON a.id = al.artist_id WHERE al.sort_name IN ({marks})", names)}
+    found.update({r["by_name"]: r for r in conn.execute(
+        f"SELECT a.sort_name AS by_name, {wanted} FROM artists a "
+        f"WHERE a.sort_name IN ({marks})", names)})
+    return found
 
 
 def artist_sort_names(conn, artist_id):

@@ -30,9 +30,8 @@ ITUNES_SEARCH = "https://itunes.apple.com/search"
 def _norm(name):
     """Loose track-name key for matching across sources."""
     name = (name or "").lower()
-    name = re.sub(r"\(feat[^)]*\)|\bfeat\.?\b.*", "", name)  # drop "(feat. ...)"
-    name = re.sub(r"[^a-z0-9]+", " ", name)
-    return name.strip()
+    plain = re.sub(r"\(feat[^)]*\)|\bfeat\.?\b.*", "", name)  # drop "(feat. ...)"
+    return names.normalise(plain if plain.strip() else name)
 
 
 def _itunes_tracks(artist, album):

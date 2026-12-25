@@ -40,7 +40,7 @@ def artist_mbid(name, artist_id=None, cached_only=False):
         return None
     if cached_only:
         entry = db.get_json_cache(
-            f"mbsearch:{name.strip().lower()}",
+            musicbrainz.search_key(name),
             max_age=db.resolve_max_age(db.FROM_SETTINGS, "hit"))
         return entry.get("value") if entry else None
     try:

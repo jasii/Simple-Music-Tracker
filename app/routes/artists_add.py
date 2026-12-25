@@ -1,5 +1,6 @@
 """Adding artists (by name, by MusicBrainz link, from a suggestion) and merging duplicates."""
 
+import requests
 from flask import (
     Blueprint,
     jsonify,
@@ -217,7 +218,11 @@ def api_add_artist():
         )
 
     # Look up the canonical name from MusicBrainz.
-    info = musicbrainz.lookup_artist(mbid)
+    try:
+        info = musicbrainz.lookup_artist(mbid)
+    except requests.RequestException:
+        caught("MusicBrainz did not answer", expected=True)
+        return jsonify({"error": "MusicBrainz is not answering, try again"}), 503
     if not info:
         return jsonify({"error": "artist not found on MusicBrainz"}), 404
 

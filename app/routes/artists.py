@@ -2,6 +2,7 @@
 
 import unicodedata
 
+import requests
 from flask import (
     abort,
     Blueprint,
@@ -409,7 +410,11 @@ def api_set_mbid(artist_id):
     if not mbid:
         return jsonify({"error": "no MusicBrainz artist id found in that link"}), 400
 
-    info = musicbrainz.lookup_artist(mbid)
+    try:
+        info = musicbrainz.lookup_artist(mbid)
+    except requests.RequestException:
+        caught("MusicBrainz did not answer", expected=True)
+        return jsonify({"error": "MusicBrainz is not answering, try again"}), 503
     if not info:
         return jsonify({"error": "artist not found on MusicBrainz"}), 404
 

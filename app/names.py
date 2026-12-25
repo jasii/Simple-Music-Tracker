@@ -13,8 +13,6 @@ other with nothing left over but the words that label a release.
 import re
 import unicodedata
 
-_SPLIT = re.compile(r"[^0-9a-z]+")
-
 # Apostrophes vanish rather than split a word: "Don't" is one word, and the
 # catalogues disagree about whether to write it at all ("Dont Save Us").
 _APOSTROPHES = re.compile(r"[\u0027\u2018\u2019\u02bc\u0060\u00b4]")
@@ -42,11 +40,12 @@ def edition_noise(text):
 # artist is "CHVRCHES", so without this the app can see it owns a record and
 # still refuse to play the file.
 #
-# Only shapes that read as the Latin letter are mapped. Greek and Cyrillic
-# capitals that look identical to a Latin letter go to it; Ξ is the one
-# deliberate stylisation (it is written for an E). Letters whose sound is the
-# pair they're written as (Æ, Œ, ß) expand.
-_CONFUSABLE = str.maketrans({
+# Only shapes that read as the Latin letter are mapped, and only in a word that
+# has Latin letters in it (a word wholly in Greek or Cyrillic is just that
+# word). Greek and Cyrillic capitals that look identical to a Latin letter go to
+# it; Ξ is the one deliberate stylisation (it is written for an E). Letters
+# whose sound is the pair they're written as (Æ, Œ, ß) expand.
+_LOOKALIKE = str.maketrans({
     # Greek, upper and lower where the lowercase is also unmistakable.
     "α": "a", "β": "b", "ε": "e", "ζ": "z", "η": "h", "ι": "i", "κ": "k",
     "μ": "m", "ν": "n", "ο": "o", "ρ": "p", "τ": "t", "υ": "y", "χ": "x",
@@ -54,21 +53,61 @@ _CONFUSABLE = str.maketrans({
     # Cyrillic lookalikes.
     "а": "a", "в": "b", "е": "e", "к": "k", "м": "m", "н": "h", "о": "o",
     "р": "p", "с": "c", "т": "t", "у": "y", "х": "x",
-    # Latin letters NFKD leaves alone.
+})
+
+# Latin letters NFKD leaves alone.
+_LATIN_ODD = str.maketrans({
     "ø": "o", "đ": "d", "ð": "d", "ł": "l", "ħ": "h", "ŧ": "t", "ı": "i",
     "æ": "ae", "œ": "oe", "ß": "ss",
 })
+
+
+def _unaccented(text):
+    """NFKC and casefolded, with the accents taken off Latin letters only.
+
+    Elsewhere a combining mark can be what tells two words apart.
+    """
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    out, latin = [], False
+    for ch in unicodedata.normalize("NFD", folded):
+        if unicodedata.category(ch).startswith("M"):
+            if latin:
+                continue
+        else:
+            latin = unicodedata.name(ch, "").startswith("LATIN")
+        out.append(ch)
+    return unicodedata.normalize("NFC", "".join(out))
 
 
 def tokens(text):
     """A name as lowercase words: accents folded, apostrophes and punctuation gone.
 
     Stylised letters fold to the Latin ones they stand for, so the same record
-    matches however each service spells the act (see _CONFUSABLE).
+    matches however each service spells the act (see _LOOKALIKE). Words in
+    other scripts are kept as they are.
     """
-    folded = unicodedata.normalize("NFKD", (text or "").casefold())
-    plain = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    return [t for t in _SPLIT.split(_APOSTROPHES.sub("", plain).translate(_CONFUSABLE)) if t]
+    plain = _unaccented(_APOSTROPHES.sub("", text or ""))
+    words, word = [], ""
+    for ch in plain + " ":
+        # A mark left by _unaccented belongs to the letter before it.
+        if ch.isalnum() or (word and unicodedata.category(ch).startswith("M")):
+            word += ch
+        elif word:
+            word = word.translate(_LATIN_ODD)
+            if any("a" <= c <= "z" for c in word):
+                word = word.translate(_LOOKALIKE)
+            words.append(word)
+            word = ""
+    return words
+
+
+def normalise(text):
+    """The one key for "the same name": its words run together.
+
+    A name with no letters or digits ("!!!", "+/-") is kept as written, so it
+    still equals itself and nothing else.
+    """
+    return "".join(tokens(text)) or (text or "").strip().casefold()
 
 
 # Separators that join two acts into one credit: "Aesop Rock and Blockhead",
@@ -185,8 +224,7 @@ def same_name(left, right):
     """
     a, b = _compared(left), _compared(right)
     if not a or not b:
-        # Nothing Latin to compare: "!!!", "宇山寛人", "⣎⡇ꉺლ༽இ•̛)ྀ◞". Those are
-        # real acts, so fall back to the raw text rather than refusing every
+        # No letters or digits to compare: "!!!", "+/-". Those are real acts, so fall back to the raw text rather than refusing every
         # comparison -- which is what kept the app from playing its own copy.
         return _bare(left) == _bare(right) and bool(_bare(left))
     if a == b:

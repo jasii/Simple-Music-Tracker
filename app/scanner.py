@@ -16,12 +16,13 @@ while the scan is still running.
 """
 
 import os
+import re
 import threading
 import time
 
 from mutagen import File as MutagenFile
 
-from . import db, gaps, scans
+from . import db, gaps, names, scans
 from .log import caught
 
 AUDIO_EXTENSIONS = {
@@ -618,11 +619,6 @@ def scan_in_background(directory, quick=False):
 
 # --- per-artist rescan ------------------------------------------------------
 
-def _norm(s):
-    """Lowercase, alphanumerics only -- robust folder-name matching."""
-    return "".join(ch for ch in (s or "").lower() if ch.isalnum())
-
-
 def _top_dirs(paths):
     """Drop any path nested under another in the set (avoid double-walking)."""
     out = []
@@ -667,22 +663,50 @@ def _matching_dirs(music_dir, artist_norm, max_depth=2):
         if depth >= max_depth:
             dirs[:] = []  # don't descend further; names only, no tag reads
         for d in dirs:
-            if artist_norm and artist_norm in _norm(d):
+            if artist_norm and artist_norm in names.normalise(d):
                 out.append(os.path.join(root, d))
     return out
+
+
+# "03 - ", "1-03 ", "3. ": a number with no punctuation after it counts only
+# when it has two digits, so "7 Years" keeps its 7.
+_TRACK_NUMBER = re.compile(
+    r"^\s*(?:\d{1,2}[-.](?=\d))?(?:\d{1,3}(?=\s*[-._)\]])|\d{2}(?=\s))[\s\-._)\]]*")
+_FEAT = re.compile(r"[(\[]\s*(?:feat|ft|featuring)\b[^)\]]*[)\]]", re.IGNORECASE)
+
+
+def _title_candidates(artist, stem):
+    """What a file name may call its track: with and without the leading track
+    number and the artist name ("03 - Artist - Title", "Artist - Album - 03 -
+    Title", "03-artist-title")."""
+    stem = _FEAT.sub("", stem).strip()
+    bare = _TRACK_NUMBER.sub("", stem)
+    out = [stem, bare]
+    spaced = r"\s+[-\u2013\u2014]\s+|_-_"
+    parts = re.split(spaced if re.search(spaced, bare) else "-", bare)
+    # Whatever follows a segment that is only a number is the title.
+    numbers = [i for i, part in enumerate(parts[:-1]) if part.strip().isdigit()]
+    if numbers:
+        parts = parts[numbers[-1] + 1:]
+        out.append(" - ".join(parts))
+    if len(parts) > 1 and names.same_name(artist, parts[0]):
+        rest = " - ".join(parts[1:])
+        out += [rest, _TRACK_NUMBER.sub("", rest)]
+    return [c for c in out if c]
 
 
 def find_track_file(artist, title):
     """Path to the user's own file for one track, or None.
 
     Looks only inside the folders already associated with that artist (plus any
-    folder in the music root whose name matches them) and matches on the file
-    name with case, punctuation and leading track numbers ignored. Of several
-    matches the tightest name wins, so "Zion" doesn't answer with
-    "Zion Dub (Extended)" when the plain track sits next to it.
+    folder in the music root whose name matches them). The file name, less its
+    track number and the artist, has to be the title (names.same_name): a title
+    merely contained in it is another track. An exact one wins over one that
+    carries an edition word.
     """
-    title_key = _norm(title)
-    artist_norm = _norm(artist)
+    title = _FEAT.sub("", title or "").strip()
+    title_key = names.normalise(title)
+    artist_norm = names.normalise(artist)
     if not title_key or not artist_norm:
         return None
 
@@ -699,22 +723,19 @@ def find_track_file(artist, title):
     if music_dir and os.path.isdir(music_dir):
         dirs.update(_artist_dirs(music_dir, artist_norm))
 
-    best = None
-    best_len = None
+    loose = None
     for directory in _top_dirs(dirs):
         for root, _sub, files in os.walk(directory):
-            for fname in files:
+            for fname in sorted(files):
                 base, ext = os.path.splitext(fname)
                 if ext.lower() not in AUDIO_EXTENSIONS:
                     continue
-                key = _norm(base)
-                if title_key not in key:
-                    continue
-                if best_len is None or len(key) < best_len:
-                    best, best_len = os.path.join(root, fname), len(key)
-                    if key == title_key:
-                        return best
-    return best
+                found = _title_candidates(artist, base)
+                if any(names.normalise(c) == title_key for c in found):
+                    return os.path.join(root, fname)
+                if loose is None and any(names.same_name(title, c) for c in found):
+                    loose = os.path.join(root, fname)
+    return loose
 
 
 def scan_artist(artist_id):
@@ -739,7 +760,7 @@ def scan_artist(artist_id):
     music_dir = db.get_setting("music_directory") or ""
     if music_dir and os.path.isdir(music_dir):
         for spelling in spellings:
-            dirs.update(_matching_dirs(music_dir, _norm(spelling)))
+            dirs.update(_matching_dirs(music_dir, names.normalise(spelling)))
 
     count = 0
     albums = {}
