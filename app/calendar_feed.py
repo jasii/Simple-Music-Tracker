@@ -14,7 +14,7 @@ link can see which artists you follow and nothing else.
 import secrets
 from datetime import date, datetime, timedelta, timezone
 
-from . import db
+from . import dates, db
 
 PRODID = "-//Simple Music Tracker//Upcoming Releases//EN"
 # Calendar clients poll on their own schedule; this is a hint, not a promise.
@@ -69,20 +69,6 @@ def _fold(line):
     return "\r\n ".join(chunks)
 
 
-def _parse_date(value):
-    """'YYYY', 'YYYY-MM' or 'YYYY-MM-DD' -> date, else None."""
-    if not value:
-        return None
-    parts = str(value).split("-")
-    try:
-        year = int(parts[0])
-        month = int(parts[1]) if len(parts) > 1 else 1
-        day = int(parts[2]) if len(parts) > 2 else 1
-        return date(year, month, day)
-    except (ValueError, IndexError):
-        return None
-
-
 def _releases(past_days=180):
     """Tracked releases for followed artists, recent past included."""
     cutoff = date.today() - timedelta(days=past_days)
@@ -99,8 +85,10 @@ def _releases(past_days=180):
         conn.close()
     out = []
     for row in rows:
-        when = _parse_date(row["release_date"])
-        if when is None or when < cutoff:
+        # Month- or year-only dates are left out: an all-day event on an
+        # invented day would be wrong.
+        when, precision = dates.parse(row["release_date"])
+        if precision != "day" or when < cutoff:
             continue
         out.append((when, row))
     return out

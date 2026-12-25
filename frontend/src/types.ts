@@ -59,6 +59,8 @@ export interface UpcomingRelease extends Release {
   artist_name: string;
   subscription: Subscription;
   normalized_date: string;
+  /** "month" and "year" dates have normalized_date at the end of that period. */
+  date_precision?: "day" | "month" | "year";
   days_until: number;
   /** Only on releases already out: whether the library has it. */
   owned?: boolean;

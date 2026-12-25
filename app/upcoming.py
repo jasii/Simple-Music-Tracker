@@ -2,29 +2,15 @@
 
 from datetime import date, timedelta
 
-
 from . import (
     album as album_detail,
+    dates,
     db,
     gaps,
 )
 
 
 # --- helpers ----------------------------------------------------------------
-
-def _normalize_date(value):
-    """Expand a partial 'YYYY' or 'YYYY-MM' date to a comparable full date."""
-    if not value:
-        return None
-    parts = value.split("-")
-    year = parts[0]
-    month = parts[1] if len(parts) > 1 else "01"
-    day = parts[2] if len(parts) > 2 else "01"
-    try:
-        return date(int(year), int(month), int(day))
-    except (ValueError, IndexError):
-        return None
-
 
 WINDOWS = {
     "day": 1,
@@ -53,6 +39,29 @@ def _row_to_dict(row):
     if "secondary_types" in out:
         out["secondary"] = gaps.is_secondary(out["secondary_types"])
     return out
+
+
+def _dated_item(row, today):
+    """The row with its place on the timeline, or None without a usable date.
+
+    A month- or year-only date sits at the end of its period.
+    """
+    when = dates.latest(row["release_date"])
+    if when is None:
+        return None
+    item = _row_to_dict(row)
+    item["normalized_date"] = when.isoformat()
+    item["date_precision"] = dates.parse(row["release_date"])[1]
+    item["days_until"] = (when - today).days
+    return item
+
+
+_PRECISION_ORDER = {"day": 0, "month": 1, "year": 2}
+
+
+def _timeline_key(item):
+    """Soonest first; on a shared day, exact dates before partial ones."""
+    return item["normalized_date"], _PRECISION_ORDER[item["date_precision"]]
 
 
 def _apply_art_overrides(items):
@@ -91,17 +100,13 @@ def _query_upcoming(window="month", include_past=False):
     today = date.today()
     results = []
     for row in rows:
-        normalized = _normalize_date(row["release_date"])
-        if normalized is None:
+        item = _dated_item(row, today)
+        if item is None or (not include_past and item["days_until"] < 0):
             continue
-        if not include_past and normalized < today:
+        if not start.isoformat() <= item["normalized_date"] <= end.isoformat():
             continue
-        if normalized < start or normalized > end:
-            continue
-        item = _row_to_dict(row)
-        item["normalized_date"] = normalized.isoformat()
-        item["days_until"] = (normalized - today).days
         results.append(item)
+    results.sort(key=_timeline_key)
     return _apply_art_overrides(results)
 
 
@@ -122,13 +127,9 @@ def upcoming_between(start, end):
 
     items = []
     for row in rows:
-        nd = _normalize_date(row["release_date"])
-        if nd is None or nd < start or nd > end:
-            continue
-        item = _row_to_dict(row)
-        item["normalized_date"] = nd.isoformat()
-        item["days_until"] = (nd - today).days
-        items.append(item)
+        item = _dated_item(row, today)
+        if item and start.isoformat() <= item["normalized_date"] <= end.isoformat():
+            items.append(item)
     # Already out: say whether the library has it, so past weeks on the
     # Upcoming page show what was missed. One library read for all of them
     # (owned_indexes counts albums filed under a joint credit too).
@@ -138,6 +139,6 @@ def upcoming_between(start, end):
         lib_rows, links = owned[item["artist_id"]]
         keys, _sources, _formats = db.match_owned(lib_rows, links, item.get("mbid"), item.get("title") or "")
         item["owned"] = bool(keys)
-    items.sort(key=lambda r: r["normalized_date"])
+    items.sort(key=_timeline_key)
     _apply_art_overrides(items)
     return items

@@ -14,8 +14,9 @@ would otherwise let thousands of requests fan out at once and get blocked.)
 import queue
 import threading
 import time
+from datetime import datetime
 
-from . import album as album_detail, artwork, db, metadata, musicbrainz, webhooks
+from . import album as album_detail, artwork, dates, db, metadata, musicbrainz, webhooks
 from .log import caught
 
 
@@ -280,21 +281,6 @@ def refresh_artist(artist_id, fire_webhooks=True):
 _UNIT_SECONDS = {"hours": 3600, "days": 86400, "weeks": 604800}
 
 
-def _normalize_date(value):
-    """Expand a partial 'YYYY'/'YYYY-MM' date to a date object, else None."""
-    if not value:
-        return None
-    parts = value.split("-")
-    try:
-        year = int(parts[0])
-        month = int(parts[1]) if len(parts) > 1 else 1
-        day = int(parts[2]) if len(parts) > 2 else 1
-        from datetime import date
-        return date(year, month, day)
-    except (ValueError, IndexError):
-        return None
-
-
 def _lead_seconds():
     try:
         value = float(db.get_setting("webhook_lead_value") or 0)
@@ -322,8 +308,7 @@ def process_pending_webhooks(artist_id=None):
         return 0
     mode = db.get_setting("webhook_trigger") or "discovery"
     lead = _lead_seconds()
-    import time as _time
-    now = _time.time()
+    now = time.time()
 
     conn = db.get_connection()
     try:
@@ -344,10 +329,9 @@ def process_pending_webhooks(artist_id=None):
     sent = 0
     for row in rows:
         if mode == "before_release":
-            rd = _normalize_date(row["release_date"])
+            rd = dates.latest(row["release_date"])
             if rd is None:
                 continue  # can't time it without a date; wait until one is known
-            from datetime import datetime
             release_ts = datetime(rd.year, rd.month, rd.day).timestamp()
             if now < release_ts - lead:
                 continue  # not within the lead window yet
@@ -365,7 +349,7 @@ def process_pending_webhooks(artist_id=None):
         # 'before_release' mode only gets this far inside the lead window, so
         # that is the release-day event; otherwise it's a fresh discovery.
         event = "release_day" if mode == "before_release" else "release_found"
-        when = row["release_date"] or "date TBA"
+        when = dates.label(row["release_date"]) or "date TBA"
         sent_to = notifier.notify(
             event,
             f"{row['name']} - {row['title']}",

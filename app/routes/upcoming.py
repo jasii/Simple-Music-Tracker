@@ -18,7 +18,7 @@ from .. import (
 )
 from ..log import caught
 from ..discover_feed import _discover_history_months, _months_ago
-from ..upcoming import WINDOWS, _apply_art_overrides, _normalize_date, _query_upcoming, _row_to_dict, upcoming_between
+from ..upcoming import WINDOWS, _apply_art_overrides, _dated_item, _query_upcoming, _timeline_key, upcoming_between
 
 bp = Blueprint("upcoming", __name__)
 
@@ -48,14 +48,10 @@ def api_upcoming():
         today = date.today()
         items = []
         for row in rows:
-            nd = _normalize_date(row["release_date"])
-            if nd is None or nd < today:
-                continue
-            item = _row_to_dict(row)
-            item["normalized_date"] = nd.isoformat()
-            item["days_until"] = (nd - today).days
-            items.append(item)
-        items.sort(key=lambda r: r["normalized_date"])
+            item = _dated_item(row, today)
+            if item and item["days_until"] >= 0:
+                items.append(item)
+        items.sort(key=_timeline_key)
         _apply_art_overrides(items)
         return jsonify({"window": "all", "count": len(items), "releases": items})
 

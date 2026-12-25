@@ -23,8 +23,9 @@ already owns and what the download client is already holding.
 
 import threading
 import time
+from datetime import date, timedelta
 
-from . import db, downloads, gaps, quality
+from . import dates, db, downloads, gaps, quality
 from .plugins import downloader
 from .plugins import notifier
 from .log import caught
@@ -267,8 +268,8 @@ def pending(limit=None):
     """
     max_age = _int_setting("autograb_max_age_days", DEFAULT_MAX_AGE_DAYS)
     limit = limit or _int_setting("autograb_batch", DEFAULT_BATCH)
-    today = time.strftime("%Y-%m-%d")
-    oldest = time.strftime("%Y-%m-%d", time.gmtime(time.time() - max_age * 86400))
+    today = date.today()
+    oldest = today - timedelta(days=max_age)
 
     conn = db.get_connection()
     try:
@@ -280,7 +281,9 @@ def pending(limit=None):
             "  AND r.release_date IS NOT NULL AND r.release_date <> '' "
             "  AND r.release_date <= ? AND r.release_date >= ? "
             "ORDER BY r.release_date DESC",
-            (today, oldest),
+            # Loose string bounds ('2027' and '2027-03' sort before their
+            # days); app/dates decides below.
+            (today.isoformat(), str(oldest.year)),
         ).fetchall()
         attempts = {}
         for r in conn.execute(
@@ -301,6 +304,8 @@ def pending(limit=None):
     out = []
     seen = set()
     for row in rows:
+        if not dates.is_out(row["release_date"], today) or dates.latest(row["release_date"]) < oldest:
+            continue
         types = db.monitored_types(row["monitor_types"])
         kind = (row["primary_type"] or "Album").lower()
         if kind not in types:

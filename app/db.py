@@ -12,6 +12,8 @@ import time
 import unicodedata
 from datetime import date
 
+from . import dates
+
 DB_PATH = os.environ.get("SMT_DB_PATH", os.path.join("data", "tracker.db"))
 
 # A module level lock keeps writes from different background threads from
@@ -1345,7 +1347,7 @@ def add_wishlist(artist, album, mbid=None, release_date=None, image=None):
     now = time.time()
     release_date = (release_date or "").strip()[:10] or None
     # Already out when saved: there's no release day left to announce.
-    notified = now if release_date and release_date <= date.today().isoformat() else None
+    notified = now if dates.is_out(release_date, date.today()) else None
     with _write_lock:
         conn = get_connection()
         try:
@@ -1402,7 +1404,9 @@ def wishlist_due(today):
         ).fetchall()
     finally:
         conn.close()
-    return [_wishlist_row(r) for r in rows]
+    # The string comparison lets '2027-03' through from 1 March on.
+    day = date.fromisoformat(today)
+    return [_wishlist_row(r) for r in rows if dates.is_out(r["release_date"], day)]
 
 
 def mark_wishlist(item_id, **stamps):
