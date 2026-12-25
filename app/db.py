@@ -55,6 +55,9 @@ CREATE INDEX IF NOT EXISTS idx_library_gaps_date
 -- through a temp B-tree for every page (200ms -> 0.1ms).
 CREATE INDEX IF NOT EXISTS idx_library_gaps_artist
     ON library_gaps (kind, is_secondary, artist COLLATE NOCASE, release_date);
+-- "Who has this release group?" and one artist's rows.
+CREATE INDEX IF NOT EXISTS idx_library_gaps_mbid ON library_gaps (mbid);
+CREATE INDEX IF NOT EXISTS idx_library_gaps_artist_id ON library_gaps (artist_id);
 """
 
 # On its own because a damaged cache table is rebuilt from it (app/dbhealth.py).
@@ -111,6 +114,7 @@ CREATE TABLE IF NOT EXISTS releases (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_releases_artist_mbid
     ON releases (artist_id, mbid);
 CREATE INDEX IF NOT EXISTS idx_releases_date ON releases (release_date);
+CREATE INDEX IF NOT EXISTS idx_releases_mbid ON releases (mbid);
 
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
@@ -787,7 +791,7 @@ def _remove_trackers(conn):
         "FROM artist_library_stats s WHERE s.artist_id = artists.id)")
     # Cached tracker answers (all under the "gz" prefix) and any Discover
     # source that no longer exists.
-    conn.execute("DELETE FROM json_cache WHERE cache_key LIKE 'gz%'")
+    conn.execute("DELETE FROM json_cache WHERE " + PREFIX_WHERE, prefix_range("gz"))
     marks = ",".join("?" for _ in _DISCOVERY_SOURCES)
     for table in ("discover_cache", "discover_history"):
         conn.execute(f"DELETE FROM {table} WHERE source NOT IN ({marks})",
@@ -944,6 +948,8 @@ def init_db():
 # runs as one process -- so the table is mirrored in memory and dropped whenever
 # something writes to it.
 _settings_cache = None
+# Bumped by every invalidate, so a load that started before one isn't kept.
+_settings_generation = 0
 _settings_lock = threading.Lock()
 
 
@@ -952,6 +958,7 @@ def _load_settings():
     with _settings_lock:
         if _settings_cache is not None:
             return _settings_cache
+        generation = _settings_generation
     conn = get_connection()
     try:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
@@ -960,15 +967,17 @@ def _load_settings():
     values = dict(DEFAULT_SETTINGS)
     values.update({r["key"]: r["value"] for r in rows})
     with _settings_lock:
-        _settings_cache = values
-        return _settings_cache
+        if generation == _settings_generation:
+            _settings_cache = values
+    return values
 
 
 def invalidate_settings_cache():
     """Forget the cached settings (call after any write to the table)."""
-    global _settings_cache
+    global _settings_cache, _settings_generation
     with _settings_lock:
         _settings_cache = None
+        _settings_generation += 1
 
 
 def get_setting(key, default=None):
@@ -983,13 +992,20 @@ def get_all_settings():
 
 
 def set_setting(key, value):
+    set_settings({key: value})
+
+
+def set_settings(values):
+    """Write several settings in one transaction."""
+    if not values:
+        return
     with _write_lock:
         conn = get_connection()
         try:
-            conn.execute(
+            conn.executemany(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, value),
+                list(values.items()),
             )
             conn.commit()
         finally:
@@ -2150,6 +2166,16 @@ def get_artist_folders(artist_id):
 
 # --- generic JSON cache -----------------------------------------------------
 
+# For every key starting with a prefix. A range, because LIKE 'prefix%' can't
+# use the key's index.
+PREFIX_WHERE = "cache_key >= ? AND cache_key < ?"
+
+
+def prefix_range(prefix):
+    """The two parameters PREFIX_WHERE takes for *prefix*."""
+    return prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1)
+
+
 def get_json_cache(key, max_age=None):
     """Return the cached value for *key*, or None if absent/stale/corrupt.
 
@@ -2421,8 +2447,8 @@ def _replace_artists(conn, data):
     for table in ("releases", *_ARTIST_TABLES, "grab_log", "artwork_dismissals",
                   "library_gaps", "artists"):
         conn.execute(f"DELETE FROM {table}")
-    conn.execute("DELETE FROM json_cache WHERE cache_key LIKE 'artistart:%' "
-                 "OR cache_key LIKE 'exclusives:%'")
+    for prefix in ("artistart:", "exclusives:"):
+        conn.execute("DELETE FROM json_cache WHERE " + PREFIX_WHERE, prefix_range(prefix))
     for table in ("artists", "releases", *_ARTIST_TABLES):
         columns = _backup_columns(conn, table)
         for row in data.get(table) or []:

@@ -121,24 +121,31 @@ def oidc_allowed(m=None):
 
 # --- users -------------------------------------------------------------------
 
-_count_cache = {"n": None}
+_count_cache = {"n": None, "generation": 0}
+_count_lock = threading.Lock()
 _dummy = {"hash": None}
 
 
 def user_count():
-    n = _count_cache["n"]
+    with _count_lock:
+        n, generation = _count_cache["n"], _count_cache["generation"]
     if n is None:
         conn = db.get_connection()
         try:
             n = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         finally:
             conn.close()
-        _count_cache["n"] = n
+        with _count_lock:
+            # Not kept when an invalidate landed while we were counting.
+            if generation == _count_cache["generation"]:
+                _count_cache["n"] = n
     return n
 
 
 def invalidate():
-    _count_cache["n"] = None
+    with _count_lock:
+        _count_cache["n"] = None
+        _count_cache["generation"] += 1
 
 
 def check_username(name):

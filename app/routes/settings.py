@@ -88,6 +88,7 @@ def api_settings():
     allowed = settings_keys.writable()
     secret = secrets_policy.secret_keys()
     updated = {}
+    writes = {}  # saved together after the loop
     for key, value in payload.items():
         # Subsonic connect: derive a salt+token from the password and store those
         # instead -- the password itself is never persisted. Blank = keep current.
@@ -96,8 +97,7 @@ def api_settings():
             if pwd:
                 salt = secrets.token_hex(8)
                 token = hashlib.md5((pwd + salt).encode("utf-8")).hexdigest()  # noqa: S324 - the Subsonic auth scheme is md5(password + salt)
-                db.set_setting("subsonic_salt", salt)
-                db.set_setting("subsonic_token", token)
+                writes.update(subsonic_salt=salt, subsonic_token=token)
                 updated["subsonic_connected"] = True
             continue
         # Plex token is write-to-keep: a blank submit leaves the current token
@@ -168,11 +168,12 @@ def api_settings():
                 value = str(max(int(float(value)), 1000))
             except (TypeError, ValueError):
                 value = "1100"
-        db.set_setting(key, str(value))
-        if key == "lastfm_api_key":
-            # A new key may have Pro; let lookups try again.
-            lastfm._set_pro_required(False)
+        writes[key] = str(value)
         updated[key] = value
+    db.set_settings(writes)
+    if "lastfm_api_key" in writes:
+        # A new key may have Pro; let lookups try again.
+        lastfm._set_pro_required(False)
     return jsonify({"updated": updated})
 
 

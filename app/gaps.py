@@ -123,8 +123,8 @@ def _tracklist_sizes():
     conn = db.get_connection()
     try:
         rows = conn.execute(
-            "SELECT cache_key, payload FROM json_cache WHERE cache_key LIKE ?",
-            (_TRACKLIST_PREFIX + "%",),
+            "SELECT cache_key, payload FROM json_cache WHERE " + db.PREFIX_WHERE,
+            db.prefix_range(_TRACKLIST_PREFIX),
         ).fetchall()
     finally:
         conn.close()
@@ -174,7 +174,8 @@ def _covered_maps():
     conn = db.get_connection()
     try:
         rows = conn.execute(
-            "SELECT cache_key, payload FROM json_cache WHERE cache_key LIKE 'exclusives:%'"
+            "SELECT cache_key, payload FROM json_cache WHERE " + db.PREFIX_WHERE,
+            db.prefix_range("exclusives:"),
         ).fetchall()
     finally:
         conn.close()
