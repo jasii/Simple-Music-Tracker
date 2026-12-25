@@ -1,6 +1,6 @@
 # Audit phase 1: stop data loss, broken pages and security holes
 
-Task id: 2026-12-23-audit-1-stop-damage · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: building
+Task id: 2026-12-23-audit-1-stop-damage · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: qa
 
 ## Goal
 
@@ -35,14 +35,14 @@ A full audit of the app (usability, security, bugs, performance) was done on 202
 |----|------|-------------|------------|--------|--------|
 | s1 | Metadata order 500 and JSON error handling | `app/routes/library.py`, `app/main.py` | - | merged | audit1-s1 |
 | s2 | Database health check, self-repair, daily snapshots | `app/dbhealth.py` (new), `app/db.py`, `app/scheduler.py`, `app/routes/settings.py`, `SystemSection.tsx` | - | merged | audit1-s2 |
-| s3 | Safe backup restore | `app/db.py` (export/import), `app/routes/backup.py` | s2 | building | audit1-s3 |
-| s4 | Library replace and scan scheduling | `app/db.py` (`replace_library_owned`), `app/scans.py`, `app/plugins/library/` | s2 | building | audit1-s4 |
+| s3 | Safe backup restore | `app/db.py` (export/import), `app/routes/backup.py` | s2 | merged | audit1-s3 |
+| s4 | Library replace and scan scheduling | `app/db.py` (`replace_library_owned`), `app/scans.py`, `app/plugins/library/` | s2 | merged | audit1-s4 |
 | s5 | Artwork: no false misses, no active content | `app/netguard.py`, `app/artwork.py`, `app/artcache.py`, `/art` in `app/routes/media.py` | - | merged | audit1-s5 |
 | s6 | Discover re-scrape loop and "feat." regex | `app/plugins/discovery/common.py`, `app/exclusives.py`, one line in `ArtistDetail.tsx` | - | merged | audit1-s6 |
 | s7 | Notification bodies and secret redaction | `app/webhooks.py`, `app/plugins/notifier/`, `app/redact.py` (new), `app/secrets_policy.py`, `app/log.py`, `app/lastfm.py` | - | merged | audit1-s7 |
 | s8 | Outgoing requests from user-supplied URLs | `app/trackvideo.py`, `app/savedaudio.py`, `app/plugins/search/__init__.py`, `/api/track-source` in `app/routes/media.py` | s5 | merged | audit1-s8 |
 | s9 | CSP, HSTS, Host check, private caching | `app/access.py`, `app/main.py`, `frontend/index.html` | s1, s5 | merged | audit1-s9 |
-| s10 | Sign-in guess limiter | `app/auth.py`, `app/access.py` | s9 | building | audit1-s10 |
+| s10 | Sign-in guess limiter | `app/auth.py`, `app/access.py` | s9 | merged | audit1-s10 |
 | s11 | Vite upgrade, Docker context, CI gate, health check | `frontend/package*.json`, `frontend/vite.config.ts`, `.dockerignore`, `Dockerfile`, `.github/workflows/docker-publish.yml` | - | merged | audit1-s11 |
 
 ## Rules for every builder
@@ -267,3 +267,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 14:37 built: s1, s2, s5
 - 2026-12-25 14:40 merged: s1, s5; s2 returned once (snapshot must pass integrity_check)
 - 2026-12-25 15:21 merged: s2, s6, s7, s8, s9, s11
+- 2026-12-25 15:28 merged: s3, s4, s10; a short SMT_AUTH_TOKEN stays behind the limiter; discover_cache is kept on restore on purpose
