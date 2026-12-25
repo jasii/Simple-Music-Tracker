@@ -20,7 +20,7 @@ import time
 import requests
 from flask import send_file
 
-from . import db, preview, ratelimit
+from . import db, netguard, preview, ratelimit
 from .log import caught
 
 _DIR_NAME = "previews"
@@ -211,9 +211,12 @@ def _download(key, url, *, artist, title, album=None, source=None, label=None,
         try:
             # The CDNs have budgets too (app/ratelimit.py): a pre-load of a
             # few thousand files needn't arrive all at once.
-            resp = ratelimit.get(url, stream=True, timeout=(5, 30), max_wait=60,
-                                 headers={"User-Agent": _BROWSER_UA})
-        except requests.RequestException:
+            # The URL came from a catalogue or a blog, so every hop is checked.
+            resp = netguard.get(
+                url, stream=True, timeout=(5, 30), max_redirects=5,
+                headers={"User-Agent": _BROWSER_UA},
+                send=lambda u, **kw: ratelimit.get(u, max_wait=60, **kw))
+        except (netguard.Blocked, requests.RequestException):
             return False
         with resp:
             if not resp.ok:

@@ -10,6 +10,7 @@ A site's icon is its own favicon, found once and remembered (see
 every bundled search plugin.
 """
 
+import contextlib
 import hashlib
 import json
 from urllib.parse import urljoin, urlsplit
@@ -19,7 +20,7 @@ import requests
 
 from .. import Plugin, register, get_plugins, get_plugin  # noqa: F401 - re-exported
 
-from ... import db, ratelimit
+from ... import artwork, db, netguard, ratelimit
 
 # Placeholders a search URL may carry. One without any has the query added
 # on the end, so "https://example.com/search?q=" works as typed.
@@ -32,6 +33,8 @@ _USER_AGENT = (
 # A site's favicon hardly ever changes; a site with none is asked again sooner.
 _ICON_TTL = 30 * 86400
 _ICON_MISS_TTL = 86400
+_ICON_MAX_BYTES = 512 * 1024
+_PAGE_MAX_BYTES = 200_000
 
 
 class SearchPlugin(Plugin):
@@ -105,28 +108,48 @@ def _origin(url):
     return f"{parts.scheme}://{parts.netloc}"
 
 
-def _looks_like_image(resp):
-    """Would the image cache take this? (It refuses anything not typed image/*.)"""
-    ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-    return resp.ok and bool(resp.content) and (
-        ctype.startswith("image/") or not ctype
-    ) and ctype != "image/svg+xml"
+def _get(url, host):
+    """GET *url*, every hop checked: public hosts only, except *host*, the one
+    the user configured (a search site on the LAN is allowed on purpose)."""
+    return netguard.get(
+        url, allow_host=host, timeout=(5, 10), stream=True,
+        headers={"User-Agent": _USER_AGENT},
+        send=lambda u, **kw: ratelimit.get(u, max_wait=20, **kw),
+    )
 
 
-def _get(url):
-    return ratelimit.get(url, timeout=(5, 10), headers={"User-Agent": _USER_AGENT},
-                         allow_redirects=True, max_wait=20)
+def _read(resp, limit):
+    """Up to *limit* bytes of the body, and one more when there's more."""
+    data = b""
+    for chunk in resp.iter_content(8192):
+        data += chunk
+        if len(data) > limit:
+            break
+    return data[:limit + 1]
+
+
+def _is_icon(url, host):
+    with contextlib.closing(_get(url, host)) as resp:
+        if not resp.ok:
+            return False
+        data = _read(resp, _ICON_MAX_BYTES)
+    # The bytes decide, not the Content-Type header.
+    return len(data) <= _ICON_MAX_BYTES and artwork.sniff(data) is not None
 
 
 def _find_icon(origin):
     """The site's icon URL: what its front page declares, else /favicon.ico."""
     from bs4 import BeautifulSoup
 
+    host = urlsplit(origin).hostname
     candidates = []
     try:
-        page = _get(origin + "/")
-        if page.ok and "html" in (page.headers.get("Content-Type") or ""):
-            soup = BeautifulSoup(page.text[:200_000], "html.parser")
+        with contextlib.closing(_get(origin + "/", host)) as page:
+            html = b""
+            if page.ok and "html" in (page.headers.get("Content-Type") or ""):
+                html = _read(page, _PAGE_MAX_BYTES)[:_PAGE_MAX_BYTES]
+        if html:
+            soup = BeautifulSoup(html, "html.parser")
             for link in soup.find_all("link", href=True):
                 rels = [r.lower() for r in (link.get("rel") or [])]
                 if "icon" not in rels and "apple-touch-icon" not in rels:
@@ -137,15 +160,18 @@ def _find_icon(origin):
                 if href.lower().split("?")[0].endswith(".svg") or \
                         (link.get("type") or "").lower() == "image/svg+xml":
                     continue
-                candidates.append(urljoin(page.url, href))
-    except requests.RequestException:
+                try:
+                    candidates.append(urljoin(page.url, href))
+                except ValueError:
+                    continue
+    except (netguard.Blocked, requests.RequestException):
         pass
     candidates.append(origin + "/favicon.ico")
     for url in candidates:
         try:
-            if _looks_like_image(_get(url)):
+            if _is_icon(url, host):
                 return url
-        except requests.RequestException:
+        except (netguard.Blocked, requests.RequestException):
             continue
     return None
 

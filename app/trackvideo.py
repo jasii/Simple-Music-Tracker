@@ -12,11 +12,11 @@ solver (app/plugins/solver). Ids and misses are both stored.
 """
 
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 
-from . import db, ratelimit
+from . import db, netguard, ratelimit
 from .plugins import solver
 from .log import caught
 
@@ -38,11 +38,15 @@ _USER_AGENT = (
     "Chrome/124.0.0.0 Safari/537.36"
 )
 
+# \w takes any alphabet here, so a lookalike id is read whole and then refused
+# by _VIDEO_ID rather than cut short into a different one.
 _ID_PATTERNS = (
-    re.compile(r'data-youtube-id="([\w-]{8,15})"'),
-    re.compile(r'youtube\.com/watch\?v=([\w-]{8,15})'),
-    re.compile(r'youtu\.be/([\w-]{8,15})'),
+    re.compile(r'data-youtube-id="([\w-]+)"'),
+    re.compile(r'youtube\.com/watch\?v=([\w-]+)'),
+    re.compile(r'youtu\.be/([\w-]+)'),
 )
+_VIDEO_ID = re.compile(r"[\w-]{8,15}", re.ASCII)
+_PAGE_HOSTS = ("www.last.fm", "last.fm")
 
 
 def _key(artist, title):
@@ -57,6 +61,18 @@ def track_page(artist, title):
     )
 
 
+def _lastfm_page(url):
+    """Is *url* a Last.fm music page? It comes from the client, so nothing
+    else is ever requested for it."""
+    try:
+        parts = urlsplit(url or "")
+    except ValueError:
+        return False
+    # The whole netloc, so user info and ports don't get through.
+    return (parts.scheme == "https" and parts.netloc.lower() in _PAGE_HOSTS
+            and parts.path.startswith("/music/"))
+
+
 def _fetch(url):
     """The page's HTML, or None. Browser fingerprint first, solver second.
 
@@ -68,9 +84,12 @@ def _fetch(url):
     if cffi_requests is not None:
         for target in _IMPERSONATE:
             try:
-                resp = ratelimit.get(url, headers=headers, impersonate=target,
-                                     timeout=20, max_wait=30,
-                                     send=cffi_requests.request)
+                resp = netguard.get(
+                    url, headers=headers, impersonate=target, timeout=20,
+                    send=lambda u, **kw: ratelimit.get(
+                        u, max_wait=30, send=cffi_requests.request, **kw))
+            except netguard.Blocked:
+                return None  # redirected somewhere private: not for the solver
             except (ValueError, TypeError):
                 continue  # this curl_cffi build doesn't know that profile
             except ratelimit.Throttled:
@@ -82,11 +101,15 @@ def _fetch(url):
                 return resp.text
             break
     try:
-        resp = ratelimit.get(url, headers=headers, timeout=20, max_wait=30)
+        resp = netguard.get(
+            url, headers=headers, timeout=20,
+            send=lambda u, **kw: ratelimit.get(u, max_wait=30, **kw))
         if resp.status_code == 200 and len(resp.text) > 20_000:
             return resp.text
     except ratelimit.Throttled:
         raise
+    except netguard.Blocked:
+        return None
     except requests.RequestException:
         pass
     # Still challenged: hand it to FlareSolverr, if the user set one up.
@@ -102,25 +125,25 @@ def _fetch(url):
 
 def _first_id(html):
     for pattern in _ID_PATTERNS:
-        found = pattern.search(html or "")
-        if found:
-            return found.group(1)
+        for found in pattern.finditer(html or ""):
+            if _VIDEO_ID.fullmatch(found.group(1)):
+                return found.group(1)
     return None
 
 
 def for_track(artist, title, page_url=None, cached_only=False):
     """The YouTube id Last.fm plays for this track, or None.
 
-    *page_url* is the track's own Last.fm page when a tracklist gave us one;
-    otherwise the canonical artist/title URL is used. *cached_only* answers
+    *page_url* is the track's own Last.fm page when a tracklist gave us one
+    (anything that isn't a Last.fm music page is ignored); otherwise the canonical artist/title URL is used. *cached_only* answers
     from what's stored, or not at all.
     """
     if not artist or not title:
         return None
     cache_key = _key(artist, title)
     cached = db.get_json_cache(cache_key, max_age=db.cache_max_age("hit"))
-    if cached:
-        return cached.get("id")
+    if cached and cached.get("id"):
+        return cached["id"]
     # Stored {"id": null} is a remembered miss: honour it inside the miss TTL.
     if cached is not None and db.get_json_cache(
             cache_key, max_age=db.cache_max_age("miss")) is not None:
@@ -129,6 +152,8 @@ def for_track(artist, title, page_url=None, cached_only=False):
     if cached_only:
         return None
     video_id = None
+    if not _lastfm_page(page_url):
+        page_url = None
     try:
         for url in [u for u in (page_url, track_page(artist, title)) if u]:
             video_id = _first_id(_fetch(url))
