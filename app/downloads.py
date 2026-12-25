@@ -27,14 +27,15 @@ that ended 7/9 last month, before any of this existed.
 import json
 import threading
 import time
+from contextlib import contextmanager
 
 from . import db
 from .log import caught
 
 # A failed file is asked for again from the same peer this many times.
 SAME_PEER_RETRIES = 2
-# A file queued less than this long ago may not be in slskd's list yet.
-_LIST_GRACE = 120
+# How long slskd may leave a file out of its list before it counts as failed.
+MISSING_AFTER = 600
 # How long after a job ends short before a fresh search for what's missing,
 # and how many of those one job gets.
 RESEARCH_AFTER = 6 * 3600
@@ -47,7 +48,26 @@ FINISHED = ("complete", "partial", "failed", "cancelled")
 # File states that are still waiting on slskd.
 _LIVE = ("pending", "queued", "downloading")
 
+_BUSY = "this download is being updated, try again in a moment"
+
+# Held only to pick, mark and save a job, never across a call to a client.
 _lock = threading.RLock()
+# Ids of jobs something in this process is working on right now.
+_busy = set()
+
+
+@contextmanager
+def _claim(job_id):
+    """Mark a job as being worked on; yields False when someone else has it."""
+    with _lock:
+        mine = job_id not in _busy
+        _busy.add(job_id)
+    try:
+        yield mine
+    finally:
+        if mine:
+            with _lock:
+                _busy.discard(job_id)
 
 
 # --- storage ------------------------------------------------------------------
@@ -68,21 +88,33 @@ def get(job_id):
     return _row_to_job(row) if row else None
 
 
-def _save(job):
+def _stamp(job):
+    """What the stored job looked like when it was read (see :func:`_save`)."""
+    return job.get("updated_at"), job.get("status")
+
+
+def _save(job, seen=None):
+    """Insert or update *job*. Returns False when nothing was written.
+
+    With *seen* (a :func:`_stamp`), the update only lands if the job hasn't
+    been cancelled, changed or deleted since it was read.
+    """
     job["updated_at"] = time.time()
     with db._write_lock:
         conn = db.get_connection()
         try:
             if job.get("id"):
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE download_jobs SET files = ?, alternates = ?, status = ?, "
                     "message = ?, format = ?, researches = ?, updated_at = ?, "
-                    "finished_at = ? WHERE id = ?",
+                    "finished_at = ? WHERE id = ?"
+                    + (" AND updated_at = ? AND status = ?" if seen else ""),
                     (json.dumps(job["files"]), json.dumps(job["alternates"]),
                      job["status"], job.get("message"), job.get("format"),
                      job.get("researches") or 0, job["updated_at"],
-                     job.get("finished_at"), job["id"]),
+                     job.get("finished_at"), job["id"], *(seen or ())),
                 )
+                saved = cur.rowcount > 0
             else:
                 cur = conn.execute(
                     "INSERT INTO download_jobs (artist_id, artist, title, client, kind, "
@@ -97,10 +129,37 @@ def _save(job):
                 )
                 job["id"] = cur.lastrowid
                 job["created_at"] = job["updated_at"]
+                saved = True
             conn.commit()
         finally:
             conn.close()
-    return job
+    return saved
+
+
+def _commit(client, job, seen):
+    """Save unless the job was cancelled or deleted meanwhile.
+
+    In that case whatever was just asked of the peers is taken back.
+    """
+    if _save(job, seen):
+        return True
+    _withdraw(client, job.get("_sent") or [])
+    return False
+
+
+def _withdraw(client, sent):
+    """Cancel the transfers for *sent* ((username, filename) pairs)."""
+    if not sent:
+        return
+    try:
+        transfers = client.transfers()
+    except RuntimeError:
+        caught("could not take back transfers for a cancelled job")
+        return
+    for username, filename in sent:
+        transfer = transfers.get((username, filename))
+        if transfer and transfer["state"] != "done":
+            client.cancel(username, transfer.get("id"))
 
 
 def list_jobs(limit=100, active_only=False):
@@ -269,11 +328,13 @@ def _enqueue(client, job, entries):
                 f["error"] = str(exc)
         else:
             now = time.time()
+            job.setdefault("_sent", []).extend((username, f["filename"]) for f in files)
             for f in files:
                 f["state"] = "pending"
                 f["queued_at"] = now
                 f["percent"] = 0
                 f["error"] = None
+                f.pop("missing_since", None)
 
 
 def _status_of(job):
@@ -311,17 +372,16 @@ def start_album(client, artist, title, formats=None):
         "status": "downloading",
         "message": f"{len(best['files'])} {best['format'].upper()} files from {best['username']}",
     }
-    with _lock:
-        _enqueue(client, job, job["files"])
-        if _status_of(job) not in ACTIVE:
-            # The peer refused every file outright: try the others now rather
-            # than a minute from now.
-            _advance(client, job, {})
-        job["status"] = _status_of(job)
+    _enqueue(client, job, job["files"])
+    if _status_of(job) not in ACTIVE:
+        # The peer refused every file outright: try the others now rather
+        # than a minute from now.
+        _advance(client, job, {})
+    job["status"] = _status_of(job)
+    _save(job)
+    if job["status"] in FINISHED:
+        _finish(job)
         _save(job)
-        if job["status"] in FINISHED:
-            _finish(job)
-            _save(job)
     return describe(job)
 
 
@@ -339,22 +399,28 @@ def start_tracks(client, artist, title, tracks, formats=None, prefer=None):
         "message": f"looking for {len(tracks)} missing track"
                    f"{'' if len(tracks) == 1 else 's'}",
     }
-    _save(job)
+    with _lock:
+        _save(job)
+        _busy.add(job["id"])
     wanted = [t for t in tracks if t]
+    result = describe(job)
+    seen = _stamp(job)
 
     def work():
         try:
-            _fill_tracks(client, job, wanted, formats, prefer)
+            _fill_tracks(client, job, wanted, formats, prefer, seen)
         except Exception as exc:  # noqa: BLE001 - the job records why, the thread lives
             caught("the job records why, the thread lives")
+            job["status"] = "failed"
+            job["message"] = str(exc)
+            job["finished_at"] = time.time()
+            _commit(client, job, seen)
+        finally:
             with _lock:
-                job["status"] = "failed"
-                job["message"] = str(exc)
-                job["finished_at"] = time.time()
-                _save(job)
+                _busy.discard(job["id"])
 
     threading.Thread(target=work, daemon=True, name=f"slskd-tracks-{job['id']}").start()
-    return describe(job)
+    return result
 
 
 def _pick_tracks(artist, wanted, candidates, prefer=None, skip_peers=()):
@@ -386,7 +452,7 @@ def _pick_tracks(artist, wanted, candidates, prefer=None, skip_peers=()):
     return out
 
 
-def _fill_tracks(client, job, wanted, formats, prefer):
+def _fill_tracks(client, job, wanted, formats, prefer, seen):
     artist = job["artist"]
     candidates = client.search_release(artist, job["title"], formats, minimum=1)
     picks = _pick_tracks(artist, wanted, candidates, prefer)
@@ -406,24 +472,26 @@ def _fill_tracks(client, job, wanted, formats, prefer):
         entry["want"] = t
         entry["format"] = cand["format"]
         files.append(entry)
-    with _lock:
-        used = {c["username"] for c, _f in picks.values()}
-        job["alternates"] = [_alternate(c) for c in candidates
-                             if c["username"] not in used][:_MAX_ALTERNATES]
-        missing = [t for t in wanted if t not in picks]
-        if not files:
-            job["status"] = "failed"
-            job["message"] = "none of the missing tracks are on Soulseek right now"
-            job["finished_at"] = time.time()
-            _save(job)
-            return
-        job["files"] = files
-        job["format"] = files[0].get("format") or prefer
-        _enqueue(client, job, files)
-        job["status"] = _status_of(job)
-        job["message"] = (f"{len(files)} of {len(wanted)} missing tracks found"
-                          + (f"; not found: {', '.join(missing[:5])}" if missing else ""))
-        _save(job)
+    used = {c["username"] for c, _f in picks.values()}
+    job["alternates"] = [_alternate(c) for c in candidates
+                         if c["username"] not in used][:_MAX_ALTERNATES]
+    missing = [t for t in wanted if t not in picks]
+    if not files:
+        job["status"] = "failed"
+        job["message"] = "none of the missing tracks are on Soulseek right now"
+        job["finished_at"] = time.time()
+        _commit(client, job, seen)
+        return
+    stored = get(job["id"])
+    if stored is None or _stamp(stored) != seen:
+        return  # cancelled or deleted during the search: ask for nothing
+    job["files"] = files
+    job["format"] = files[0].get("format") or prefer
+    _enqueue(client, job, files)
+    job["status"] = _status_of(job)
+    job["message"] = (f"{len(files)} of {len(wanted)} missing tracks found"
+                      + (f"; not found: {', '.join(missing[:5])}" if missing else ""))
+    _commit(client, job, seen)
 
 
 # --- following ------------------------------------------------------------------
@@ -475,13 +543,13 @@ def _advance(client, job, transfers):
             continue
         seen = transfers.get((f["username"], f["filename"]))
         if seen is None:
-            if f["state"] in _LIVE and now - (f.get("queued_at") or now) < _LIST_GRACE:
-                continue
-            if f["state"] in _LIVE and transfers:
-                # Queued once, now absent: removed in slskd's own UI.
+            # Not listed yet, or removed in slskd's own UI: wait before deciding.
+            if (f["state"] in _LIVE
+                    and now - f.setdefault("missing_since", now) >= MISSING_AFTER):
                 f["state"] = "failed"
                 f["error"] = f.get("error") or "no longer in slskd"
             continue
+        f.pop("missing_since", None)
         f["transfer_id"] = seen.get("id")
         f["percent"] = seen.get("percent") or 0
         state = seen["state"]
@@ -613,12 +681,35 @@ def _research(client, job):
         job["message"] = f"found {len(moved)} missing file{'' if len(moved) == 1 else 's'} on new peers"
 
 
+def recover():
+    """Fail searches whose thread died with an earlier process.
+
+    A search lives in one thread; after a restart nothing will ever finish it,
+    and :func:`holds` would count the release as covered for good.
+    """
+    now = time.time()
+    with _lock, db._write_lock:
+        conn = db.get_connection()
+        try:
+            rows = conn.execute(
+                "SELECT id FROM download_jobs WHERE status = 'searching'").fetchall()
+            conn.executemany(
+                "UPDATE download_jobs SET status = 'failed', "
+                "message = 'Interrupted by a restart', updated_at = ?, "
+                "finished_at = ? WHERE id = ?",
+                [(now, now, r["id"]) for r in rows if r["id"] not in _busy])
+            conn.commit()
+        finally:
+            conn.close()
+
+
 def poll():
     """One pass over every job: fold in slskd's state, retry, finish. Returns counts."""
+    recover()
     conn = db.get_connection()
     try:
         rows = conn.execute(
-            "SELECT * FROM download_jobs WHERE status = 'downloading' "
+            "SELECT id, client FROM download_jobs WHERE status = 'downloading' "
             "OR (status IN ('partial', 'failed') AND researches < ? "
             "    AND finished_at IS NOT NULL AND finished_at < ?)",
             (MAX_RESEARCHES, time.time() - RESEARCH_AFTER),
@@ -630,45 +721,71 @@ def poll():
     transfers_by_client = {}
     changed = 0
     for row in rows:
-        job = _row_to_job(row)
-        client = _client(job["client"])
+        client = _client(row["client"])
         if client is None or not hasattr(client, "transfers"):
             continue
-        with _lock:
-            job = get(job["id"]) or job  # an API action may have moved it on
-            try:
-                if job["status"] == "downloading":
-                    if job["client"] not in transfers_by_client:
-                        transfers_by_client[job["client"]] = client.transfers()
-                    _advance(client, job, transfers_by_client[job["client"]])
-                    job["status"] = _status_of(job)
-                    if job["status"] in FINISHED:
-                        _finish(job)
-                elif job["status"] in ("partial", "failed"):
-                    job["researches"] = (job.get("researches") or 0) + 1
-                    _research(client, job)
-                    if job["status"] not in ACTIVE:
-                        # Still nothing: this search counts, try again later.
-                        job["finished_at"] = time.time()
-            except RuntimeError as exc:
-                # slskd unreachable: leave the job as it is for the next pass.
-                job["message"] = f"slskd: {exc}"
-            _save(job)
-            changed += 1
+        with _claim(row["id"]) as mine:
+            if mine and _poll_job(client, row["id"], transfers_by_client):
+                changed += 1
     return {"jobs": changed}
+
+
+def _poll_job(client, job_id, transfers_by_client):
+    job = get(job_id)  # an API action may have moved it on
+    if job is None:
+        return False
+    seen = _stamp(job)
+    downloading = job["status"] == "downloading"
+    if not downloading and not (
+            job["status"] in ("partial", "failed")
+            and (job.get("researches") or 0) < MAX_RESEARCHES
+            and job.get("finished_at")
+            and job["finished_at"] < time.time() - RESEARCH_AFTER):
+        return False
+    try:
+        if downloading:
+            if job["client"] not in transfers_by_client:
+                transfers_by_client[job["client"]] = client.transfers()
+            _advance(client, job, transfers_by_client[job["client"]])
+            job["status"] = _status_of(job)
+        else:
+            job["researches"] = (job.get("researches") or 0) + 1
+            _research(client, job)
+            if job["status"] not in ACTIVE:
+                # Still nothing: this search counts, try again later.
+                job["finished_at"] = time.time()
+    except RuntimeError as exc:
+        # slskd unreachable: leave the job as it is for the next pass. Time it
+        # couldn't answer doesn't count towards a file being missing.
+        job["message"] = f"slskd: {exc}"
+        for f in job["files"]:
+            f.pop("missing_since", None)
+    if downloading and job["status"] in FINISHED:
+        job["finished_at"] = time.time()
+        # Saved first, so a cancelled job is never announced as finished.
+        if _commit(client, job, seen):
+            seen = _stamp(job)
+            _finish(job)
+            _save(job, seen)
+    else:
+        _commit(client, job, seen)
+    return True
 
 
 # --- actions from the UI ----------------------------------------------------------
 
 def retry(job_id):
     """Try every file that hasn't landed again, starting with its current peer."""
-    with _lock:
+    with _claim(job_id) as mine:
         job = get(job_id)
         if job is None:
             return None
+        if not mine:
+            raise RuntimeError(_BUSY)
         client = _client(job["client"])
         if client is None:
             raise RuntimeError(f"{job['client']} is not configured")
+        seen = _stamp(job)
         pending = [f for f in job["files"] if f["state"] in ("failed", "gave_up")]
         if not pending:
             _research(client, job)
@@ -680,19 +797,23 @@ def retry(job_id):
             job["status"] = _status_of(job)
             job["finished_at"] = None if job["status"] in ACTIVE else job.get("finished_at")
             job["message"] = f"retrying {len(pending)} file{'' if len(pending) == 1 else 's'}"
-        _save(job)
+        if not _commit(client, job, seen):
+            job = get(job_id) or job
         return describe(job)
 
 
 def another_peer(job_id):
     """Move every file that hasn't landed to someone else, searching if need be."""
-    with _lock:
+    with _claim(job_id) as mine:
         job = get(job_id)
         if job is None:
             return None
+        if not mine:
+            raise RuntimeError(_BUSY)
         client = _client(job["client"])
         if client is None:
             raise RuntimeError(f"{job['client']} is not configured")
+        seen = _stamp(job)
         waiting = [f for f in job["files"] if f["state"] != "done"]
         for f in waiting:
             if f["state"] in _LIVE:
@@ -704,28 +825,44 @@ def another_peer(job_id):
             # The alternates ran out: look again.
             _research(client, job)
         job["status"] = _status_of(job)
+        ended = job["status"] not in ACTIVE and not job.get("finished_at")
         if job["status"] in ACTIVE:
             job["finished_at"] = None
-        elif not job.get("finished_at"):
+        elif ended:
+            job["finished_at"] = time.time()
+        if not _commit(client, job, seen):
+            job = get(job_id) or job
+        elif ended:
+            seen = _stamp(job)
             _finish(job)
-        _save(job)
+            _save(job, seen)
         return describe(job)
 
 
 def cancel(job_id):
-    """Stop a job: cancel its transfers in slskd and mark it cancelled."""
+    """Stop a job: cancel its transfers in slskd and mark it cancelled.
+
+    Works while something else holds the job: that work sees the job changed
+    and drops its own result.
+    """
+    job = get(job_id)
+    if job is None:
+        return None
+    client = _client(job["client"])
+    stopped = []
     with _lock:
         job = get(job_id)
         if job is None:
             return None
-        client = _client(job["client"])
         for f in job["files"]:
             if f["state"] in _LIVE and client is not None:
-                client.cancel(f["username"], f.get("transfer_id"))
+                stopped.append((f["username"], f.get("transfer_id")))
                 f["state"] = "gave_up"
                 f["error"] = "cancelled"
         job["status"] = "cancelled"
         job["finished_at"] = time.time()
         job["message"] = "cancelled"
         _save(job)
-        return describe(job)
+    for username, transfer_id in stopped:
+        client.cancel(username, transfer_id)
+    return describe(job)

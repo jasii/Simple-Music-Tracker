@@ -7,8 +7,9 @@ is handed an artist and an album title and does the searching itself.
 Choosing what to download is the interesting part. Results arrive as loose
 files, so they're regrouped by the folder they live in (a folder is usually
 one release), folders are filtered to the formats the user wants, and the best
-is picked: preferred format first, then most files, then a peer who can start
-now -- a free upload slot and a fast line beat a long queue.
+is picked: the folder named after the release, then the one closest to its
+track count, then preferred format, then a peer who can start now -- a free
+upload slot and a fast line beat a long queue.
 
 API: REST under /api/v0, authenticated with an API key in ``X-API-Key`` or a
 JWT from ``POST /session`` with the web UI credentials.
@@ -23,7 +24,7 @@ from urllib.parse import quote
 
 import requests
 
-from ... import db
+from ... import db, names
 from . import DownloaderPlugin, register, setting_on
 
 _TIMEOUT = (5, 30)
@@ -87,6 +88,35 @@ def same_track(a, b):
     if num_a is not None and num_a == num_b and title_a and title_b:
         return title_a in title_b or title_b in title_a
     return False
+
+
+_DISC_FOLDER = re.compile(r"^\s*(?:cd|disc|disk)\s*\d+\s*$", re.IGNORECASE)
+# Too common to say a folder is the right one.
+_FILLER_WORDS = frozenset({"a", "an", "and", "of", "the"})
+
+
+def _title_score(path, title):
+    """The share of *title*'s words found in the folder's name, 0 to 1."""
+    parts = path.split("\\")
+    name = parts[-1]
+    if len(parts) > 1 and _DISC_FOLDER.match(name):
+        name = f"{parts[-2]} {name}"
+    words = set(names.tokens(title))
+    words = (words - _FILLER_WORDS) or words
+    if not words:
+        # Nothing Latin to split into words ("!!!", a Japanese title).
+        bare = "".join(title.casefold().split())
+        return 1.0 if bare and bare in "".join(name.casefold().split()) else 0.0
+    return len(words & set(names.tokens(name))) / len(words)
+
+
+def _has_every_track(files, tracks, artist):
+    """Is every one of *tracks* (titles) among *files*?"""
+    if not tracks:
+        return False
+    keys = [track_key(f["filename"], artist) for f in files]
+    return all(any(same_track(k, (None, db.match_key(t))) for k in keys)
+               for t in tracks)
 
 
 def transfer_state(state):
@@ -154,8 +184,9 @@ class SlskdPlugin(DownloaderPlugin):
          "help": "Only used when no API key is set."},
         {"key": formats_setting, "label": "Preferred formats",
          "placeholder": "flac,mp3",
-         "help": "Comma-separated, best first. A folder in the first format "
-                 "wins over one in the second, whatever else it has going for it."},
+         "help": "Comma-separated, best first. Between folders that match the "
+                 "release's name and track count equally well, the first "
+                 "format wins."},
         {"key": min_files_setting, "label": "Minimum files",
          "placeholder": "2",
          "help": "Skip folders with fewer audio files than this -- keeps a "
@@ -252,7 +283,7 @@ class SlskdPlugin(DownloaderPlugin):
             raise RuntimeError("slskd did not return a session token")
         return {"Authorization": f"Bearer {self._jwt}"}
 
-    def _api(self, method, path, **kwargs):
+    def _api(self, method, path, retry_login=True, **kwargs):
         url = self._url()
         if not url:
             raise RuntimeError("slskd address not configured")
@@ -263,8 +294,10 @@ class SlskdPlugin(DownloaderPlugin):
         except requests.RequestException as exc:
             raise RuntimeError(f"could not reach slskd: {exc}") from exc
         if resp.status_code in (401, 403):
-            # A JWT may simply have aged out; drop it so the next call re-logs in.
+            # A JWT may simply have aged out: drop it and sign in once more.
             self._jwt = None
+            if resp.status_code == 401 and retry_login and not self._api_key():
+                return self._api(method, path, retry_login=False, **kwargs)
             raise RuntimeError("slskd rejected the credentials")
         if not resp.ok:
             raise RuntimeError(f"slskd returned HTTP {resp.status_code}")
@@ -281,23 +314,34 @@ class SlskdPlugin(DownloaderPlugin):
         """Run one search to completion (or timeout) and return its responses."""
         seconds = self._search_seconds()
         search_id = str(uuid.uuid4())
-        self._api("POST", "/searches", json={
-            "id": search_id,
-            "searchText": text,
-            "searchTimeout": seconds * 1000,
-        })
-        deadline = time.time() + seconds + 10
-        search = None
-        while time.time() < deadline:
-            time.sleep(_POLL_SECONDS)
-            search = self._api("GET", f"/searches/{search_id}?includeResponses=true")
-            state = ((search or {}).get("state") or "").lower()
-            if "completed" in state or "cancelled" in state or "errored" in state:
-                break
-        return (search or {}).get("responses") or []
+        try:
+            self._api("POST", "/searches", json={
+                "id": search_id,
+                "searchText": text,
+                "searchTimeout": seconds * 1000,
+            })
+            deadline = time.time() + seconds + 10
+            search = None
+            while time.time() < deadline:
+                time.sleep(_POLL_SECONDS)
+                search = self._api("GET", f"/searches/{search_id}?includeResponses=true")
+                state = ((search or {}).get("state") or "").lower()
+                if "completed" in state or "cancelled" in state or "errored" in state:
+                    break
+            return (search or {}).get("responses") or []
+        finally:
+            # slskd keeps every search until told otherwise.
+            try:
+                self._api("DELETE", f"/searches/{search_id}")
+            except RuntimeError:
+                pass  # tidying up must not lose the results
 
-    def _candidates(self, responses, formats=None, minimum=None):
-        """Group every response's files into per-folder candidates."""
+    def _candidates(self, responses, formats=None, minimum=None, release=None):
+        """Group every response's files into per-folder candidates.
+
+        *release* is (artist, title, track titles or []) when a whole release is
+        wanted: folders are then judged by name and track count too.
+        """
         wanted = self._formats(formats)
         minimum = self._min_files() if minimum is None else minimum
         out = []
@@ -332,10 +376,29 @@ class SlskdPlugin(DownloaderPlugin):
                     "speed": response.get("uploadSpeed") or 0,
                     "queue": response.get("queueLength") or 0,
                 })
-        # Preferred format, then a fuller folder, then whoever can start now.
-        out.sort(key=lambda c: (c["rank"], -len(c["files"]), not c["free_slot"],
-                                c["queue"], -c["speed"]))
-        return out
+        if release is None:
+            # Preferred format, then a fuller folder, then whoever can start now.
+            out.sort(key=lambda c: (c["rank"], -len(c["files"]), not c["free_slot"],
+                                    c["queue"], -c["speed"]))
+            return out
+        artist, title, tracks = release
+        scored = []
+        for c in out:
+            score = _title_score(c["path"], title)
+            if not score and not _has_every_track(c["files"], tracks, artist):
+                continue
+            # With no tracklist to go by, a fuller folder is the better guess.
+            distance = abs(len(c["files"]) - len(tracks)) if tracks else -len(c["files"])
+            scored.append(((-score, distance, c["rank"], not c["free_slot"],
+                            -c["speed"], c["queue"]), c))
+        scored.sort(key=lambda row: row[0])
+        return [c for _key, c in scored]
+
+    def _tracklist(self, artist, title):
+        """The release's track titles if already stored, else []. Asks no one."""
+        from ... import album  # local: album imports the plugin registry
+        detail = album.get_album_detail(artist, title, cached_only=True)
+        return [t["name"] for t in detail.get("tracks") or [] if t.get("name")]
 
     def search_release(self, artist, title, formats=None, minimum=None):
         """Every usable folder of *title* by *artist* on Soulseek, best first.
@@ -348,7 +411,8 @@ class SlskdPlugin(DownloaderPlugin):
             raise RuntimeError("slskd is not configured")
         with self._lock:
             responses = self._search(f"{artist} {title}")
-        return self._candidates(responses, formats, minimum)
+        return self._candidates(responses, formats, minimum,
+                                release=(artist, title, self._tracklist(artist, title)))
 
     def search_track(self, artist, track, formats=None):
         """Single files matching one song, best first (as one-file candidates)."""
@@ -374,7 +438,11 @@ class SlskdPlugin(DownloaderPlugin):
     def transfers(self):
         """{(username, filename): {id, state, percent, error}} for every download."""
         out = {}
-        for user in self._api("GET", "/transfers/downloads") or []:
+        users = self._api("GET", "/transfers/downloads")
+        if not isinstance(users, list):
+            # An answer that can't be read must not look like "nothing there".
+            raise RuntimeError("slskd did not return its transfer list")
+        for user in users:
             username = user.get("username")
             for directory in user.get("directories") or []:
                 for f in directory.get("files") or []:
