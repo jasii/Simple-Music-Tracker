@@ -36,6 +36,16 @@ bp = Blueprint("media", __name__)
 # render Jinja templates have moved to the client (React Router).
 
 
+@bp.after_request
+def _art_headers(resp):
+    """Whatever /art answers with, a browser must treat it as inert."""
+    if request.path == "/art":
+        resp.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Content-Disposition"] = "inline"
+    return resp
+
+
 @bp.route("/art")
 def art_proxy():
     """Serve cached album art from disk, fetching + saving it on first request.
@@ -56,17 +66,18 @@ def art_proxy():
             if not got:
                 abort(404)
             data, ctype = got
-            return data, 200, {"Content-Type": ctype, "Cache-Control": "public, max-age=86400"}
+            return data, 200, {"Content-Type": ctype, "Cache-Control": "private, max-age=86400"}
         path = artwork.fetch(url)
         # A confirmed miss (CAA has no front image for this release-group)
         # is cached by the browser too, so it isn't asked for again soon.
         if not path and artwork.negative_cached(url):
-            return "", 404, {"Cache-Control": "public, max-age=86400"}
-    if path:
-        resp = send_file(path, mimetype=artwork.content_type(path))
+            return "", 404, {"Cache-Control": "private, max-age=86400"}
+    ctype = artwork.content_type(path) if path else None
+    if ctype:
+        resp = send_file(path, mimetype=ctype)
         # Files are keyed by the URL's hash, so the bytes for a given /art?u=
         # never change -- safe to cache forever.
-        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        resp.headers["Cache-Control"] = "private, max-age=31536000, immutable"
         return resp
     abort(404)
 

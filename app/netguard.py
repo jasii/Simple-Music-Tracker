@@ -29,6 +29,10 @@ class Blocked(Exception):
     """The URL points somewhere the app won't fetch from."""
 
 
+class Unresolvable(Blocked):
+    """The host didn't resolve. Unlike the rest of Blocked, that may pass."""
+
+
 def _public(addr):
     ip = ipaddress.ip_address(addr)
     # An IPv4 address written as IPv6 (::ffff:10.0.0.1) is judged as IPv4.
@@ -51,7 +55,7 @@ def check(url, allow_private=False):
     try:
         infos = socket.getaddrinfo(parts.hostname, port, proto=socket.IPPROTO_TCP)
     except (socket.gaierror, UnicodeError) as exc:
-        raise Blocked(f"can't resolve {parts.hostname}") from exc
+        raise Unresolvable(f"can't resolve {parts.hostname}") from exc
     for info in infos:
         if not _public(info[4][0]):
             raise Blocked(f"{parts.hostname} is not a public address")

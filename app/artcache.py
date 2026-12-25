@@ -106,11 +106,7 @@ def _repair(conn, artist, budget):
 
 
 def _repair_failures(conn, artists, budget):
-    """Find new images for the artists whose stored one wouldn't download.
-
-    A host that is down (rather than answering a clean 404) is the common case
-    and leaves no miss marker, so the failed download is the only evidence.
-    """
+    """Find new images for the artists whose stored one is confirmed gone."""
     for artist in artists:
         if not get_state()["running"]:
             return
@@ -162,9 +158,10 @@ def _run(force):
 def _warm(batch):
     """Download a batch into the cache, a few at a time.
 
-    *batch* is a list of (artist row, url). Returns the artists whose image
-    would not download: their row says they have artwork and the bytes say
-    otherwise, which is what the repair below acts on.
+    *batch* is a list of (artist row, url). Returns the artists whose image is
+    a confirmed miss: their row says they have artwork and the host says
+    otherwise, which is what the repair below acts on. A download that merely
+    failed (host down, DNS, rate limit) keeps its image for the next pass.
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -173,7 +170,7 @@ def _warm(batch):
         if artwork.fetch(url):
             _set(warmed=get_state()["warmed"] + 1)
             return None
-        return item[0]
+        return item[0] if artwork.broken(url) else None
 
     with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
         failed = [row for row in pool.map(one, batch) if row is not None]

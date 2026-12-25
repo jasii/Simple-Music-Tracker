@@ -6,6 +6,7 @@ the bytes aren't on disk (and can't be fetched). Keeping the files under /data
 means they're covered by the same backup as everything else.
 """
 
+import contextlib
 import hashlib
 import os
 import threading
@@ -20,7 +21,7 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 _MAX_BYTES = 10 * 1024 * 1024  # 10 MB ceiling per image
-# How long a confirmed miss (404 / not an image) is remembered before we retry.
+# How long a confirmed miss (404 / 410 / not an image) is remembered before we retry.
 # Cover Art Archive 404s take seconds each; without this every page view
 # re-pays that cost for every release-group that has no front image.
 _NEG_TTL = 3 * 86400
@@ -57,7 +58,7 @@ def _miss_path(key):
 
 
 def negative_cached(url):
-    """True if *url* recently returned a confirmed miss (404/not an image)."""
+    """True if *url* recently returned a confirmed miss (404/410/not an image)."""
     if not url:
         return False
     try:
@@ -106,13 +107,36 @@ def _lock_for(key):
         return lock
 
 
+def sniff(first_bytes):
+    """The image type those bytes start, or None when they aren't an image
+    this app serves. Deliberately no SVG: it can run script."""
+    head = first_bytes[:64]
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG"):
+        return "image/png"
+    if head.startswith(b"GIF8"):
+        return "image/gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    # An AVIF names itself among the brands in its leading "ftyp" box.
+    if head[4:8] == b"ftyp":
+        box = head[8:int.from_bytes(head[:4], "big")]
+        if any(box[i:i + 4] in (b"avif", b"avis") for i in range(0, len(box), 4)):
+            return "image/avif"
+    # Site favicons (the search-link icons).
+    if head.startswith(b"\x00\x00\x01\x00"):
+        return "image/x-icon"
+    return None
+
+
 def fetch(url):
     """Download *url* to the cache and return its path, or None on failure.
 
-    Confirmed misses (4xx, non-image, empty body) are remembered via a .miss
-    marker so repeat requests fail instantly instead of re-hitting a slow
-    upstream; transient failures (timeout, connection error) are not marked
-    and will be retried.
+    Confirmed misses (404, 410, non-image, empty body) are remembered via a
+    .miss marker so repeat requests fail instantly instead of re-hitting a slow
+    upstream; transient failures (timeout, connection error, DNS, any other
+    refusal) are not marked and will be retried.
     """
     if not url:
         return None
@@ -128,26 +152,28 @@ def fetch(url):
             # Within the image host's request budget (a page of covers is
             # dozens at once); a host that's rate limiting us raises
             # Throttled, which is transient, never a miss.
-            resp = _get(url)
-            if 400 <= resp.status_code < 500:
-                _mark_miss(key)
-                return None
-            resp.raise_for_status()
-            ctype = (resp.headers.get("Content-Type") or "").lower()
-            if ctype and not ctype.startswith("image/"):
-                _mark_miss(key)
-                return None
-            total = 0
-            tmp = path + ".part"
-            with open(tmp, "wb") as fh:
-                for chunk in resp.iter_content(8192):
-                    total += len(chunk)
-                    if total > _MAX_BYTES:
-                        fh.close()
-                        os.remove(tmp)
-                        return None
-                    fh.write(chunk)
-            if total == 0:
+            with contextlib.closing(_get(url)) as resp:
+                if resp.status_code in (404, 410):
+                    _mark_miss(key)
+                    return None
+                # 403, 429, 5xx and the like say nothing about the image.
+                if resp.status_code != 200:
+                    return None
+                total = 0
+                head = b""
+                tmp = path + ".part"
+                with open(tmp, "wb") as fh:
+                    for chunk in resp.iter_content(8192):
+                        total += len(chunk)
+                        if total > _MAX_BYTES:
+                            fh.close()
+                            os.remove(tmp)
+                            return None
+                        if len(head) < 64:
+                            head += chunk[:64]
+                        fh.write(chunk)
+            # The bytes decide, not the Content-Type header.
+            if not sniff(head):
                 os.remove(tmp)
                 _mark_miss(key)
                 return None
@@ -158,6 +184,9 @@ def fetch(url):
             except OSError:
                 pass
             return path
+        except netguard.Unresolvable:
+            # A DNS outage, as transient as a timeout.
+            return None
         except netguard.Blocked:
             # Points somewhere private: that won't change, so it's a miss.
             _mark_miss(key)
@@ -182,37 +211,28 @@ def fetch_bytes(url):
     app, so the browser is never sent to a URL it was handed.
     """
     try:
-        resp = _get(url)
-        with resp:
-            ctype = (resp.headers.get("Content-Type") or "").lower()
-            if resp.status_code != 200 or (ctype and not ctype.startswith("image/")):
+        with contextlib.closing(_get(url)) as resp:
+            if resp.status_code != 200:
                 return None
             data = b""
             for chunk in resp.iter_content(8192):
                 data += chunk
                 if len(data) > _MAX_BYTES:
                     return None
-            return (data, ctype or "application/octet-stream") if data else None
+        ctype = sniff(data)
+        return (data, ctype) if ctype else None
+    except netguard.Unresolvable:
+        return None
     except (netguard.Blocked, requests.RequestException):
         return None
 
 
 def content_type(path):
-    """Sniff the image type from magic bytes (no extension is stored)."""
+    """Sniff the image type from magic bytes (no extension is stored); None
+    when the file isn't an image."""
     try:
         with open(path, "rb") as fh:
-            head = fh.read(12)
+            head = fh.read(64)
     except OSError:
-        return "application/octet-stream"
-    if head.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if head.startswith(b"\x89PNG"):
-        return "image/png"
-    if head.startswith(b"GIF8"):
-        return "image/gif"
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "image/webp"
-    # Site favicons (the search-link icons).
-    if head.startswith(b"\x00\x00\x01\x00"):
-        return "image/x-icon"
-    return "image/jpeg"
+        return None
+    return sniff(head)
