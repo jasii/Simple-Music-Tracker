@@ -6,8 +6,9 @@ module reports how much of that is "stale" (not tied to a currently-followed
 artist) and can purge it to reclaim space.
 
 Stale = anything keyed to an artist whose subscription is not 'subscribed' or
-'notify': their discography cache, album-detail caches, tracked releases, and
-any artwork files no longer referenced by a followed artist.
+'notify': their discography cache, album-detail caches and tracked releases.
+Artwork is stale only when nothing shows it any more (see _kept_art_keys) and
+the file is over a week old.
 """
 
 import json
@@ -15,7 +16,8 @@ import os
 import threading
 import time
 
-from . import artwork, db
+from . import artwork, db, musicbrainz
+from .log import caught
 
 _FOLLOWED = "('subscribed', 'notify')"
 
@@ -26,6 +28,16 @@ _FOLLOWED = "('subscribed', 'notify')"
 _STATS_TTL = 60.0
 _stats_cache = {"at": 0.0, "value": None}
 _stats_lock = threading.Lock()
+
+# A cover this new may belong to something not stored yet.
+_ART_MIN_AGE = 7 * 86400
+# Finding the orphans reads every cached list, so not on each unfollow.
+_ART_CLEAN_EVERY = 3600
+_art_cleaned_at = None
+_art_lock = threading.Lock()
+
+# Every name a cached list or record files a picture under.
+_IMAGE_FIELDS = ("image", "image_url", "thumb", "cover", "images")
 
 
 def invalidate_cache_stats():
@@ -60,37 +72,128 @@ def _json_is_stale(key, names, mbids):
     return False  # unknown cache types are left alone
 
 
-def _kept_art_keys(conn, names, mbids):
-    """sha1 keys of artwork still referenced by a followed artist."""
+def _image_urls(data, urls):
+    """Collect the picture URLs anywhere inside a cached JSON value."""
+    if isinstance(data, list):
+        for item in data:
+            _image_urls(item, urls)
+    elif isinstance(data, dict):
+        for key, value in data.items():
+            if key in _IMAGE_FIELDS:
+                for url in value if isinstance(value, list) else [value]:
+                    if isinstance(url, str) and url:
+                        urls.add(url)
+            _image_urls(value, urls)
+
+
+def _owns_music(conn, artist_id):
+    return conn.execute(
+        "SELECT 1 FROM owned_albums WHERE artist_id = ? UNION ALL "
+        "SELECT 1 FROM artist_library_stats WHERE artist_id = ? AND track_count > 0",
+        (artist_id, artist_id)).fetchone() is not None
+
+
+def _kept_art_keys(conn):
+    """sha1 keys of artwork something can still show: followed, ignored and
+    library artists, tracked releases, Wanted, Missing and Discover."""
+    names, mbids = _followed_keys(conn)
     urls = set()
     for r in conn.execute(
-        f"SELECT image_url FROM artists WHERE subscription IN {_FOLLOWED} AND image_url IS NOT NULL"
+        "SELECT sort_name, mbid, image_url FROM artists a "
+        f"WHERE subscription IN {_FOLLOWED} OR ignored = 1 OR track_count > 0 "
+        "OR EXISTS (SELECT 1 FROM owned_albums o WHERE o.artist_id = a.id) "
+        "OR EXISTS (SELECT 1 FROM releases r WHERE r.artist_id = a.id) "
+        "OR EXISTS (SELECT 1 FROM wishlist w WHERE lower(w.artist) = a.sort_name)"
     ):
+        names.add(r["sort_name"])
+        mbids.add(r["mbid"])
         urls.add(r["image_url"])
-    for r in conn.execute(
-        "SELECT rel.image_url AS u FROM releases rel JOIN artists a ON a.id = rel.artist_id "
-        f"WHERE a.subscription IN {_FOLLOWED} AND rel.image_url IS NOT NULL"
-    ):
-        urls.add(r["u"])
-    for r in conn.execute("SELECT cache_key, payload FROM json_cache"):
+    for sql in ("SELECT image_url FROM releases", "SELECT image FROM wishlist"):
+        urls.update(r[0] for r in conn.execute(sql))
+    # Covers that aren't stored anywhere: the address comes from the mbid.
+    covers = {r[0] for r in conn.execute(
+        "SELECT rg_mbid FROM owned_albums UNION SELECT mbid FROM library_gaps "
+        "UNION SELECT mbid FROM wishlist")}
+
+    has_picture = " OR ".join(f"instr(payload, '\"{f}') > 0" for f in _IMAGE_FIELDS)
+    for r in conn.execute("SELECT cache_key, payload FROM json_cache "
+                          f"WHERE cache_key >= 'disco:' AND cache_key < 'disco;' OR {has_picture}"):
         if _json_is_stale(r["cache_key"], names, mbids):
             continue
         try:
             data = json.loads(r["payload"])
         except (TypeError, ValueError):
             continue
-        if isinstance(data, list):  # discography: list of release-group items
-            for it in data:
-                if isinstance(it, dict) and it.get("image_url"):
-                    urls.add(it["image_url"])
-        elif isinstance(data, dict):
-            # album detail -> "image"; resolved-art overrides (artrg:/albumart:)
-            # -> "image_url". Keep both so warmed covers survive a purge.
-            if data.get("image"):
-                urls.add(data["image"])
-            if data.get("image_url"):
-                urls.add(data["image_url"])
-    return {artwork._key(u) for u in urls}
+        _image_urls(data, urls)
+        if r["cache_key"].startswith("disco:") and isinstance(data, list):
+            covers.update(it.get("mbid") for it in data if isinstance(it, dict))
+    for table in ("discover_cache", "discover_history"):
+        for r in conn.execute(f"SELECT payload FROM {table}"):
+            try:
+                _image_urls(json.loads(r["payload"]), urls)
+            except (TypeError, ValueError):
+                continue
+
+    urls.update(musicbrainz.cover_art_url(m) for m in covers if m)
+    return {artwork._key(u) for u in urls if u}
+
+
+def _orphan_files(conn):
+    """(path, size) of each artwork file nothing shows and that isn't new."""
+    kept = _kept_art_keys(conn)
+    cutoff = time.time() - _ART_MIN_AGE
+    out = []
+    for name, path, size in _art_files():
+        try:
+            if name not in kept and os.path.getmtime(path) < cutoff:
+                out.append((path, size))
+        except OSError:
+            continue
+    return out
+
+
+def _remove_files(files):
+    """Returns (files removed, bytes freed)."""
+    removed = freed = 0
+    for path, size in files:
+        try:
+            os.remove(path)
+        except OSError:
+            continue
+        removed += 1
+        freed += size
+    return removed, freed
+
+
+def clean_art():
+    """Delete orphaned artwork. Returns bytes freed."""
+    conn = db.get_connection()
+    try:
+        files = _orphan_files(conn)
+    finally:
+        conn.close()
+    freed = _remove_files(files)[1]
+    invalidate_cache_stats()
+    return freed
+
+
+def request_art_cleanup():
+    """Run clean_art in the background, at most once an hour."""
+    global _art_cleaned_at
+    with _art_lock:
+        now = time.monotonic()
+        if _art_cleaned_at is not None and now - _art_cleaned_at < _ART_CLEAN_EVERY:
+            return False
+        _art_cleaned_at = now
+
+    def run():
+        try:
+            clean_art()
+        except Exception:  # noqa: BLE001 - never kill the thread
+            caught("artwork cleanup failed")
+
+    threading.Thread(target=run, daemon=True, name="art-clean").start()
+    return True
 
 
 def _art_files():
@@ -135,13 +238,10 @@ def _measure_cache():
             if _json_is_stale(r["cache_key"], names, mbids):
                 json_stale += n
                 stale_keys.append(r["cache_key"])
-        kept = _kept_art_keys(conn, names, mbids)
-        art_total = art_stale = art_stale_files = 0
-        for name, _path, size in _art_files():
-            art_total += size
-            if name not in kept:
-                art_stale += size
-                art_stale_files += 1
+        art_total = sum(size for _name, _path, size in _art_files())
+        orphans = _orphan_files(conn)
+        art_stale = sum(size for _path, size in orphans)
+        art_stale_files = len(orphans)
     finally:
         conn.close()
 
@@ -158,7 +258,8 @@ def _measure_cache():
 
 
 def purge_artist(artist_id):
-    """Delete one artist's cached data + orphaned artwork. Returns bytes freed.
+    """Delete one artist's cached data. Returns bytes freed. Artwork nothing
+    shows any more is cleared up in the background.
 
     Used to auto-clean right after an unfollow. The artist must already be
     unfollowed so their data counts as stale.
@@ -173,26 +274,18 @@ def purge_artist(artist_id):
         mbid, sort_name = a["mbid"], a["sort_name"]
         keys = []
         json_freed = 0
-        for r in conn.execute("SELECT cache_key, LENGTH(payload) AS n FROM json_cache"):
+        # A library artist's cached discography is what their covers hang off.
+        cached = [] if _owns_music(conn, artist_id) else conn.execute(
+            "SELECT cache_key, LENGTH(payload) AS n FROM json_cache").fetchall()
+        for r in cached:
             k = r["cache_key"]
             if (mbid and k == "disco:" + mbid) or (
                 k.startswith("album:") and k[len("album:"):].split("|", 1)[0] == (sort_name or "")
             ):
                 keys.append(k)
                 json_freed += r["n"] or 0
-        names, mbids = _followed_keys(conn)
-        kept = _kept_art_keys(conn, names, mbids)
-        stale_files = [(path, size) for name, path, size in _art_files() if name not in kept]
     finally:
         conn.close()
-
-    art_freed = 0
-    for path, size in stale_files:
-        try:
-            os.remove(path)
-            art_freed += size
-        except OSError:
-            pass
 
     with db._write_lock:
         conn = db.get_connection()
@@ -205,7 +298,8 @@ def purge_artist(artist_id):
             conn.close()
 
     invalidate_cache_stats()
-    return {"freed_bytes": json_freed + art_freed}
+    request_art_cleanup()
+    return {"freed_bytes": json_freed}
 
 
 def purge_stale():
@@ -219,21 +313,11 @@ def purge_stale():
             if _json_is_stale(r["cache_key"], names, mbids):
                 stale_keys.append(r["cache_key"])
                 json_freed += r["n"] or 0
-        kept = _kept_art_keys(conn, names, mbids)
-        stale_files = [(name, path, size) for name, path, size in _art_files()
-                       if name not in kept]
+        stale_files = _orphan_files(conn)
     finally:
         conn.close()
 
-    art_freed = 0
-    art_removed = 0
-    for _name, path, size in stale_files:
-        try:
-            os.remove(path)
-            art_freed += size
-            art_removed += 1
-        except OSError:
-            pass
+    art_removed, art_freed = _remove_files(stale_files)
 
     with db._write_lock:
         conn = db.get_connection()

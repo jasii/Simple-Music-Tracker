@@ -282,12 +282,9 @@ def _client(key):
 def _artist_id(artist):
     conn = db.get_connection()
     try:
-        row = conn.execute(
-            "SELECT id FROM artists WHERE sort_name = ?", ((artist or "").strip().lower(),)
-        ).fetchone()
+        return db.find_artist_id(conn, artist)
     finally:
         conn.close()
-    return row["id"] if row else None
 
 
 def _file_entry(client, artist, username, f):

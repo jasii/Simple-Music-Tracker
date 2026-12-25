@@ -178,15 +178,15 @@ _full_scan_id = None
 def _artist_id(conn, name, mbid):
     """The artist's row id, creating the row (open connection, lock held)."""
     sort_name = name.lower()
-    existing = conn.execute(
-        "SELECT id FROM artists WHERE sort_name = ?", (sort_name,)
-    ).fetchone()
-    if existing:
+    existing = db.find_artist_id(conn, name)
+    if existing is not None:
+        # A merged spelling must not rename the artist it went into.
         conn.execute(
-            "UPDATE artists SET name = ?, mbid = COALESCE(mbid, ?) WHERE id = ?",
-            (name, mbid, existing["id"]),
+            "UPDATE artists SET name = CASE WHEN sort_name = ? THEN ? ELSE name END, "
+            "mbid = COALESCE(mbid, ?) WHERE id = ?",
+            (sort_name, name, mbid, existing),
         )
-        return existing["id"]
+        return existing
     cur = conn.execute(
         "INSERT INTO artists (name, sort_name, mbid, track_count) "
         "VALUES (?, ?, ?, 0)",
@@ -221,16 +221,30 @@ def _stamp(conn, artist_id, album_keys):
     )
 
 
-def _flush_full(conn, batch, files):
+def _combined(entries):
+    """One artist's running totals, out of those of each spelling in the tags."""
+    albums = {}
+    for entry in entries:
+        db.add_albums(albums, entry["albums"].values())
+    return {"count": sum(e["count"] for e in entries), "albums": albums,
+            "folders": set().union(*(e["folders"] for e in entries))}
+
+
+def _flush_full(conn, batch, running, files):
     """Write the artists changed since the last flush, and the files read.
 
     *batch* is {sort_name: entry} holding the absolute running totals of each
     changed artist; *files* is [(path, mtime, size, sort_name, album_key)].
+    *running* holds every artist seen so far: a merged spelling that didn't
+    change still counts towards the one it was merged into.
     """
     with db._write_lock:
         ids = {}
         for key, entry in batch.items():
-            artist_id = ids[key] = _artist_id(conn, entry["name"], entry["mbid"])
+            ids[key] = _artist_id(conn, entry["name"], entry["mbid"])
+        for artist_id in set(ids.values()):
+            entry = _combined([running[k] for k in db.artist_sort_names(conn, artist_id)
+                               if k in running])
             # Track count goes to this library's per-source stat; the artist's
             # total is the sum across sources.
             db.set_library_stat(conn, artist_id, "filesystem", entry["count"])
@@ -457,7 +471,7 @@ def scan_directory(directory, quick=False, confirm_removals=False):
             if quick:
                 _flush_quick(conn, pending)
             else:
-                _flush_full(conn, changed, pending)
+                _flush_full(conn, changed, running, pending)
 
         def walk_error(exc):
             unreadable.add(exc.filename or directory)
@@ -674,16 +688,13 @@ def find_track_file(artist, title):
 
     conn = db.get_connection()
     try:
-        row = conn.execute(
-            "SELECT id FROM artists WHERE sort_name = ?",
-            ((artist or "").strip().lower(),),
-        ).fetchone()
+        artist_id = db.find_artist_id(conn, artist)
     finally:
         conn.close()
 
     dirs = set()
-    if row:
-        dirs.update(f for f in db.get_artist_folders(row["id"]) if os.path.isdir(f))
+    if artist_id is not None:
+        dirs.update(f for f in db.get_artist_folders(artist_id) if os.path.isdir(f))
     music_dir = db.get_setting("music_directory") or ""
     if music_dir and os.path.isdir(music_dir):
         dirs.update(_artist_dirs(music_dir, artist_norm))
@@ -716,19 +727,19 @@ def scan_artist(artist_id):
         row = conn.execute(
             "SELECT id, name, sort_name FROM artists WHERE id = ?", (artist_id,)
         ).fetchone()
+        spellings = db.artist_sort_names(conn, artist_id)
     finally:
         conn.close()
     if row is None:
         return {"error": "artist not found"}
 
-    sort_name = row["sort_name"]
     prefer_album = (db.get_setting("prefer_album_artist") or "true") != "false"
-    artist_norm = _norm(row["name"])
 
     dirs = {f for f in db.get_artist_folders(artist_id) if os.path.isdir(f)}
     music_dir = db.get_setting("music_directory") or ""
     if music_dir and os.path.isdir(music_dir):
-        dirs.update(_matching_dirs(music_dir, artist_norm))
+        for spelling in spellings:
+            dirs.update(_matching_dirs(music_dir, _norm(spelling)))
 
     count = 0
     albums = {}
@@ -742,7 +753,7 @@ def scan_artist(artist_id):
                 path = os.path.join(root, fname)
                 name, _mbid, album, rg_mbid, quality = _extract(path, prefer_album)
                 # Only count files that actually belong to this artist.
-                if not name or name.lower() != sort_name or db.is_non_artist(name):
+                if not name or name.lower() not in spellings or db.is_non_artist(name):
                     continue
                 count += 1
                 folders.add(root)
@@ -773,12 +784,19 @@ def scan_artist(artist_id):
         try:
             if not plug.configured():
                 continue
-            res = plug.albums_for_artist(row["name"])
+            # Sources match the name exactly, so ask for each spelling.
+            answers = [plug.albums_for_artist(n)
+                       for n in [row["name"], *spellings[1:]]]
         except Exception:  # noqa: BLE001 - a flaky source must not fail the scan
             caught("a flaky source must not fail the scan")
-            res = None
-        if res is not None:
-            remote.append((plug.key, plug.label, res))
+            continue
+        if all(a is not None for a in answers):
+            found = {}
+            for answer in answers:
+                db.add_albums(found, answer["albums"])
+            remote.append((plug.key, plug.label, {
+                "albums": list(found.values()),
+                "track_count": sum(a.get("track_count") or 0 for a in answers)}))
 
     with db._write_lock:
         conn = db.get_connection()

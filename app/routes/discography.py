@@ -336,7 +336,7 @@ def api_track_by_name():
         conn = db.get_connection()
         try:
             existing = conn.execute(
-                "SELECT id FROM artists WHERE sort_name = ?", (name.lower(),)
+                "SELECT id FROM artists WHERE id = ?", (db.find_artist_id(conn, name),)
             ).fetchone()
             if existing:
                 artist_id = existing["id"]

@@ -100,6 +100,13 @@ CREATE TABLE IF NOT EXISTS artists (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_artists_sort_name ON artists (sort_name);
 CREATE INDEX IF NOT EXISTS idx_artists_subscription ON artists (subscription);
 
+-- Other spellings of an artist, left by a merge. Anything that creates artists
+-- by name looks here first, so a scan doesn't bring the merged one back.
+CREATE TABLE IF NOT EXISTS artist_aliases (
+    sort_name TEXT PRIMARY KEY,
+    artist_id INTEGER NOT NULL REFERENCES artists (id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS releases (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     artist_id     INTEGER NOT NULL REFERENCES artists (id) ON DELETE CASCADE,
@@ -1715,6 +1722,136 @@ def recompute_track_count(conn, artist_id):
     )
 
 
+def find_artist_id(conn, name):
+    """The id of the artist going by *name*, merged spellings included, or None."""
+    sort_name = (name or "").strip().lower()
+    row = conn.execute(
+        "SELECT id FROM artists WHERE sort_name = ?", (sort_name,)
+    ).fetchone() or conn.execute(
+        "SELECT artist_id AS id FROM artist_aliases WHERE sort_name = ?", (sort_name,)
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def artist_sort_names(conn, artist_id):
+    """Every lowercased name that means this artist, their own first."""
+    return [r["sort_name"] for r in conn.execute(
+        "SELECT sort_name FROM artists WHERE id = ? "
+        "UNION ALL SELECT sort_name FROM artist_aliases WHERE artist_id = ? "
+        # An artist with the name itself wins over an alias.
+        "AND sort_name NOT IN (SELECT sort_name FROM artists)",
+        (artist_id, artist_id))]
+
+
+def add_albums(into, albums):
+    """Fold *albums* into {album_key: album}, adding up the tracks of one record
+    held under two spellings of an artist."""
+    for alb in albums:
+        key = owned_album_key(alb.get("title"))
+        if not key:
+            continue
+        have = into.get(key)
+        if have is None:
+            into[key] = dict(alb)
+            continue
+        have["tracks"] = (have.get("tracks") or 0) + (alb.get("tracks") or 0) or None
+        for field in ("rg_mbid", "format"):
+            have[field] = have.get(field) or alb.get(field)
+
+
+# Columns a merge fills on the kept artist when it has nothing there.
+_MERGE_FILL = ("mbid", "lastfm_url", "bio", "genres", "last_checked")
+# Tables with an artist_id that a merge doesn't move row by row: gaps are a
+# rebuilt cache, and the per-library track counts are added together.
+_MERGE_SKIP = ("library_gaps", "artist_library_stats")
+
+
+def merge_artists(target_id, source_ids, new_name=""):
+    """Fold the *source_ids* artists into *target_id*, in one transaction.
+
+    The target keeps its subscription, monitor types and ignore state; only its
+    blank fields are filled from the sources. Each merged name is kept as an
+    alias. Returns (artists merged, the target's name), or None with no target.
+    """
+    with _write_lock:
+        conn = get_connection()
+        try:
+            def artist(aid):
+                return conn.execute("SELECT * FROM artists WHERE id = ?", (aid,)).fetchone()
+
+            if artist(target_id) is None:
+                return None
+            tables = [
+                r["name"] for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'")
+                if r["name"] not in _MERGE_SKIP and any(
+                    c["name"] == "artist_id"
+                    for c in conn.execute(f"PRAGMA table_info({r['name']})"))
+            ]
+            merged = 0
+            for sid in source_ids:
+                source = artist(sid)
+                if source is None or sid == target_id:
+                    continue
+                target = artist(target_id)
+                for field in _MERGE_FILL:
+                    if not target[field] and source[field]:
+                        conn.execute(f"UPDATE artists SET {field} = ? WHERE id = ?",
+                                     (source[field], target_id))
+                if (not target["image_url"] and not target["image_locked"]
+                        and source["image_url"]):
+                    conn.execute(
+                        "UPDATE artists SET image_url = ?, image_locked = ? WHERE id = ?",
+                        (source["image_url"], source["image_locked"], target_id))
+                for table in tables:
+                    # OR IGNORE leaves what the target already has; it goes next.
+                    conn.execute(f"UPDATE OR IGNORE {table} SET artist_id = ? "
+                                 "WHERE artist_id = ?", (target_id, sid))
+                    conn.execute(f"DELETE FROM {table} WHERE artist_id = ?", (sid,))
+                for row in conn.execute(
+                        "SELECT source, track_count FROM artist_library_stats "
+                        "WHERE artist_id = ?", (sid,)).fetchall():
+                    set_library_stat(conn, target_id, row["source"], row["track_count"],
+                                     increment=True)
+                for table in _MERGE_SKIP:
+                    conn.execute(f"DELETE FROM {table} WHERE artist_id = ?", (sid,))
+                for key in (f"exclusives:{sid}", f"exclusives:progress:{sid}",
+                            f"artistart:{sid}"):
+                    conn.execute("DELETE FROM json_cache WHERE cache_key = ?", (key,))
+                conn.execute("DELETE FROM artists WHERE id = ?", (sid,))
+                conn.execute(
+                    "INSERT OR REPLACE INTO artist_aliases (sort_name, artist_id) "
+                    "VALUES (?, ?)", (source["sort_name"], target_id))
+                merged += 1
+
+            if merged:
+                recompute_track_count(conn, target_id)
+                for key in (f"exclusives:{target_id}", f"exclusives:progress:{target_id}"):
+                    conn.execute("DELETE FROM json_cache WHERE cache_key = ?", (key,))
+            target = artist(target_id)
+            if new_name and new_name != target["name"]:
+                try:
+                    conn.execute(
+                        "UPDATE artists SET name = ?, sort_name = ? WHERE id = ?",
+                        (new_name, new_name.lower(), target_id))
+                except sqlite3.IntegrityError:
+                    pass  # another artist has that name
+                else:
+                    # The old name is still what the files may say.
+                    if target["sort_name"] != new_name.lower():
+                        conn.execute(
+                            "INSERT OR REPLACE INTO artist_aliases (sort_name, artist_id) "
+                            "VALUES (?, ?)", (target["sort_name"], target_id))
+                    conn.execute("DELETE FROM artist_aliases WHERE sort_name = ?",
+                                 (new_name.lower(),))
+            name = artist(target_id)["name"]
+            conn.commit()
+        finally:
+            conn.close()
+    invalidate_joint_credits()
+    return merged, name
+
+
 class EmptyScan(RuntimeError):
     """A full scan found no albums where there were some."""
 
@@ -1759,33 +1896,37 @@ def replace_library_owned(source, records, *, full=True, allow_empty=False):
                     (source, source))}
                 conn.execute("DELETE FROM owned_albums WHERE source = ?", (source,))
                 conn.execute("DELETE FROM artist_library_stats WHERE source = ?", (source,))
+            found = {}  # artist_id -> track count and albums, across spellings
             for rec in records:
                 name = (rec.get("name") or "").strip()
                 # A compilation credit is not an artist, wherever it came from.
                 if not name or is_non_artist(name):
                     continue
                 sort_name = name.lower()
-                existing = conn.execute(
-                    "SELECT id FROM artists WHERE sort_name = ?", (sort_name,)
-                ).fetchone()
-                if existing:
-                    artist_id = existing["id"]
-                    conn.execute(
-                        "UPDATE artists SET name = ?, mbid = COALESCE(mbid, ?) WHERE id = ?",
-                        (name, rec.get("mbid"), artist_id),
-                    )
-                else:
+                artist_id = find_artist_id(conn, name)
+                if artist_id is None:
                     cur = conn.execute(
                         "INSERT INTO artists (name, sort_name, mbid, track_count) "
                         "VALUES (?, ?, ?, 0)",
                         (name, sort_name, rec.get("mbid")),
                     )
                     artist_id = cur.lastrowid
-                for alb in rec.get("albums", []):
+                else:
+                    # A merged spelling must not rename the artist it went into.
+                    conn.execute(
+                        "UPDATE artists SET name = CASE WHEN sort_name = ? THEN ? "
+                        "ELSE name END, mbid = COALESCE(mbid, ?) WHERE id = ?",
+                        (sort_name, name, rec.get("mbid"), artist_id),
+                    )
+                entry = found.setdefault(artist_id, {"count": 0, "albums": {}})
+                entry["count"] += int(rec.get("track_count") or 0)
+                add_albums(entry["albums"], rec.get("albums", []))
+            for artist_id, entry in found.items():
+                for alb in entry["albums"].values():
                     mark_owned(conn, artist_id, alb.get("title"), alb.get("rg_mbid"),
                                source=source, fmt=alb.get("format"),
                                tracks=alb.get("tracks"))
-                set_library_stat(conn, artist_id, source, rec.get("track_count"), increment=not full)
+                set_library_stat(conn, artist_id, source, entry["count"], increment=not full)
                 touched.add(artist_id)
             for artist_id in touched | cleared:
                 recompute_track_count(conn, artist_id)
@@ -2360,7 +2501,8 @@ def export_settings():
 
 # Tables that hang off an artist id and travel with the artists in a backup.
 # Only the first two cascade when an artist is deleted.
-_ARTIST_TABLES = ("album_links", "owned_albums", "artist_library_stats", "artist_folders")
+_ARTIST_TABLES = ("album_links", "artist_aliases", "owned_albums", "artist_library_stats",
+                  "artist_folders")
 # Columns a backup leaves out, per table. Everything else is read from the
 # schema, so a new column is never forgotten.
 _BACKUP_EXCLUDE = {"owned_albums": ("scan_id",), "artist_library_stats": ("scan_id",)}
@@ -2508,6 +2650,8 @@ def _replace_artists(conn, data):
         for row in data.get(table) or []:
             _insert_row(conn, table, columns, row)
     ids = {r["name"].lower(): r["id"] for r in conn.execute("SELECT id, name FROM artists")}
+    for row in conn.execute("SELECT sort_name, artist_id FROM artist_aliases").fetchall():
+        ids.setdefault(row["sort_name"], row["artist_id"])
     for link in links or []:
         aid = ids.get(link["name"].lower())
         if aid is not None:

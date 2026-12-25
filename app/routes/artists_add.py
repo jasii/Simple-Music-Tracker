@@ -1,7 +1,5 @@
 """Adding artists (by name, by MusicBrainz link, from a suggestion) and merging duplicates."""
 
-import sqlite3
-
 from flask import (
     Blueprint,
     jsonify,
@@ -9,8 +7,12 @@ from flask import (
 )
 
 from .. import (
+    album,
     db,
     duplicates,
+    gaps,
+    grabber,
+    maintenance,
     musicbrainz,
     similar,
     tracker,
@@ -68,88 +70,16 @@ def api_merge_artists(artist_id):
     if not source_ids:
         return jsonify({"error": "no source artists to merge"}), 400
 
-    with db._write_lock:
-        conn = db.get_connection()
-        try:
-            target = conn.execute(
-                "SELECT * FROM artists WHERE id = ?", (artist_id,)
-            ).fetchone()
-            if target is None:
-                return jsonify({"error": "target artist not found"}), 404
+    done = db.merge_artists(artist_id, source_ids, chosen_name)
+    if done is None:
+        return jsonify({"error": "target artist not found"}), 404
+    merged, name = done
 
-            merged = 0
-            target_mbid = target["mbid"]
-            for sid in source_ids:
-                source = conn.execute(
-                    "SELECT * FROM artists WHERE id = ?", (sid,)
-                ).fetchone()
-                if source is None:
-                    continue
-                # Move releases; UPDATE OR IGNORE leaves duplicates (same mbid)
-                # behind on the source, to be removed with it below.
-                conn.execute(
-                    "UPDATE OR IGNORE releases SET artist_id = ? WHERE artist_id = ?",
-                    (artist_id, sid),
-                )
-                # Move owned albums + remembered folders to the target so the
-                # merged-in records (and future rescans) follow the artist;
-                # OR IGNORE drops rows the target already has, the leftover dupes
-                # go with the source DELETE below.
-                conn.execute(
-                    "UPDATE OR IGNORE owned_albums SET artist_id = ? WHERE artist_id = ?",
-                    (artist_id, sid),
-                )
-                conn.execute("DELETE FROM owned_albums WHERE artist_id = ?", (sid,))
-                conn.execute(
-                    "UPDATE OR IGNORE artist_folders SET artist_id = ? WHERE artist_id = ?",
-                    (artist_id, sid),
-                )
-                conn.execute("DELETE FROM artist_folders WHERE artist_id = ?", (sid,))
-                conn.execute(
-                    "UPDATE scanned_files SET artist_id = ? WHERE artist_id = ?",
-                    (artist_id, sid),
-                )
-                # Fold each source per-library track count into the target's, then
-                # recompute below; clears the source's stats rows too.
-                for srow in conn.execute(
-                    "SELECT source, track_count FROM artist_library_stats WHERE artist_id = ?",
-                    (sid,),
-                ).fetchall():
-                    db.set_library_stat(conn, artist_id, srow["source"], srow["track_count"], increment=True)
-                conn.execute("DELETE FROM artist_library_stats WHERE artist_id = ?", (sid,))
-                if not target_mbid and source["mbid"]:
-                    target_mbid = source["mbid"]
-                conn.execute("DELETE FROM artists WHERE id = ?", (sid,))
-                merged += 1
-
-            # Track count is the sum of the (now-merged) per-library stats.
-            db.recompute_track_count(conn, artist_id)
-
-            if target_mbid and target_mbid != target["mbid"]:
-                conn.execute(
-                    "UPDATE artists SET mbid = ? WHERE id = ?",
-                    (target_mbid, artist_id),
-                )
-            # Apply the chosen display name (sources are gone, so the only
-            # possible sort_name clash is a different artist -- ignore if so).
-            if chosen_name and chosen_name != target["name"]:
-                try:
-                    conn.execute(
-                        "UPDATE artists SET name = ?, sort_name = ? WHERE id = ?",
-                        (chosen_name, chosen_name.lower(), artist_id),
-                    )
-                except sqlite3.IntegrityError:
-                    pass
-            conn.commit()
-
-            final = conn.execute(
-                "SELECT name FROM artists WHERE id = ?", (artist_id,)
-            ).fetchone()
-        finally:
-            conn.close()
-
-    db.invalidate_joint_credits()
-    return jsonify({"id": artist_id, "merged": merged, "name": final["name"]})
+    gaps.invalidate()
+    grabber.invalidate_library_index()
+    maintenance.invalidate_cache_stats()
+    album.recount(artist_id)
+    return jsonify({"id": artist_id, "merged": merged, "name": name})
 
 
 @bp.route("/api/artists/from-similar", methods=["POST"])
@@ -187,8 +117,8 @@ def api_add_artist_from_similar():
         conn = db.get_connection()
         try:
             existing = conn.execute(
-                "SELECT id, subscription, mbid FROM artists WHERE sort_name = ?",
-                (name.lower(),),
+                "SELECT id, subscription, mbid FROM artists WHERE id = ?",
+                (db.find_artist_id(conn, name),),
             ).fetchone()
             if existing:
                 artist_id = existing["id"]
@@ -296,17 +226,22 @@ def api_add_artist():
         try:
             # Match an existing row by MBID first, then by name.
             existing = conn.execute(
-                "SELECT id FROM artists WHERE mbid = ? OR sort_name = ?",
-                (mbid, info["name"].lower()),
+                "SELECT id, subscription, ignored FROM artists WHERE mbid = ? ORDER BY id",
+                (mbid,),
+            ).fetchone() or conn.execute(
+                "SELECT id, subscription, ignored FROM artists WHERE id = ?",
+                (db.find_artist_id(conn, info["name"]),),
             ).fetchone()
             if existing:
                 artist_id = existing["id"]
+                followed = (existing["subscription"] in ("subscribed", "notify")
+                            and not existing["ignored"])
+                status = "already" if followed else "followed_again"
                 conn.execute(
                     "UPDATE artists SET subscription = ?, monitor_types = ?, "
-                    "mbid = COALESCE(mbid, ?) WHERE id = ?",
+                    "mbid = COALESCE(mbid, ?), ignored = 0 WHERE id = ?",
                     (state, monitor_types, mbid, artist_id),
                 )
-                created = False
             else:
                 cur = conn.execute(
                     "INSERT INTO artists (name, sort_name, mbid, subscription, "
@@ -314,7 +249,7 @@ def api_add_artist():
                     (info["name"], info["name"].lower(), mbid, state, monitor_types),
                 )
                 artist_id = cur.lastrowid
-                created = True
+                status = "new"
             conn.commit()
         finally:
             conn.close()
@@ -327,6 +262,7 @@ def api_add_artist():
             "mbid": mbid,
             "subscription": state,
             "monitor_types": monitor_types.split(","),
-            "created": created,
+            "created": status == "new",
+            "status": status,
         }
     )
