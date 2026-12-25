@@ -1,0 +1,22 @@
+{
+  "same": [
+    ["Song feat. X", "Song"],
+    ["Song (feat. X)", "Song"],
+    ["Song [ft. X] (Live)", "Song (Live)"],
+    ["Song (Live) ft X", "Song (Live)"],
+    ["Song (featuring X & Y)", "Song"],
+    ["Song FT. X", "Song"],
+    ["Song feat. X (Live)", "Song (Live)"],
+    ["Song feat. X - Club Mix", "Song - Club Mix"],
+    ["Song (feat. X) - Remastered", "Song"]
+  ],
+  "whole": [
+    ["Left Behind", "leftbehind"],
+    ["Left Alone", "leftalone"],
+    ["Gift Shop", "giftshop"],
+    ["Soft Cell", "softcell"],
+    ["Aftermath", "aftermath"],
+    ["Defeat the Enemy", "defeattheenemy"],
+    ["Feat of Clay", "featofclay"]
+  ]
+}

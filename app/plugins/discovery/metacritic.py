@@ -16,7 +16,8 @@ from datetime import datetime
 from bs4 import BeautifulSoup
 
 from ... import db, lastfm, metadata, musicbrainz, ratelimit
-from . import DiscoveryPlugin, normalize_items, register
+from . import DiscoveryPlugin, register
+from .common import _enrich_workers, cached_scrape
 from ...log import caught
 
 BASE = "https://www.metacritic.com"
@@ -27,8 +28,6 @@ USER_AGENT = (
 )
 
 SOURCE = "metacritic"
-# Serialise scrapes so two callers can't fetch + enrich at once.
-_lock = threading.Lock()
 
 # Metacritic gives only artist/album/date. We enrich each release with cover art
 # and genre tags looked up elsewhere. The lookups are slow (MusicBrainz is paced
@@ -36,7 +35,6 @@ _lock = threading.Lock()
 # image and genre are stable, and a nightly re-scrape reuses this cache.
 _MAX_GENRES = 3
 _ENRICH_TTL = 7 * 24 * 3600  # 7 days
-_ENRICH_WORKERS_DEFAULT = 8
 _enrich_cache = {}
 _enrich_lock = threading.Lock()
 
@@ -108,24 +106,6 @@ def _enrich(artist, album):
     with _enrich_lock:
         _enrich_cache[key] = result
     return result
-
-
-def _enrich_workers():
-    """Parallel enrichment threads, from the discover_enrich_workers setting."""
-    try:
-        n = int(db.get_setting("discover_enrich_workers") or _ENRICH_WORKERS_DEFAULT)
-    except (TypeError, ValueError):
-        n = _ENRICH_WORKERS_DEFAULT
-    return max(1, min(n, 16))
-
-
-def _cache_ttl():
-    """Cache lifetime in seconds, from the discover_refresh_hours setting."""
-    try:
-        hours = float(db.get_setting("discover_refresh_hours") or 24)
-    except (TypeError, ValueError):
-        hours = 24
-    return max(hours, 1) * 3600
 
 
 def _headers():
@@ -220,29 +200,20 @@ def _fetch_page():
     return resp.text
 
 
+def _scrape():
+    items = parse_releases(_fetch_page())
+    # Enrich in parallel: each release does independent Last.fm / MusicBrainz
+    # lookups. Serial it was minutes; the MusicBrainz 1 req/sec pacing still
+    # throttles its calls, but Last.fm lookups and cache hits run concurrently.
+    if items:
+        with ThreadPoolExecutor(max_workers=_enrich_workers()) as pool:
+            list(pool.map(_apply_enrichment, items))
+    return items
+
+
 def fetch_coming_soon(force=False):
-    """Return (items, cached).
-
-    Results are persisted in the DB and reused until older than
-    discover_refresh_hours (or *force* re-scrapes now).
-    """
-    if not force:
-        fetched_at, items = db.get_discover_cache(SOURCE)
-        if items and fetched_at and (time.time() - fetched_at) < _cache_ttl():
-            return items, True
-
-    with _lock:
-        items = parse_releases(_fetch_page())
-        # Enrich in parallel: each release does independent Last.fm / MusicBrainz
-        # lookups. Serial it was minutes; the MusicBrainz 1 req/sec pacing still
-        # throttles its calls, but Last.fm lookups and cache hits run concurrently.
-        if items:
-            with ThreadPoolExecutor(max_workers=_enrich_workers()) as pool:
-                list(pool.map(_apply_enrichment, items))
-
-    items = normalize_items(items)
-    db.set_discover_cache(SOURCE, items)
-    return items, False
+    """Return (items, cached), cached like every Discover source."""
+    return cached_scrape(SOURCE, force, _scrape, enrich_items=False)
 
 
 def _apply_enrichment(it):

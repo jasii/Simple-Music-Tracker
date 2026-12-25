@@ -9,7 +9,6 @@ re-scrape every time; a manual refresh bypasses the cache.
 """
 
 import re
-import threading
 import time
 from datetime import datetime
 
@@ -17,7 +16,8 @@ import requests
 from bs4 import BeautifulSoup
 
 from ... import db, ratelimit
-from . import DiscoveryPlugin, normalize_items, register
+from . import DiscoveryPlugin, register
+from .common import cached_scrape
 
 BASE = "https://www.last.fm"
 LIST_PATH = "/music/+releases/coming-soon/recommended"
@@ -30,17 +30,6 @@ USER_AGENT = (
 MAX_PAGES = 15
 
 SOURCE = "lastfm"
-# Serialise scrapes so two callers can't hammer Last.fm at once.
-_lock = threading.Lock()
-
-
-def _cache_ttl():
-    """Cache lifetime in seconds, from the discover_refresh_hours setting."""
-    try:
-        hours = float(db.get_setting("discover_refresh_hours") or 24)
-    except (TypeError, ValueError):
-        hours = 24
-    return max(hours, 1) * 3600
 
 
 def _headers():
@@ -128,33 +117,27 @@ def _fetch_page(page):
     return resp.text
 
 
+def _scrape():
+    if not (db.get_setting("lastfm_cookie") or "").strip():
+        raise RuntimeError("Last.fm session cookie not configured in Settings")
+    items = []
+    for page in range(1, MAX_PAGES + 1):
+        html = _fetch_page(page)
+        page_items, has_next = parse_releases(html)
+        items.extend(page_items)
+        if not page_items or not has_next:
+            break
+        time.sleep(1)  # be polite between page requests
+    return items
+
+
 def fetch_coming_soon(force=False):
     """Return (items, cached). Raises RuntimeError if no cookie is configured.
 
     Results are persisted in the DB and reused until older than
     discover_refresh_hours (or *force* re-scrapes now).
     """
-    if not force:
-        fetched_at, items = db.get_discover_cache(SOURCE)
-        if items and fetched_at and (time.time() - fetched_at) < _cache_ttl():
-            return items, True
-
-    if not (db.get_setting("lastfm_cookie") or "").strip():
-        raise RuntimeError("Last.fm session cookie not configured in Settings")
-
-    with _lock:
-        items = []
-        for page in range(1, MAX_PAGES + 1):
-            html = _fetch_page(page)
-            page_items, has_next = parse_releases(html)
-            items.extend(page_items)
-            if not page_items or not has_next:
-                break
-            time.sleep(1)  # be polite between page requests
-
-    items = normalize_items(items)
-    db.set_discover_cache(SOURCE, items)
-    return items, False
+    return cached_scrape(SOURCE, force, _scrape, enrich_items=False)
 
 
 def cache_age():

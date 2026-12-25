@@ -16,7 +16,6 @@ from email.utils import parsedate_to_datetime
 
 from ... import db, metadata, musicbrainz, ratelimit
 from . import normalize_items
-from .metacritic import _cache_ttl, _enrich_workers
 from ...log import caught
 
 USER_AGENT = (
@@ -24,8 +23,58 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 
+# A source that answered with nothing, or not at all, is left alone this long:
+# the page polls every few seconds, and would otherwise scrape it each time.
+RETRY_S = 15 * 60
+
+_ENRICH_WORKERS_DEFAULT = 8
+
 _locks = {}
 _locks_guard = threading.Lock()
+# source -> (scrapes finished, the last one's exception or None), for callers
+# that were waiting on the lock while it ran.
+_done = {}
+
+
+def _enrich_workers():
+    """Parallel enrichment threads, from the discover_enrich_workers setting."""
+    try:
+        n = int(db.get_setting("discover_enrich_workers") or _ENRICH_WORKERS_DEFAULT)
+    except (TypeError, ValueError):
+        n = _ENRICH_WORKERS_DEFAULT
+    return max(1, min(n, 16))
+
+
+def _cache_ttl():
+    """Cache lifetime in seconds, from the discover_refresh_hours setting."""
+    try:
+        hours = float(db.get_setting("discover_refresh_hours") or 24)
+    except (TypeError, ValueError):
+        hours = 24
+    return max(hours, 1) * 3600
+
+
+def _attempt_key(source):
+    return f"discover_attempt:{source}"
+
+
+def recently_attempted(source):
+    """True when *source* was scraped, well or not, within the retry interval."""
+    attempt = db.get_json_cache(_attempt_key(source)) or {}
+    return (time.time() - attempt.get("last_attempt", 0)) < RETRY_S
+
+
+def _record_attempt(source, ok, error=None):
+    db.set_json_cache(_attempt_key(source), {"last_attempt": time.time(), "ok": ok})
+    _done[source] = (_done.get(source, (0, None))[0] + 1, error)
+
+
+def _serve_stored(source):
+    """The stored items when no scrape is due, else None."""
+    fetched_at, items = db.get_discover_cache(source)
+    if items and fetched_at and (time.time() - fetched_at) < _cache_ttl():
+        return items
+    return items if recently_attempted(source) else None
 
 
 def get(url, params=None, timeout=20, **kw):
@@ -85,39 +134,66 @@ def enrich(items):
 def cached_scrape(source, force, scrape, *, enrich_items=True, keep_days=None):
     """(items, cached) for a source, the way every Discover source answers.
 
-    Served from the stored scrape while it's fresh. Otherwise *scrape()* runs
-    (one at a time per source), its rows are enriched, normalised and stored.
+    Served from the stored scrape while it's fresh, or while the last attempt
+    is recent, even if that found nothing. Otherwise *scrape()* runs (one at a
+    time per source), its rows are enriched, normalised and stored. A scrape
+    that fails or finds nothing leaves stored rows as they were.
     With *keep_days*, rows from earlier scrapes stay while their ``posted``
     date is that recent: a feed that only shows its last twenty posts, or a
     radio station's last few days, still adds up to a few weeks of finds.
     """
     if not force:
-        fetched_at, items = db.get_discover_cache(source)
-        if items and fetched_at and (time.time() - fetched_at) < _cache_ttl():
+        items = _serve_stored(source)
+        if items is not None:
             return items, True
 
+    finished = _done.get(source, (0, None))[0]
     with _lock(source):
-        fresh = scrape() or []
-        # One row per release, the first (usually newest) wins.
-        seen = set()
-        items = []
-        for it in fresh:
-            k = item_key(it)
-            if not k[0] or k in seen:
-                continue
-            seen.add(k)
-            items.append(it)
-        if keep_days:
-            cutoff = (date.today() - timedelta(days=keep_days)).isoformat()
-            _fetched, older = db.get_discover_cache(source)
-            for it in older or []:
-                k = item_key(it)
-                if k[0] and k not in seen and (it.get("posted") or "") >= cutoff:
-                    seen.add(k)
-                    items.append(it)
-        if enrich_items and items:
-            enrich(items)
+        if force:
+            # Someone else scraped while we waited: that answer is ours too.
+            count, error = _done.get(source, (0, None))
+            if count != finished:
+                if error is not None:
+                    raise error
+                return db.get_discover_cache(source)[1], True
+        else:
+            items = _serve_stored(source)
+            if items is not None:
+                return items, True
 
+        try:
+            items, stored = _scrape_once(source, scrape, enrich_items, keep_days)
+        except Exception as exc:
+            _record_attempt(source, False, exc)
+            raise
+        _record_attempt(source, bool(items) and not stored)
+    return items, stored
+
+
+def _scrape_once(source, scrape, enrich_items, keep_days):
+    """(items, kept): a new scrape stored, or the old rows when it found nothing."""
+    fresh = scrape() or []
+    # One row per release, the first (usually newest) wins.
+    seen = set()
+    items = []
+    for it in fresh:
+        k = item_key(it)
+        if not k[0] or k in seen:
+            continue
+        seen.add(k)
+        items.append(it)
+    _fetched, older = db.get_discover_cache(source)
+    if not items and older:
+        return older, True
+    if keep_days:
+        cutoff = (date.today() - timedelta(days=keep_days)).isoformat()
+        for it in older or []:
+            k = item_key(it)
+            if k[0] and k not in seen and (it.get("posted") or "") >= cutoff:
+                seen.add(k)
+                items.append(it)
+    if enrich_items and items:
+        enrich(items)
     items = normalize_items(items)
     db.set_discover_cache(source, items)
     return items, False

@@ -10,24 +10,22 @@ cached Last.fm / MusicBrainz pipeline the Metacritic source uses.
 """
 
 import re
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from bs4 import BeautifulSoup
 
-from ... import db, ratelimit
-from . import DiscoveryPlugin, normalize_items, register
+from ... import ratelimit
+from . import DiscoveryPlugin, register
+from .common import _enrich_workers, cached_scrape
 # Shared enrichment (image + genres, cached 7 days) so all scraped sources
 # resolve a release's art the same way and share one cache.
-from .metacritic import _apply_enrichment, _cache_ttl, _enrich_workers, _headers
+from .metacritic import _apply_enrichment, _headers
 
 BASE = "https://www.indieisnotagenre.com"
 LIST_PATH = "/new-indie-albums/"
 SOURCE = "iing"
 
-_lock = threading.Lock()
 
 
 def _absolute(href):
@@ -98,22 +96,17 @@ def _fetch_page():
     return resp.text
 
 
+def _scrape():
+    items = parse_releases(_fetch_page())
+    if items:
+        with ThreadPoolExecutor(max_workers=_enrich_workers()) as pool:
+            list(pool.map(_apply_enrichment, items))
+    return items
+
+
 def fetch_new_albums(force=False):
     """Return (items, cached), persisted like the other Discover sources."""
-    if not force:
-        fetched_at, items = db.get_discover_cache(SOURCE)
-        if items and fetched_at and (time.time() - fetched_at) < _cache_ttl():
-            return items, True
-
-    with _lock:
-        items = parse_releases(_fetch_page())
-        if items:
-            with ThreadPoolExecutor(max_workers=_enrich_workers()) as pool:
-                list(pool.map(_apply_enrichment, items))
-
-    items = normalize_items(items)
-    db.set_discover_cache(SOURCE, items)
-    return items, False
+    return cached_scrape(SOURCE, force, _scrape, enrich_items=False)
 
 
 class IndieIsNotAGenreDiscovery(DiscoveryPlugin):

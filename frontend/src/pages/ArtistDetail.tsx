@@ -68,6 +68,7 @@ import { Progress } from "../components/ui/progress";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { useBackLink } from "../components/ScrollMemory";
 import { statusBadge } from "../lib/status";
+import { titleKey } from "@/lib/titleKey";
 
 const greenBadge = "bg-success/15 text-success";
 
@@ -204,24 +205,6 @@ const dcol = createColumnHelper<DiscoRow>();
 
 // How many similar-artist chips to show before the "show more".
 const SIMILAR_SHOWN = 10;
-
-// Mirrors app/exclusives._track_key, for the rare release with no MusicBrainz
-// id: release labels and featured credits dropped, everything that marks a
-// different recording (a remix, a live take) kept.
-const NOISE_SUFFIX =
-  /\s*[([-]\s*(?:\d{4}\s+)?(?:digital\s+|\d{4}\s+)?(?:re-?master(?:ed)?(?:\s+version)?(?:\s+\d{4})?|explicit(?:\s+version)?|clean(?:\s+version)?|bonus(?:\s+track)?|album\s+version|original\s+version|mono|stereo|deluxe(?:\s+edition)?|anniversary(?:\s+edition)?|reissue)\s*[)\]]?\s*$/i;
-const FEATURING = /[([]?\s*(?:feat|ft)\.?\s[^)\]]*[)\]]?/i;
-
-function titleKey(text: string): string {
-  let key = (text || "").trim();
-  for (;;) {
-    const trimmed = key.replace(NOISE_SUFFIX, "").trim();
-    if (trimmed === key || !trimmed) break;
-    key = trimmed;
-  }
-  key = key.replace(FEATURING, " ");
-  return key.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-}
 
 export default function ArtistDetail() {
   const { id: idParam } = useParams();

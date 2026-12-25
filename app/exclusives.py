@@ -34,6 +34,11 @@ _EXTRA_TYPES = ("EP", "Single")
 _jobs = {}
 _jobs_lock = threading.Lock()
 
+# artist_id -> (fingerprint, when) for passes that failed. The page polls, so
+# without this each poll would start the failing pass again.
+_failed = {}
+_RETRY_S = 10 * 60
+
 
 # Suffixes that label a release rather than a different recording: the album
 # cut and its remaster are the same song. A remix, a dub, a live take or an
@@ -51,7 +56,14 @@ _NOISE_SUFFIX = re.compile(
 )
 
 # "(feat. Someone)" moves around between releases without changing the song.
-_FEATURING = re.compile(r"[\(\[]?\s*(?:feat|ft)\.?\s[^\)\]]*[\)\]]?", re.IGNORECASE)
+# Only as a word of its own: "Left Behind" and "Gift Shop" credit nobody.
+# Unbracketed, it ends at a bracket or " - ", and can't open a title.
+# Mirrored in frontend/src/lib/titleKey.ts.
+_FEATURING = re.compile(
+    r"(?:[\(\[]\s*(?:featuring|feat|ft)\.?\s+[^\)\]]*[\)\]]?"
+    r"|(?<=\s)(?:featuring|feat|ft)\.?\s+(?:(?!\s-\s)[^\(\)\[\]])*)",
+    re.IGNORECASE,
+)
 
 
 def _track_key(name):
@@ -137,8 +149,9 @@ def _fingerprint(items):
     # rebuilt rather than trusted: v3 dropped counts built on loose catalogue
     # matching, v5 stopped folding remixes onto the track they remix, v6 reads
     # tracklists from MusicBrainz first, v7 counts against the library rather
-    # than against the artist's albums, v8 keeps the album songs as well.
-    return "v8:" + hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
+    # than against the artist's albums, v8 keeps the album songs as well, v9 stops
+    # reading "ft" inside a word as a featured credit.
+    return "v9:" + hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
 
 
 def _result_key(artist_id):
@@ -221,9 +234,10 @@ def _run(artist_id, name, items, fingerprint):
         result["fingerprint"] = fingerprint
         result["built_at"] = time.time()
         db.set_json_cache(_result_key(artist_id), result)
+        _failed.pop(artist_id, None)
     except Exception:  # noqa: BLE001 - reported as "not ready", not a crash
         caught('reported as "not ready", not a crash')
-        pass
+        _failed[artist_id] = (fingerprint, time.time())
     finally:
         with _jobs_lock:
             _jobs.pop(artist_id, None)
@@ -291,7 +305,10 @@ def status(artist_id, *, build=True, fetch=True):
 
     with _jobs_lock:
         running = artist_id in _jobs
-        if build and not fresh and not running:
+        last = _failed.get(artist_id)
+        failed = (not fresh and not running and last is not None
+                  and last[0] == fingerprint and time.time() - last[1] < _RETRY_S)
+        if build and not fresh and not running and not failed:
             job = threading.Thread(
                 target=_run, args=(artist_id, row["name"], items, fingerprint),
                 daemon=True,
@@ -300,7 +317,7 @@ def status(artist_id, *, build=True, fetch=True):
             running = True
             job.start()
 
-    return {
+    state = {
         "ready": fresh,
         "running": running,
         # How far the running pass has got, for the page's progress bar.
@@ -310,3 +327,6 @@ def status(artist_id, *, build=True, fetch=True):
         "releases_read": cached.get("releases_read", 0),
         "partial": bool(cached.get("partial")),
     }
+    if failed:
+        state["message"] = "couldn't check these releases; trying again in a few minutes"
+    return state

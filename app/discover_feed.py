@@ -12,6 +12,7 @@ from . import (
     plugins,
 )
 from .plugins import discovery
+from .plugins.discovery.common import recently_attempted
 from .log import caught
 
 
@@ -260,7 +261,10 @@ def discover_feed(refresh=None, kick=True):
                  "count": 0, "error": _discover_errors.get(key)}
         if entry["configured"]:
             fetched_at, cached_items = db.get_discover_cache(key)
-            stale = (not fetched_at) or (not cached_items) or (time.time() - fetched_at > ttl)
+            # Not stale again straight after an attempt that got nothing, or
+            # each poll of the page would start another.
+            stale = ((not fetched_at) or (not cached_items) or (time.time() - fetched_at > ttl)) \
+                and not recently_attempted(key)
             if kick and (refresh_all or refresh == key or stale):
                 _kick_refresh(key, plugin)
             entry["count"] = len(cached_items)

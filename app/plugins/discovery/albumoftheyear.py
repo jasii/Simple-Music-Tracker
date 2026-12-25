@@ -21,7 +21,6 @@ cause -- rather than failing silently.
 """
 
 import re
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
@@ -47,15 +46,15 @@ _CHROME_TARGETS = ("chrome136", "chrome133a", "chrome131", "chrome")
 
 from ... import db, ratelimit
 from .. import solver
-from . import DiscoveryPlugin, normalize_items, register
+from . import DiscoveryPlugin, register
+from .common import _enrich_workers, cached_scrape
 # Shared enrichment pipeline (cached Last.fm / MusicBrainz lookups).
-from .metacritic import _apply_enrichment, _cache_ttl, _enrich_workers, _headers
+from .metacritic import _apply_enrichment, _headers
 
 BASE = "https://www.albumoftheyear.org"
 LIST_PATH = "/upcoming/"
 SOURCE = "aoty"
 
-_lock = threading.Lock()
 
 
 def _absolute(href):
@@ -269,24 +268,19 @@ def _fetch_page():
     return resp.text
 
 
+def _scrape():
+    items = parse_releases(_fetch_page())
+    # Blocks usually include the cover already; enrichment fills genres and
+    # any covers the lazy-loader hid, all from the shared cache.
+    if items:
+        with ThreadPoolExecutor(max_workers=_enrich_workers()) as pool:
+            list(pool.map(_apply_enrichment_keep_image, items))
+    return items
+
+
 def fetch_upcoming(force=False):
     """Return (items, cached), persisted like the other Discover sources."""
-    if not force:
-        fetched_at, items = db.get_discover_cache(SOURCE)
-        if items and fetched_at and (time.time() - fetched_at) < _cache_ttl():
-            return items, True
-
-    with _lock:
-        items = parse_releases(_fetch_page())
-        # Blocks usually include the cover already; enrichment fills genres and
-        # any covers the lazy-loader hid, all from the shared cache.
-        if items:
-            with ThreadPoolExecutor(max_workers=_enrich_workers()) as pool:
-                list(pool.map(_apply_enrichment_keep_image, items))
-
-    items = normalize_items(items)
-    db.set_discover_cache(SOURCE, items)
-    return items, False
+    return cached_scrape(SOURCE, force, _scrape, enrich_items=False)
 
 
 def _apply_enrichment_keep_image(it):
