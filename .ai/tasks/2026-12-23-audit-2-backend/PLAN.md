@@ -28,16 +28,16 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| b1 | Cache races and missing indexes | `app/db.py`, `app/auth.py` | - | checking | audit2-b1 |
-| b2 | Partial release dates | `app/dates.py` (new), `app/upcoming.py`, `app/tracker.py`, `app/calendar_feed.py`, `app/grabber.py`, `app/db.py` | b1 | todo | |
+| b1 | Cache races and missing indexes | `app/db.py`, `app/auth.py` | - | merged | audit2-b1 |
+| b2 | Partial release dates | `app/dates.py` (new), `app/upcoming.py`, `app/tracker.py`, `app/calendar_feed.py`, `app/grabber.py`, `app/db.py` | b1 | building | audit2-b2 |
 | b3 | Scheduler and Wanted retries | `app/scheduler.py`, `app/wishlist.py`, `app/discover_feed.py` | b2 | todo | |
 | b4 | Notifications and automatic grabs | `app/tracker.py`, `app/grabber.py`, `app/plugins/notifier/__init__.py` | b3 | todo | |
-| b5 | Download jobs and slskd | `app/downloads.py`, `app/plugins/downloader/slskd.py` | - | checking | audit2-b5 |
-| b6 | Library scanner | `app/scanner.py`, `app/scans.py` | - | checking | audit2-b6 |
+| b5 | Download jobs and slskd | `app/downloads.py`, `app/plugins/downloader/slskd.py` | - | merged | audit2-b5 |
+| b6 | Library scanner | `app/scanner.py`, `app/scans.py` | - | merged | audit2-b6 |
 | b7 | Merge, add and unfollow artists | `app/db.py`, `app/routes/artists_add.py`, `app/maintenance.py` | b2, b6 | todo | |
 | b8 | Missing-albums table | `app/gaps.py`, `app/routes/library.py` | b7 | todo | |
 | b9 | Name matching and MusicBrainz lookups | `app/names.py`, `app/album.py`, `app/musicbrainz.py`, `app/scanner.py`, `app/tracker.py` | b4, b6 | todo | |
-| b10 | Stop flags, video audio cache, small leaks | `app/metascan.py`, `app/prewarm.py`, `app/similar_scan.py`, `app/similar_enrich.py`, `app/videoaudio.py`, `app/savedaudio.py` | - | todo | |
+| b10 | Stop flags, video audio cache, small leaks | `app/metascan.py`, `app/prewarm.py`, `app/similar_scan.py`, `app/similar_enrich.py`, `app/videoaudio.py`, `app/savedaudio.py` | - | building | audit2-b10 |
 | b11 | Request waiting time and Discover cost | `app/ratelimit.py`, `app/discover_feed.py`, `app/routes/discover.py`, `app/maintenance.py` | b3, b7 | todo | |
 | b12 | One app address, password check, dead setting | `app/routes/settings.py`, `app/routes/auth.py`, `app/routes/backup.py`, `app/db.py`, `app/digest.py`, `app/oidc.py`, `SecuritySection.tsx`, `NotificationsSection.tsx`, `SystemSection.tsx` | b7 | todo | |
 
@@ -168,6 +168,8 @@ Read this section, then only your own step below.
 3. Add artist: look up by MBID first, then by name, un-ignore, and return whether it was new, followed again or already there.
 4. Artwork cleanup: collect keys from artists that are followed **or** own albums, releases, Wanted, and every image field name in cached lists (`image, image_url, thumb, cover`; grep the feed code for others). Run it in the background, at most once an hour, instead of on each unfollow. Never delete a file younger than 7 days.
 
+**Notes from b6**: put the alias lookup in `scanner._artist_id`, so a scan does not recreate a merged artist. Two tag names can then resolve to one artist in the same scan: add their counts together in `scanner._flush_full` instead of letting the second overwrite the first. `scan_artist` matches `sort_name` only, so check aliases there too.
+
 **Tests**: merge with overlapping rows in each table; a rescan after merge creates no artist; adding an ignored artist; a purge keeps one cover of each kind and removes a true orphan.
 
 ### b8. Missing-albums table
@@ -264,3 +266,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-23 planning: written from the audit of `cd634e2`.
 - 2026-12-25 15:33 building: phase 1 merged and pushed
 - 2026-12-25 15:37 b1, b5, b6 built; checkers running
+- 2026-12-25 15:40 b1, b5, b6 merged. b5 checker failure waived: slskd._lock exists only to run Soulseek searches one at a time, as its docstring says, and nothing else waits on it. b2, b10 building
