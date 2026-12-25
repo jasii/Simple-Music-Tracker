@@ -185,7 +185,11 @@ CREATE TABLE IF NOT EXISTS wishlist (
     image         TEXT,
     added_at      REAL NOT NULL,
     notified_at   REAL,             -- release-day reminder sent
-    grabbed_at    REAL              -- sent to the download client
+    grabbed_at    REAL,             -- sent to the download client
+    attempts      INTEGER NOT NULL DEFAULT 0,  -- failed release-day tries
+    next_attempt_at REAL,           -- when to try again
+    last_error    TEXT,             -- why the last try failed
+    sent_targets  TEXT              -- notifiers already reminded (JSON)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_wishlist
     ON wishlist (artist COLLATE NOCASE, album COLLATE NOCASE);
@@ -750,6 +754,13 @@ def _migrate(conn):
             "INSERT OR IGNORE INTO artist_library_stats (artist_id, source, track_count) "
             "SELECT id, 'filesystem', track_count FROM artists WHERE track_count > 0"
         )
+
+    # Retrying a release-day reminder or grab that failed.
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(wishlist)")}
+    for col, kind in (("attempts", "INTEGER NOT NULL DEFAULT 0"), ("next_attempt_at", "REAL"),
+                      ("last_error", "TEXT"), ("sent_targets", "TEXT")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE wishlist ADD COLUMN {col} {kind}")
 
     # Which full filesystem scan last saw a row; a completed one removes the
     # rest. After the owned_albums rebuild above, which would drop it.
@@ -1394,13 +1405,16 @@ def wishlist_keys():
     return {(r["artist"].lower(), r["album"].lower()) for r in rows}
 
 
-def wishlist_due(today):
-    """Saved releases out on or before *today* (ISO) not yet announced."""
+def wishlist_due(today, now, max_attempts):
+    """Saved releases out on or before *today* (ISO) with something left to do:
+    not yet announced, or a failed try whose next turn has come by *now*."""
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT * FROM wishlist WHERE notified_at IS NULL "
-            "AND release_date IS NOT NULL AND release_date <= ?", (today,),
+            "SELECT * FROM wishlist WHERE (notified_at IS NULL OR next_attempt_at IS NOT NULL) "
+            "AND attempts < ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?) "
+            "AND release_date IS NOT NULL AND release_date <= ?",
+            (max_attempts, now, today),
         ).fetchall()
     finally:
         conn.close()
@@ -1420,6 +1434,22 @@ def mark_wishlist(item_id, **stamps):
             conn.execute(
                 f"UPDATE wishlist SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?",
                 [time.time()] * len(cols) + [item_id],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def set_wishlist_retry(item_id, attempts, next_attempt_at, last_error, sent_targets):
+    """Store how far a saved release's reminder and grab have got."""
+    with _write_lock:
+        conn = get_connection()
+        try:
+            conn.execute(
+                "UPDATE wishlist SET attempts = ?, next_attempt_at = ?, last_error = ?, "
+                "sent_targets = ? WHERE id = ?",
+                (attempts, next_attempt_at, last_error,
+                 json.dumps(sent_targets) if sent_targets else None, item_id),
             )
             conn.commit()
         finally:

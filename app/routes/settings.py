@@ -304,7 +304,7 @@ def api_system():
 
 @bp.route("/api/health")
 def api_health():
-    return jsonify({"status": "ok"})
+    return jsonify({"status": "ok", "scheduler_alive": scheduler.alive()})
 
 
 # Client-side router needs the page paths each endpoint maps to.

@@ -74,7 +74,14 @@ def test_grab_age_counts_from_end_of_month(db, make_artist, make_release, monkey
 @pytest.mark.parametrize("today, out", MOMENTS)
 def test_wanted_waits_for_end_of_month(db, monkeypatch, today, out):
     sent = []
-    monkeypatch.setattr(notifier, "notify", lambda *a, **k: sent.append(a) or 1)
+
+    class Fake:
+        key = label = "fake"
+
+        def send(self, *a, **k):
+            sent.append(a)
+
+    monkeypatch.setattr(notifier, "subscribers", lambda event: [Fake()])
     _clock(monkeypatch, db, date(2027, 1, 1))
     db.add_wishlist("Clinic", "Someday", release_date="2027-03")
     _clock(monkeypatch, wishlist, today)
