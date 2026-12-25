@@ -93,6 +93,12 @@ _discover_errors = {}   # source key -> last error string (or None)
 _discover_jobs_lock = threading.Lock()
 
 
+def clear_errors():
+    """Forget old source errors (a restore may have changed their settings)."""
+    with _discover_jobs_lock:
+        _discover_errors.clear()
+
+
 def _months_ago(months):
     """Date *months* whole months before today (day clamped to the month length)."""
     today = date.today()

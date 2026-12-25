@@ -13,7 +13,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from datetime import date
+from datetime import date, datetime
 
 from . import db
 
@@ -22,6 +22,8 @@ _log = logging.getLogger(__name__)
 DEFAULT_KEEP = 3
 _SNAPSHOT_RE = re.compile(r"^tracker-\d{4}-\d{2}-\d{2}\.db$")
 _DAMAGED_PREFIX = "tracker-damaged-"
+_IMPORT_PREFIX = "tracker-before-import-"
+_IMPORT_KEEP = 2
 # Damage no table's own check owns up to (the free list, say).
 _WHOLE_FILE = "database file"
 
@@ -204,12 +206,12 @@ def _snapshots():
         return []
 
 
-def _write_snapshot():
+def _write_snapshot(name):
     folder = backup_dir()
     os.makedirs(folder, exist_ok=True)
     if shutil.disk_usage(folder).free < 2 * db.db_size_bytes():
         raise SnapshotError("not enough free disk space for a snapshot")
-    path = os.path.join(folder, f"tracker-{date.today().isoformat()}.db")
+    path = os.path.join(folder, name)
     part = path + ".part"
     try:
         if os.path.exists(part):
@@ -240,7 +242,7 @@ def snapshot():
         return None
     with _snapshot_lock:
         try:
-            path = _write_snapshot()
+            path = _write_snapshot(f"tracker-{date.today().isoformat()}.db")
         except (OSError, sqlite3.Error, SnapshotError) as exc:
             _state["snapshot_error"] = str(exc)
             _log.error("database snapshot failed: %s", exc)
@@ -250,4 +252,23 @@ def snapshot():
         if _state["ok"] is not False:
             for name in _snapshots()[:-keep]:
                 os.remove(os.path.join(backup_dir(), name))
+    return path
+
+
+def snapshot_before_import():
+    """Copy the database before a restore replaces it; the newest two are kept.
+
+    Taken even when daily snapshots are off, under its own name so a second
+    restore on the same day can't destroy the copy from before the first.
+    Raises SnapshotError.
+    """
+    with _snapshot_lock:
+        try:
+            path = _write_snapshot(f"{_IMPORT_PREFIX}{datetime.now():%Y%m%d-%H%M%S-%f}.db")
+            copies = sorted(n for n in os.listdir(backup_dir())
+                            if n.startswith(_IMPORT_PREFIX) and n.endswith(".db"))
+            for name in copies[:-_IMPORT_KEEP]:
+                os.remove(os.path.join(backup_dir(), name))
+        except (OSError, sqlite3.Error) as exc:
+            raise SnapshotError(str(exc)) from exc
     return path

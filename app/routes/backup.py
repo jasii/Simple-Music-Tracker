@@ -1,10 +1,12 @@
 """Backup and restore of the database and lists."""
 
-import io
 import json
 import os
+import re
+import sqlite3
 import tempfile
 import zipfile
+import zlib
 from datetime import date, datetime, timezone
 
 from flask import (
@@ -17,13 +19,25 @@ from flask import (
 from .. import (
     artwork,
     db,
+    dbhealth,
+    discover_feed,
     gaps,
+    grabber,
+    lastfm,
+    maintenance,
 )
 
 bp = Blueprint("backup", __name__)
 
 
 BACKUP_SECTIONS = ("settings", "artists", "lists", "artwork")
+
+# What a backup may unpack to. The sizes a ZIP claims can lie, so bytes are
+# also counted as they're read.
+_MAX_UNPACKED_BYTES = 4 * 1024 ** 3
+_MAX_JSON_BYTES = 256 * 1024 ** 2
+# The names app/artwork.py writes: a SHA-1, or that plus ".miss".
+_ART_NAME = re.compile(r"[0-9a-f]{40}(\.miss)?")
 
 
 @bp.route("/api/backup")
@@ -67,6 +81,134 @@ def api_backup():
     )
 
 
+def _chunks(source, limit):
+    """Read *source* in pieces, refusing to go past *limit* bytes."""
+    total = 0
+    while chunk := source.read(1024 * 1024):
+        total += len(chunk)
+        if total > limit:
+            raise ValueError("the backup is too large to restore")
+        yield chunk
+
+
+def _read_json(z, name):
+    if z.getinfo(name).file_size > _MAX_JSON_BYTES:
+        raise ValueError("the backup is too large to restore")
+    with z.open(name) as member:
+        return json.loads(b"".join(_chunks(member, _MAX_JSON_BYTES)))
+
+
+def _stage_artwork(z, infos, staged):
+    """Unpack artwork beside its final name; *staged* collects (part, path)."""
+    art = artwork.art_dir()
+    left = _MAX_UNPACKED_BYTES
+    for name, info in infos.items():
+        path = os.path.join(art, name)
+        part = path + ".import.part"
+        staged.append((part, path))
+        with z.open(info) as member, open(part, "wb") as out:
+            for chunk in _chunks(member, left):
+                left -= len(chunk)
+                out.write(chunk)
+
+
+def _apply(plan):
+    """Copy the database aside, write *plan*, and drop what it made stale."""
+    result, warnings = {}, []
+    if plan:
+        dbhealth.snapshot_before_import()
+        result = db.apply_restore(plan)
+    skipped = plan.get("skipped_settings") or []
+    if skipped:
+        warnings.append("Settings not restored: " + ", ".join(skipped) + ".")
+    if "artists" in plan and "owned_albums" not in plan["artists"]:
+        warnings.append("This backup has no record of owned albums, so they were cleared. "
+                        "Scan your libraries again.")
+    return result, warnings, skipped
+
+
+def _invalidate(plan):
+    if "lastfm_api_key" in plan.get("settings", {}):
+        lastfm._set_pro_required(False)
+    db.invalidate_settings_cache()
+    db.invalidate_joint_credits()
+    grabber.invalidate_library_index()
+    maintenance.invalidate_cache_stats()
+    discover_feed.clear_errors()
+    gaps.invalidate()
+
+
+def _done(result, warnings, skipped):
+    return jsonify({"imported": result, "warnings": warnings, "skipped_settings": skipped})
+
+
+def _restore_zip(stream, want):
+    staged = []
+    try:
+        with zipfile.ZipFile(stream) as z:
+            if sum(i.file_size for i in z.infolist()) > _MAX_UNPACKED_BYTES:
+                raise ValueError("the backup is too large to restore")
+            names = set(z.namelist())
+            promised = ()
+            if "manifest.json" in names:
+                manifest = _read_json(z, "manifest.json")
+                if isinstance(manifest, dict):
+                    promised = manifest.get("sections") or ()
+            sections = {}
+            for section in ("settings", "artists", "lists"):
+                member = section + ".json"
+                if not want(section):
+                    continue
+                if member in names:
+                    sections[section] = _read_json(z, member)
+                elif section in promised:
+                    raise ValueError(f"the backup is missing {member}")
+            plan = db.prepare_restore(**sections)
+
+            art, refused = {}, 0
+            if want("artwork"):
+                for info in z.infolist():
+                    if not info.filename.startswith("artwork/") or info.is_dir():
+                        continue
+                    name = info.filename[len("artwork/"):]
+                    if _ART_NAME.fullmatch(name):
+                        art[name] = info
+                    else:
+                        refused += 1
+            # Unpacked before the database is touched, so a corrupt file
+            # changes nothing.
+            _stage_artwork(z, art, staged)
+
+        result, warnings, skipped = _apply(plan)
+        for part, path in staged:
+            os.replace(part, path)
+        if art:
+            result["artwork"] = len(art)
+        if refused:
+            warnings.append(f"{refused} files that aren't cached artwork were left out.")
+    finally:
+        for part, _path in staged:
+            if os.path.exists(part):
+                os.remove(part)
+    _invalidate(plan)
+    return _done(result, warnings, skipped)
+
+
+def _restore_json(payload, want):
+    """The legacy plain-JSON backup: settings and artists, no artwork."""
+    if not isinstance(payload, dict) or "artists" not in payload or "settings" not in payload:
+        raise ValueError("not a valid backup file")
+    sections = {}
+    if want("settings"):
+        sections["settings"] = payload.get("settings") or {}
+    if want("artists"):
+        sections["artists"] = {k: payload[k] for k in ("artists", "releases") if k in payload}
+    plan = db.prepare_restore(**sections)
+    result, warnings, skipped = _apply(plan)
+    _invalidate(plan)
+    return _done(result, warnings, skipped)
+
+
 @bp.route("/api/import", methods=["POST"])
 def api_import():
     """Restore from a backup. Accepts the new ZIP format or a legacy JSON file.
@@ -74,7 +216,8 @@ def api_import():
     Only the sections present in the file AND requested are restored (settings
     upserted, artist information replaced, artwork files written to disk).
     ``sections`` (form field or query, comma list) filters what's applied;
-    omit it to restore every section the file contains.
+    omit it to restore every section the file contains. Everything is checked
+    before anything is written.
     """
     requested = (request.values.get("sections") or "").strip()
     allowed = {s for s in requested.split(",") if s in BACKUP_SECTIONS} if requested else None
@@ -83,49 +226,29 @@ def api_import():
         return allowed is None or section in allowed
 
     f = request.files.get("file")
-    raw = f.read() if f is not None else None
-    if raw is None:
+    payload = None
+    if f is None:
         payload = request.get_json(silent=True)
         if payload is None:
             return jsonify({"error": "no backup file provided"}), 400
-        raw = json.dumps(payload).encode("utf-8")
 
-    result = {}
-    if zipfile.is_zipfile(io.BytesIO(raw)):
-        try:
-            with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                names = set(z.namelist())
-                if want("settings") and "settings.json" in names:
-                    result["settings"] = db.import_settings(json.loads(z.read("settings.json")))
-                if want("artists") and "artists.json" in names:
-                    info = json.loads(z.read("artists.json"))
-                    result.update(db.import_artists(info.get("artists"), info.get("releases")))
-                # After artists: album matches are looked up by artist name.
-                if want("lists") and "lists.json" in names:
-                    result["lists"] = db.import_lists(json.loads(z.read("lists.json")))
-                    gaps.invalidate()
-                art_names = [n for n in names if n.startswith("artwork/") and not n.endswith("/")]
-                if want("artwork") and art_names:
-                    art = artwork.art_dir()
-                    for n in art_names:
-                        base = os.path.basename(n)  # sha1 name; strips any path
-                        if base:
-                            with open(os.path.join(art, base), "wb") as out:
-                                out.write(z.read(n))
-                    result["artwork"] = len(art_names)
-        except (ValueError, OSError, KeyError) as exc:
-            return jsonify({"error": f"import failed: {exc}"}), 400
-        return jsonify({"imported": result})
-
-    # Legacy plain-JSON backup (settings + artist info only; no artwork).
     try:
-        payload = json.loads(raw)
-    except ValueError:
-        return jsonify({"error": "could not parse the uploaded file"}), 400
-    if not isinstance(payload, dict) or "artists" not in payload or "settings" not in payload:
-        return jsonify({"error": "not a valid backup file"}), 400
-    if want("settings"):
-        result["settings"] = db.import_settings(payload.get("settings") or {})
-    if want("artists"):
-        result.update(db.import_artists(payload.get("artists") or [], payload.get("releases") or []))
-    return jsonify({"imported": result})
+        if f is None:
+            return _restore_json(payload, want)
+        # Werkzeug has already spooled a big upload to disk: read it from there.
+        is_zip = zipfile.is_zipfile(f.stream)
+        f.stream.seek(0)
+        if is_zip:
+            return _restore_zip(f.stream, want)
+        raw = b"".join(_chunks(f.stream, _MAX_JSON_BYTES))
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            return jsonify({"error": "could not parse the uploaded file"}), 400
+        return _restore_json(payload, want)
+    except dbhealth.SnapshotError as exc:
+        return jsonify({"error": "import stopped, nothing was changed: the database could "
+                                 f"not be copied first ({exc})"}), 500
+    except (ValueError, KeyError, OSError, RuntimeError, sqlite3.Error,
+            zipfile.BadZipFile, zlib.error) as exc:
+        return jsonify({"error": f"import failed: {exc}"}), 400

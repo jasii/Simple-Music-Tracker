@@ -65,6 +65,8 @@ function Restore({ onRestored }: { onRestored: (summary: string) => void }) {
       const r = await res.json();
       if (!res.ok || r.error) throw new Error(r.error || `Restore failed (${res.status}).`);
       const c = r.imported || {};
+      // Setup moves on at once, so anything to act on has to stop here.
+      if (r.warnings?.length) window.alert(r.warnings.join("\n"));
       onRestored(`Restored ${c.artists ?? 0} artists and ${c.settings ?? 0} settings.`);
     } catch (err) {
       setResult(err instanceof Error ? err.message : "Restore failed.");

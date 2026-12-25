@@ -389,6 +389,10 @@ the snapshot in place of `tracker.db`, delete `tracker.db-wal` and
 `tracker.db-shm`, and start the app again. Snapshots hold your settings,
 including stored credentials, so keep them as private as the database.
 
+Importing a backup under **Settings > System** first copies the database to
+`backups/tracker-before-import-<time>.db` (the newest 2 are kept), and changes
+nothing if any part of the file is unreadable or that copy can't be written.
+
 ## Plugins
 
 Everything the app talks to is a plugin under `app/plugins/`, switched on and

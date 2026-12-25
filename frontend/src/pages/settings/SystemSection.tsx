@@ -221,7 +221,14 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
           parts.push(`${n} list entries${l.wishlist ? ` (${l.wishlist} wanted)` : ""}`);
         }
         if ("artwork" in c) parts.push(c.artwork + " artwork files");
-        setImportResult(`Imported ${parts.join(", ") || "nothing"}. Reloading...`);
+        const summary = `Imported ${parts.join(", ") || "nothing"}.`;
+        const warnings: string[] = r.warnings || [];
+        // Leave warnings on screen rather than reloading them away.
+        if (warnings.length) {
+          setImportResult(`${summary} ${warnings.join(" ")} Reload the page to see the restored data.`);
+          return;
+        }
+        setImportResult(`${summary} Reloading...`);
         setTimeout(() => window.location.reload(), 1000);
       })
       .catch(() => setImportResult("Import failed."));

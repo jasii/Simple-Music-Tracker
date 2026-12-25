@@ -2232,17 +2232,6 @@ def delete_json_cache(key):
 
 BACKUP_VERSION = 1
 
-_ARTIST_COLUMNS = [
-    "id", "name", "sort_name", "mbid", "lastfm_url", "image_url", "bio",
-    "subscription", "monitor_types", "ignored", "track_count", "last_checked",
-    "created_at",
-]
-_RELEASE_COLUMNS = [
-    "id", "artist_id", "mbid", "title", "release_date", "primary_type",
-    "image_url", "notified", "created_at",
-]
-
-
 def _rows(conn, sql):
     return [{k: r[k] for k in r.keys()} for r in conn.execute(sql)]
 
@@ -2274,28 +2263,50 @@ def _insert_row(conn, table, columns, row):
 
 
 def export_settings():
-    """Raw stored settings (the 'settings' backup section)."""
+    """Stored settings (the 'settings' backup section).
+
+    Only what a restore accepts: sign-in settings and internal flags stay out.
+    """
+    from . import settings_keys
+
+    keys = settings_keys.restorable()
     conn = get_connection()
     try:
-        from . import auth
-
         return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")
-                if not auth.is_protected(r["key"])}
+                if r["key"] in keys}
     finally:
         conn.close()
+
+
+# Tables that hang off an artist id and travel with the artists in a backup.
+# Only the first two cascade when an artist is deleted.
+_ARTIST_TABLES = ("album_links", "owned_albums", "artist_library_stats", "artist_folders")
+# Columns a backup leaves out, per table. Everything else is read from the
+# schema, so a new column is never forgotten.
+_BACKUP_EXCLUDE = {}
+
+
+def _backup_columns(conn, table):
+    skip = _BACKUP_EXCLUDE.get(table, ())
+    return [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")
+            if r["name"] not in skip]
 
 
 def export_artists():
-    """Artists + their tracked releases (the 'artist information' section)."""
+    """Artists, their tracked releases and what the libraries hold of them."""
     conn = get_connection()
     try:
-        return {
-            "artists": _rows(conn, "SELECT * FROM artists"),
-            "releases": _rows(conn, "SELECT * FROM releases"),
-        }
+        conn.execute("BEGIN")  # one consistent view across the tables
+        out = {}
+        for table in ("artists", "releases", *_ARTIST_TABLES):
+            sql = f"SELECT {','.join(_backup_columns(conn, table))} FROM {table}"
+            if table != "artists":
+                # A row left behind by a deleted artist would fail the restore.
+                sql += " WHERE artist_id IN (SELECT id FROM artists)"
+            out[table] = _rows(conn, sql)
+        return out
     finally:
         conn.close()
-
 
 def export_lists():
     """The user's own lists (the backup's "lists" section).
@@ -2320,109 +2331,200 @@ def export_lists():
         conn.close()
 
 
+def _scalar(value):
+    if value is None or isinstance(value, (str, float)):
+        return True
+    return isinstance(value, int) and -2**63 <= value < 2**63
+
+
+def _check_rows(rows, what):
+    """*rows* as a list of flat objects, or ValueError."""
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or not all(
+            isinstance(r, dict) and all(map(_scalar, r.values())) for r in rows):
+        raise ValueError(f"the backup's {what} are not a list of records")
+    return rows
+
+
+def _check_artists(data):
+    if not isinstance(data, dict) or not data.get("artists"):
+        raise ValueError("the backup has no artists in it")
+    out = {"artists": _check_rows(data["artists"], "artists"),
+           "releases": _check_rows(data.get("releases"), "releases")}
+    ids = set()
+    for artist in out["artists"]:
+        name, aid = artist.get("name"), artist.get("id")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("an artist in the backup has no name")
+        if type(aid) is not int or aid in ids:
+            raise ValueError(f"the artist ids in the backup are missing or repeated ({name})")
+        ids.add(aid)
+    if any(r.get("artist_id") not in ids for r in out["releases"]):
+        raise ValueError("a release in the backup belongs to no artist in it")
+    for table in _ARTIST_TABLES:
+        # Older backups lack these; None tells that apart from an empty one.
+        if table in data:
+            out[table] = [r for r in _check_rows(data[table], table)
+                          if r.get("artist_id") in ids]
+    return out
+
+
+_LIST_NAMES = ("wishlist", "discover_ignores", "release_skips", "album_links",
+               "heard_releases")
+
+
+def _check_lists(lists):
+    if not isinstance(lists, dict):
+        raise ValueError("the backup's lists are not readable")
+    return {name: _check_rows(lists.get(name), name) for name in _LIST_NAMES}
+
+
+def _check_settings(settings):
+    """The settings worth writing, and the names of the ones to skip."""
+    from . import settings_keys
+
+    if not isinstance(settings, dict) or not all(map(_scalar, settings.values())):
+        raise ValueError("the backup's settings are not readable")
+    keys = settings_keys.restorable()
+    keep = {k: None if v is None else str(v) for k, v in settings.items() if k in keys}
+    return keep, sorted(str(k) for k in settings if k not in keys)
+
+
+NOT_GIVEN = object()
+
+
+def prepare_restore(*, settings=NOT_GIVEN, artists=NOT_GIVEN, lists=NOT_GIVEN):
+    """Check every section given, before anything is written.
+
+    Raises ValueError. The result goes to apply_restore.
+    """
+    plan = {}
+    if settings is not NOT_GIVEN:
+        plan["settings"], plan["skipped_settings"] = _check_settings(settings)
+    if artists is not NOT_GIVEN:
+        plan["artists"] = _check_artists(artists)
+    if lists is not NOT_GIVEN:
+        plan["lists"] = _check_lists(lists)
+    return plan
+
+
+def _replace_artists(conn, data):
+    """Replace the artists and everything keyed on their ids."""
+    links = None
+    if "album_links" not in data:
+        # An older backup: keep the manual album matches, by artist name.
+        links = _rows(conn, "SELECT a.name, l.album_key, l.rg_mbid, l.linked, l.created_at "
+                            "FROM album_links l JOIN artists a ON a.id = l.artist_id")
+    # releases and album_links would cascade; the rest have no foreign key and
+    # would pass to whoever gets the id next.
+    for table in ("releases", *_ARTIST_TABLES, "grab_log", "artwork_dismissals",
+                  "library_gaps", "artists"):
+        conn.execute(f"DELETE FROM {table}")
+    conn.execute("DELETE FROM json_cache WHERE cache_key LIKE 'artistart:%' "
+                 "OR cache_key LIKE 'exclusives:%'")
+    for table in ("artists", "releases", *_ARTIST_TABLES):
+        columns = _backup_columns(conn, table)
+        for row in data.get(table) or []:
+            _insert_row(conn, table, columns, row)
+    ids = {r["name"].lower(): r["id"] for r in conn.execute("SELECT id, name FROM artists")}
+    for link in links or []:
+        aid = ids.get(link["name"].lower())
+        if aid is not None:
+            conn.execute(
+                "INSERT OR IGNORE INTO album_links (artist_id, album_key, rg_mbid, linked, "
+                "created_at) VALUES (?, ?, ?, ?, ?)",
+                (aid, link["album_key"], link["rg_mbid"], link["linked"], link["created_at"]))
+    for job in conn.execute("SELECT id, artist FROM download_jobs").fetchall():
+        conn.execute("UPDATE download_jobs SET artist_id = ? WHERE id = ?",
+                     (ids.get(job["artist"].lower()), job["id"]))
+
+
+def _merge_lists(conn, lists):
+    """Add the lists from a backup to what's here. Returns counts added."""
+    added = {}
+
+    def run(name, sql, values):
+        before = conn.total_changes
+        for row in lists.get(name) or []:
+            vals = values(row)
+            if vals is not None:
+                conn.execute(sql, vals)
+        added[name] = conn.total_changes - before
+
+    run("wishlist",
+        "INSERT OR IGNORE INTO wishlist (artist, album, mbid, release_date, image, "
+        "added_at, notified_at, grabbed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        lambda r: (r.get("artist"), r.get("album"), r.get("mbid"), r.get("release_date"),
+                   r.get("image"), r.get("added_at") or time.time(),
+                   r.get("notified_at"), r.get("grabbed_at"))
+        if r.get("artist") and r.get("album") else None)
+    run("discover_ignores",
+        "INSERT OR IGNORE INTO discover_ignores (artist, album) VALUES (?, ?)",
+        lambda r: (r.get("artist"), r.get("album") or "") if r.get("artist") else None)
+    run("release_skips",
+        "INSERT OR IGNORE INTO release_skips (rg_mbid) VALUES (?)",
+        lambda r: (r.get("rg_mbid"),) if r.get("rg_mbid") else None)
+    ids = {row["name"].lower(): row["id"] for row in conn.execute("SELECT id, name FROM artists")}
+    run("album_links",
+        "INSERT OR IGNORE INTO album_links (artist_id, album_key, rg_mbid, linked) "
+        "VALUES (?, ?, ?, ?)",
+        lambda r: (ids[str(r.get("artist") or "").lower()], r.get("album_key"),
+                   r.get("rg_mbid"), r.get("linked", 1))
+        if str(r.get("artist") or "").lower() in ids and r.get("album_key") and r.get("rg_mbid")
+        else None)
+    run("heard_releases",
+        "INSERT OR IGNORE INTO heard_releases (artist, album, heard_at) VALUES (?, ?, ?)",
+        lambda r: (r.get("artist"), r.get("album") or "", r.get("heard_at") or time.time())
+        if r.get("artist") else None)
+    return added
+
+
+def apply_restore(plan):
+    """Write a prepare_restore plan in one transaction. Returns counts."""
+    result = {}
+    with _write_lock:
+        conn = get_connection()
+        try:
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if "artists" in plan:
+                    data = plan["artists"]
+                    _replace_artists(conn, data)
+                    result["artists"] = len(data["artists"])
+                    result["releases"] = len(data["releases"])
+                # After artists: album matches are looked up by artist name.
+                if "lists" in plan:
+                    result["lists"] = _merge_lists(conn, plan["lists"])
+                if "settings" in plan:
+                    for key, value in plan["settings"].items():
+                        conn.execute(
+                            "INSERT INTO settings (key, value) VALUES (?, ?) "
+                            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                            (key, value))
+                    result["settings"] = len(plan["settings"])
+                conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+        finally:
+            conn.close()
+    invalidate_settings_cache()
+    invalidate_joint_credits()
+    return result
+
+
 def import_lists(lists):
     """Merge the lists from a backup into this instance. Returns counts added.
 
     Merged, not replaced: anything already here stays, and an entry that
     exists already is left as it is.
     """
-    lists = lists or {}
-    added = {}
-    with _write_lock:
-        conn = get_connection()
-        try:
-            def run(name, sql, rows, values):
-                before = conn.total_changes
-                for row in rows or []:
-                    vals = values(row)
-                    if vals is not None:
-                        conn.execute(sql, vals)
-                added[name] = conn.total_changes - before
-
-            run("wishlist",
-                "INSERT OR IGNORE INTO wishlist (artist, album, mbid, release_date, image, "
-                "added_at, notified_at, grabbed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                lists.get("wishlist"),
-                lambda r: (r.get("artist"), r.get("album"), r.get("mbid"), r.get("release_date"),
-                           r.get("image"), r.get("added_at") or time.time(),
-                           r.get("notified_at"), r.get("grabbed_at"))
-                if r.get("artist") and r.get("album") else None)
-            run("discover_ignores",
-                "INSERT OR IGNORE INTO discover_ignores (artist, album) VALUES (?, ?)",
-                lists.get("discover_ignores"),
-                lambda r: (r.get("artist"), r.get("album") or "") if r.get("artist") else None)
-            run("release_skips",
-                "INSERT OR IGNORE INTO release_skips (rg_mbid) VALUES (?)",
-                lists.get("release_skips"),
-                lambda r: (r.get("rg_mbid"),) if r.get("rg_mbid") else None)
-            ids = {row["name"].lower(): row["id"] for row in conn.execute("SELECT id, name FROM artists")}
-            run("album_links",
-                "INSERT OR IGNORE INTO album_links (artist_id, album_key, rg_mbid, linked) "
-                "VALUES (?, ?, ?, ?)",
-                lists.get("album_links"),
-                lambda r: (ids[(r.get("artist") or "").lower()], r.get("album_key"), r.get("rg_mbid"),
-                           r.get("linked", 1))
-                if (r.get("artist") or "").lower() in ids and r.get("album_key") and r.get("rg_mbid")
-                else None)
-            run("heard_releases",
-                "INSERT OR IGNORE INTO heard_releases (artist, album, heard_at) VALUES (?, ?, ?)",
-                lists.get("heard_releases"),
-                lambda r: (r.get("artist"), r.get("album") or "", r.get("heard_at") or time.time())
-                if r.get("artist") else None)
-            conn.commit()
-        finally:
-            conn.close()
-    return added
+    return apply_restore(prepare_restore(lists=lists or {}))["lists"]
 
 
 def import_settings(settings):
     """Upsert settings from a backup. Returns how many keys were written."""
-    from . import auth
-
-    # Sign-in settings stay this install's own (see auth.PROTECTED_PREFIXES).
-    settings = {k: v for k, v in (settings or {}).items() if not auth.is_protected(k)}
-    with _write_lock:
-        conn = get_connection()
-        try:
-            for key, value in settings.items():
-                conn.execute(
-                    "INSERT INTO settings (key, value) VALUES (?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (str(key), None if value is None else str(value)),
-                )
-            conn.commit()
-        finally:
-            conn.close()
-    invalidate_settings_cache()
-    return len(settings)
-
-
-def import_artists(artists, releases):
-    """Replace artists + releases from a backup. Returns counts."""
-    artists = artists or []
-    releases = releases or []
-    with _write_lock:
-        conn = get_connection()
-        try:
-            conn.execute("DELETE FROM releases")
-            conn.execute("DELETE FROM artists")
-            for artist in artists:
-                _insert_row(conn, "artists", _ARTIST_COLUMNS, artist)
-            for release in releases:
-                _insert_row(conn, "releases", _RELEASE_COLUMNS, release)
-            conn.commit()
-        finally:
-            conn.close()
-    return {"artists": len(artists), "releases": len(releases)}
-
-
-def import_data(data):
-    """Replace all data with a previously exported (legacy JSON) snapshot.
-
-    Returns counts. Raises ValueError if the payload is not a valid backup.
-    """
-    if not isinstance(data, dict) or "artists" not in data or "settings" not in data:
-        raise ValueError("not a valid backup file")
-    n_settings = import_settings(data.get("settings") or {})
-    counts = import_artists(data.get("artists") or [], data.get("releases") or [])
-    return {"settings": n_settings, **counts}
+    return apply_restore(prepare_restore(settings=settings or {}))["settings"]
