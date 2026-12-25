@@ -34,16 +34,16 @@ A full audit of the app (usability, security, bugs, performance) was done on 202
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
 | s1 | Metadata order 500 and JSON error handling | `app/routes/library.py`, `app/main.py` | - | merged | audit1-s1 |
-| s2 | Database health check, self-repair, daily snapshots | `app/dbhealth.py` (new), `app/db.py`, `app/scheduler.py`, `app/routes/settings.py`, `SystemSection.tsx` | - | building | audit1-s2 |
-| s3 | Safe backup restore | `app/db.py` (export/import), `app/routes/backup.py` | s2 | todo | |
-| s4 | Library replace and scan scheduling | `app/db.py` (`replace_library_owned`), `app/scans.py`, `app/plugins/library/` | s2 | todo | |
+| s2 | Database health check, self-repair, daily snapshots | `app/dbhealth.py` (new), `app/db.py`, `app/scheduler.py`, `app/routes/settings.py`, `SystemSection.tsx` | - | merged | audit1-s2 |
+| s3 | Safe backup restore | `app/db.py` (export/import), `app/routes/backup.py` | s2 | building | audit1-s3 |
+| s4 | Library replace and scan scheduling | `app/db.py` (`replace_library_owned`), `app/scans.py`, `app/plugins/library/` | s2 | building | audit1-s4 |
 | s5 | Artwork: no false misses, no active content | `app/netguard.py`, `app/artwork.py`, `app/artcache.py`, `/art` in `app/routes/media.py` | - | merged | audit1-s5 |
-| s6 | Discover re-scrape loop and "feat." regex | `app/plugins/discovery/common.py`, `app/exclusives.py`, one line in `ArtistDetail.tsx` | - | built | audit1-s6 |
-| s7 | Notification bodies and secret redaction | `app/webhooks.py`, `app/plugins/notifier/`, `app/redact.py` (new), `app/secrets_policy.py`, `app/log.py`, `app/lastfm.py` | - | built | audit1-s7 |
-| s8 | Outgoing requests from user-supplied URLs | `app/trackvideo.py`, `app/savedaudio.py`, `app/plugins/search/__init__.py`, `/api/track-source` in `app/routes/media.py` | s5 | building | audit1-s8 |
-| s9 | CSP, HSTS, Host check, private caching | `app/access.py`, `app/main.py`, `frontend/index.html` | s1, s5 | building | audit1-s9 |
-| s10 | Sign-in guess limiter | `app/auth.py`, `app/access.py` | s9 | todo | |
-| s11 | Vite upgrade, Docker context, CI gate, health check | `frontend/package*.json`, `frontend/vite.config.ts`, `.dockerignore`, `Dockerfile`, `.github/workflows/docker-publish.yml` | - | built | audit1-s11 |
+| s6 | Discover re-scrape loop and "feat." regex | `app/plugins/discovery/common.py`, `app/exclusives.py`, one line in `ArtistDetail.tsx` | - | merged | audit1-s6 |
+| s7 | Notification bodies and secret redaction | `app/webhooks.py`, `app/plugins/notifier/`, `app/redact.py` (new), `app/secrets_policy.py`, `app/log.py`, `app/lastfm.py` | - | merged | audit1-s7 |
+| s8 | Outgoing requests from user-supplied URLs | `app/trackvideo.py`, `app/savedaudio.py`, `app/plugins/search/__init__.py`, `/api/track-source` in `app/routes/media.py` | s5 | merged | audit1-s8 |
+| s9 | CSP, HSTS, Host check, private caching | `app/access.py`, `app/main.py`, `frontend/index.html` | s1, s5 | merged | audit1-s9 |
+| s10 | Sign-in guess limiter | `app/auth.py`, `app/access.py` | s9 | building | audit1-s10 |
+| s11 | Vite upgrade, Docker context, CI gate, health check | `frontend/package*.json`, `frontend/vite.config.ts`, `.dockerignore`, `Dockerfile`, `.github/workflows/docker-publish.yml` | - | merged | audit1-s11 |
 
 ## Rules for every builder
 
@@ -234,6 +234,8 @@ Read this section, then only your own step below.
 4. `_bearer_ok`: check the token first (it is a hash lookup), and count or limit only failures. Return 429 with `Retry-After` for a limited address with a bad token.
 5. When a private address sends `X-Forwarded-For` and `SMT_TRUSTED_PROXIES` is unset, log one warning that all visitors share one address for the limiter.
 
+6. Test suite: `tests/test_performance.py::test_discover_feed_304_when_unchanged` leaves discovery threads that make real calls to Metacritic and MusicBrainz, and pytest then hangs at exit. In `tests/conftest.py`, add an autouse fixture that makes any real outgoing connection raise (patch `requests` and `curl_cffi` session sending, and `socket.create_connection` for non-loopback hosts), and stub the scrape in that test so no thread outlives it. The full suite must exit by itself three times in a row.
+
 **Tests**: decay with a patched `_now`; 20 parallel attempts allow at most `FREE_FAILURES`; a lockout from address A leaves address B able to sign in; a valid token passes while limited. Keep the present tests in `test_auth.py` passing, or explain each change.
 
 ### s11. Vite upgrade, Docker context, CI gate, health check
@@ -264,3 +266,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 14:34 building: Joseph said run everything; question defaults apply
 - 2026-12-25 14:37 built: s1, s2, s5
 - 2026-12-25 14:40 merged: s1, s5; s2 returned once (snapshot must pass integrity_check)
+- 2026-12-25 15:21 merged: s2, s6, s7, s8, s9, s11
