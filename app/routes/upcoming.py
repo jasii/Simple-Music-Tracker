@@ -173,7 +173,7 @@ def api_calendar_reset():
 def calendar_ics(token):
     """iCalendar feed of upcoming releases for followed artists."""
     expected = calendar_feed.token(create=False)
-    if not expected or not secrets.compare_digest(token, expected):
+    if not expected or not secrets.compare_digest(token.encode(), expected.encode()):
         abort(404)
     body = calendar_feed.build(base_url=request.url_root.rstrip("/"))
     return current_app.response_class(
@@ -181,6 +181,6 @@ def calendar_ics(token):
         mimetype="text/calendar",
         headers={
             "Content-Disposition": 'inline; filename="releases.ics"',
-            "Cache-Control": "public, max-age=1800",
+            "Cache-Control": "private, max-age=1800",
         },
     )

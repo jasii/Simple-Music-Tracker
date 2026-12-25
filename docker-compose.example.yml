@@ -39,6 +39,9 @@ services:
       # Behind a reverse proxy: how many proxies sit in front. Without it the
       # X-Forwarded-* headers are ignored (anyone could send them).
       # - SMT_TRUSTED_PROXIES=1
+      # With no sign-in, only IP addresses and local names are answered.
+      # List other names here (comma separated; * turns the check off).
+      # - SMT_ALLOWED_HOSTS=music.example.com
       # Locked out? Override the sign-in mode (none | local | oidc |
       # local+oidc) and restart. Remove it again afterwards.
       # - SMT_AUTH_MODE=local

@@ -632,6 +632,16 @@ comes out wrong, set the app's address in Settings > Security.
 Do not put the app on the internet with **No login** unless the proxy
 signs people in.
 
+### Host names with No login
+
+With **No login**, the app only answers to IP addresses, `localhost`, names
+without a dot, names ending in `.local`, `.lan`, `.home.arpa` or `.internal`,
+and the address set in Settings. This stops another website from pointing its
+own domain at your server (DNS rebinding). Any other name gets a "Host not
+allowed" page: list it in `SMT_ALLOWED_HOSTS` (comma separated, for example
+`music.example.com,nas.example.net`), or set it to `*` to turn the check off.
+The check does not apply when sign-in is on.
+
 ### Other protection
 
 - **Cross-site requests.** Anything that changes data (POST, PUT, PATCH,
@@ -639,6 +649,8 @@ signs people in.
   site (`Origin`/`Referer` host differs from the host it was sent to).
 - **Headers.** Pages can't be framed by other sites (`X-Frame-Options:
   DENY`), content types aren't sniffed, and the referrer stays on this site.
+  A Content-Security-Policy allows scripts only from the app itself, and
+  HTTPS responses carry `Strict-Transport-Security`.
 - **Secrets in Settings.** Tokens, passwords, API keys and webhook headers
   are never sent back to the browser: Settings shows them as "Saved". Typing
   a new value replaces one; **Clear** removes it.

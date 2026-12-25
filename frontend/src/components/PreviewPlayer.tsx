@@ -5,15 +5,20 @@ import "react-h5-audio-player/lib/styles.css";
 import {
   LuBookmark,
   LuChevronsRight,
+  LuCirclePause,
+  LuCirclePlay,
   LuListMusic,
   LuLoaderCircle,
   LuPause,
   LuPlay,
   LuShuffle,
+  LuSkipBack,
+  LuSkipForward,
   LuThumbsDown,
   LuThumbsUp,
   LuUserPlus,
   LuVolume2,
+  LuVolumeX,
   LuX,
 } from "react-icons/lu";
 import { toast } from "sonner";
@@ -744,6 +749,17 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
               showJumpControls={false}
               showSkipControls={order.length > 1 || hasNext}
               showFilledProgress
+              // The player's own icons are fetched from api.iconify.design,
+              // which the Content-Security-Policy refuses (and nothing here
+              // should call out to draw a button).
+              customIcons={{
+                play: <LuCirclePlay />,
+                pause: <LuCirclePause />,
+                previous: <LuSkipBack />,
+                next: <LuSkipForward />,
+                volume: <LuVolume2 />,
+                volumeMute: <LuVolumeX />,
+              }}
               customAdditionalControls={[]}
               customVolumeControls={[RHAP_UI.VOLUME]}
               volume={volumeLevel.current}

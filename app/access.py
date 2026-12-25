@@ -1,5 +1,5 @@
-"""Who may use the app: the sign-in check every request goes through, and a
-cross-site check.
+"""Who may use the app: the sign-in check every request goes through, a
+cross-site check, a host-name check, and the headers every response gets.
 
 Sign-in. What a request needs depends on the sign-in mode (app/auth.py):
 nothing in mode ``none``; otherwise a session cookie (from signing in) or an
@@ -18,18 +18,25 @@ stops another website from making your browser change settings or delete
 things here. Requests with neither header (curl, scripts, other servers)
 are allowed: browsers always send ``Origin`` on these.
 
+Host check. With no sign-in (mode ``none``) a web page could point its own
+domain name at this server (DNS rebinding) and use the app as if it were on
+the same site. So only addresses and local names are answered then, plus the
+configured base address and the names in ``SMT_ALLOWED_HOSTS``.
+
 Behind a reverse proxy, the address and host the browser used arrive in
 ``X-Forwarded-*`` headers, which anyone can send. They are believed only
 when ``SMT_TRUSTED_PROXIES`` says how many proxies sit in front (see
 ``trust_proxies``); otherwise they are ignored.
 """
 
+import ipaddress
 import os
 from urllib.parse import urlsplit
 
 from flask import g, jsonify, request
+from markupsafe import escape
 
-from . import auth
+from . import auth, db
 
 _UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 _OPEN_PREFIXES = ("/static/", "/calendar/", "/auth/oidc/")
@@ -39,6 +46,26 @@ _OPEN_PATHS = {
 }
 # Open only while a new install is being set up (app/setup.py).
 _SETUP_PREFIX = "/api/setup/"
+
+# Names that only resolve on a home network, so no outside site can own one.
+_LOCAL_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal")
+
+# Scripts only from the app itself (the YouTube player is a frame, not a
+# script); styles may be inline because the UI libraries set them; covers and
+# samples may come from any https server.
+_CSP = "; ".join((
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "media-src 'self' blob: https:",
+    "connect-src 'self'",
+    "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+))
 
 
 def trust_proxies(app):
@@ -75,6 +102,41 @@ def _same_site():
     return _host_of(source) == request.host.lower()
 
 
+def _hostname(value):
+    """The bare, lower-case host name in "host[:port]", or "" if unreadable."""
+    try:
+        return (urlsplit("//" + value).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+
+
+def _host_allowed(name):
+    extra = [h.strip() for h in (os.environ.get("SMT_ALLOWED_HOSTS") or "").split(",") if h.strip()]
+    if "*" in extra:
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    if name and ("." not in name or name.endswith(_LOCAL_SUFFIXES)):
+        return True
+    configured = [urlsplit(v).netloc for v in
+                  (db.get_setting(k) or "" for k in ("base_url", "app_base_url")) if v]
+    return bool(name) and name in {_hostname(h) for h in configured + extra}
+
+
+def _wrong_host(name):
+    page = (
+        "<!doctype html><meta charset=utf-8><title>Host not allowed</title>"
+        "<h1>Host not allowed</h1>"
+        f"<p>This app has no sign-in, so it does not answer to the name <b>{escape(name)}</b>.</p>"
+        "<p>If that is its address, add the name to the <code>SMT_ALLOWED_HOSTS</code> "
+        "environment variable (comma separated) and restart, or turn sign-in on.</p>"
+    )
+    return page, 421, {"Content-Type": "text/html; charset=utf-8"}
+
+
 def safe_next(value):
     # Only a path on this site: "//evil.example" is another site.
     # Browsers drop tabs and newlines from URLs, so "/\t/evil.example" would
@@ -108,7 +170,11 @@ def clear_session_cookie(resp):
 
 
 def _session():
-    raw = request.cookies.get(auth.SECURE_COOKIE) or request.cookies.get(auth.COOKIE)
+    # Over HTTPS only the __Host- cookie: a plain one could have been planted
+    # by another host on the same domain.
+    raw = request.cookies.get(auth.SECURE_COOKIE)
+    if not request.is_secure:
+        raw = raw or request.cookies.get(auth.COOKIE)
     return auth.session_for(raw) if raw else None
 
 
@@ -140,9 +206,15 @@ def register(app):
     def _guard():
         g.session = None
         g.via_token = False
+        mode = auth.mode()
+        if mode == "none" and request.path != "/api/health":
+            # request.host is empty for a name with characters Werkzeug
+            # rejects (an underscore), so fall back to what was sent.
+            name = _hostname(request.host or request.environ.get("HTTP_HOST", ""))
+            if not _host_allowed(name):
+                return _wrong_host(name)
         if request.method in _UNSAFE and not _same_site():
             return jsonify({"error": "cross-site request refused"}), 403
-        mode = auth.mode()
         g.session = _session() if mode != "none" or request.path.startswith("/api/auth/") else None
         if mode == "none" or _open_route(request.path) or g.session:
             return None
@@ -165,5 +237,10 @@ def register(app):
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
+        # /art has already set a stricter one of its own.
+        if resp.mimetype == "text/html":
+            resp.headers.setdefault("Content-Security-Policy", _CSP)
+        if request.is_secure:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         return resp
 

@@ -119,3 +119,117 @@ def test_token_sign_in(client, monkeypatch):
 
 def test_open_without_token(client):
     assert client.get("/api/nav").status_code == 200
+
+
+# --- response headers ---------------------------------------------------------
+
+def _directives(resp):
+    parts = (p.strip().split(" ", 1) for p in resp.headers["Content-Security-Policy"].split(";"))
+    return {p[0]: p[1] if len(p) > 1 else "" for p in parts if p[0]}
+
+
+def test_html_has_a_content_security_policy(client):
+    resp = client.get("/no/such/api/page")
+    csp = _directives(resp)
+    assert resp.mimetype == "text/html"
+    assert csp["default-src"] == "'self'"
+    assert csp["script-src"] == "'self'"
+    assert csp["object-src"] == csp["base-uri"] == "'none'"
+    assert csp["frame-ancestors"] == "'none'" and resp.headers["X-Frame-Options"] == "DENY"
+    assert "https://www.youtube.com" in csp["frame-src"]
+
+
+def test_art_keeps_its_stricter_policy(client):
+    resp = client.get("/art", query_string={"u": "http://127.0.0.1/x.jpg"})
+    assert resp.headers["Content-Security-Policy"] == "sandbox; default-src 'none'"
+
+
+def test_hsts_only_over_https(client):
+    assert "Strict-Transport-Security" not in client.get("/api/health").headers
+    resp = client.get("/api/health", base_url="https://localhost")
+    assert resp.headers["Strict-Transport-Security"] == "max-age=31536000"
+
+
+# --- host check (no sign-in) ----------------------------------------------------
+
+def _get_as(client, host, path="/api/settings"):
+    return client.get(path, headers={"Host": host})
+
+
+@pytest.mark.parametrize("host", [
+    "localhost", "localhost:8080", "127.0.0.1:8080", "192.168.1.20", "[::1]:8080",
+    "tower", "smt_app:8080", "tower.local", "music.lan:8080", "nas.home.arpa",
+    "smt.internal", "Tower.LOCAL.",
+])
+def test_local_host_names_are_allowed(client, host):
+    assert _get_as(client, host).status_code == 200
+
+
+@pytest.mark.parametrize("host", [
+    "evil.example", "evil.example:8080", "127.0.0.1.evil.example",
+    "tower.local.evil.example", "a_b.evil.example",
+])
+def test_other_host_names_are_refused(client, host):
+    for path in ("/api/settings", "/", "/calendar/x.ics"):
+        resp = _get_as(client, host, path)
+        assert resp.status_code == 421
+        assert "SMT_ALLOWED_HOSTS" in resp.get_data(as_text=True)
+    assert _get_as(client, host, "/api/health").status_code == 200
+
+
+def test_refused_host_is_escaped(client):
+    body = _get_as(client, "<script>.evil.example").get_data(as_text=True)
+    assert "<script>" not in body
+
+
+@pytest.mark.parametrize("key", ["base_url", "app_base_url"])
+def test_configured_address_is_allowed(client, db, key):
+    db.set_setting(key, "https://Music.example.com:8443/smt")
+    assert _get_as(client, "music.example.com").status_code == 200
+    assert _get_as(client, "other.example.com").status_code == 421
+
+
+def test_allowed_hosts_variable(client, monkeypatch):
+    monkeypatch.setenv("SMT_ALLOWED_HOSTS", " music.example.com, b.example.org:8080 ")
+    assert _get_as(client, "music.example.com").status_code == 200
+    assert _get_as(client, "b.example.org").status_code == 200
+    assert _get_as(client, "evil.example").status_code == 421
+    monkeypatch.setenv("SMT_ALLOWED_HOSTS", "*")
+    assert _get_as(client, "evil.example").status_code == 200
+
+
+def test_no_host_check_with_sign_in(client, monkeypatch):
+    monkeypatch.setenv("SMT_AUTH_MODE", "local")
+    assert _get_as(client, "music.example.com", "/api/auth/state").status_code == 200
+    assert _get_as(client, "music.example.com", "/api/settings").status_code == 401
+
+
+# --- cookies and the calendar feed ----------------------------------------------
+
+def test_plain_cookie_is_ignored_over_https(client, monkeypatch):
+    from app import auth
+
+    uid = auth.create_user("owner", "correct horse battery")
+    raw = auth.create_session(uid, "password", True, "", "")
+    monkeypatch.setenv("SMT_AUTH_MODE", "local")
+    def status(cookie, base_url="http://localhost"):
+        client.delete_cookie(auth.COOKIE)
+        client.delete_cookie(auth.SECURE_COOKIE)
+        client.set_cookie(cookie, raw, secure=cookie == auth.SECURE_COOKIE)
+        return client.get("/api/settings", base_url=base_url).status_code
+
+    assert status(auth.COOKIE) == 200
+    assert status(auth.COOKIE, "https://localhost") == 401
+    assert status(auth.SECURE_COOKIE, "https://localhost") == 200
+
+
+def test_calendar_is_cached_privately(client):
+    url = client.get("/api/calendar").get_json()["url"]
+    resp = client.get(url)
+    assert resp.status_code == 200
+    assert resp.headers["Cache-Control"] == "private, max-age=1800"
+
+
+def test_non_ascii_calendar_token_is_a_404(client):
+    client.get("/api/calendar")
+    assert client.get("/calendar/%C3%A9.ics").status_code == 404
