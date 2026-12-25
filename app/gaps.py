@@ -12,8 +12,8 @@ Incomplete = an album owned with fewer tracks than the shortest official
              are read from cache only; the ones not fetched yet are queued for
              :func:`warm_tracklists`, which the scheduler runs a few at a time.
 
-The whole sweep is ~300ms over a 2500-artist library, so it runs on demand and
-is memoised briefly rather than kept in its own table.
+The sweep takes a few hundred ms over a 2500-artist library, so its answer is
+kept in the library_gaps table and rebuilt in the background when stale.
 """
 
 import json
@@ -35,15 +35,42 @@ _RANK = {name: i for i, name in enumerate(QUALITY_RANK)}
 # (cached discographies, owned albums) only move when a scan
 # or a refresh writes something, and both invalidate it explicitly.
 _TTL = 900.0
-_cache = {"at": 0.0, "rebuilding": False}
+_cache = {"rebuilding": False}
 _lock = threading.Lock()
+# One rebuild at a time, so an older answer can't be swapped in over a newer one.
+_build_lock = threading.Lock()
+
+# Counts changes to the inputs; the table records which count it was built from.
+_GENERATION_KEY = "library_gaps_generation"
+_BUILT_GENERATION_KEY = "library_gaps_built_generation"
 
 
 def invalidate():
-    """Mark the gaps table stale (call after a scan or an ownership change)."""
-    db.set_setting("library_gaps_built_at", "0")
-    with _lock:
-        _cache["at"] = 0.0
+    """Mark the gaps table stale (call after a scan or an ownership change).
+
+    The stored rows stay, and keep answering until the rebuild replaces them.
+    """
+    with db._write_lock:
+        conn = db.get_connection()
+        try:
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, '1') "
+                "ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+                (_GENERATION_KEY,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    db.invalidate_settings_cache()
+
+
+def _generation():
+    return db.get_setting(_GENERATION_KEY, "0")
+
+
+def stale():
+    """Has anything changed since the stored rows were computed?"""
+    return db.get_setting(_BUILT_GENERATION_KEY, "0") != _generation()
 
 
 def quality_rank(label):
@@ -262,15 +289,22 @@ def _rows_for(artist, items, owned_by_key, owned_by_mbid,
                 ))
 
 
+# Rows are collected here, private to the rebuild's connection, before the swap.
+_BUILD_TABLE = (
+    "CREATE TEMP TABLE gaps_build AS SELECT * FROM library_gaps WHERE 0",
+    "CREATE UNIQUE INDEX temp.gaps_build_key "
+    "ON gaps_build (kind, artist_key, title_key)",
+)
+
 _INSERT = (
-    "INSERT INTO library_gaps (kind, artist_key, title_key, artist_id, artist, "
+    "INSERT INTO gaps_build (kind, artist_key, title_key, artist_id, artist, "
     "title, type, release_date, mbid, owned_format, "
     "secondary, is_secondary, have_tracks, total_tracks) "
     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
     # Duplicate artist spellings collapse onto one row; the fullest copy of an
     # album is the one that says how incomplete it is.
     "ON CONFLICT(kind, artist_key, title_key) DO UPDATE SET "
-    "have_tracks = MAX(COALESCE(library_gaps.have_tracks, 0), "
+    "have_tracks = MAX(COALESCE(gaps_build.have_tracks, 0), "
     "                  COALESCE(excluded.have_tracks, 0))"
 )
 
@@ -278,60 +312,67 @@ _INSERT = (
 def rebuild():
     """Recompute the gaps table from the cached discographies.
 
-    Streams one artist at a time: the whole answer never exists in memory at
-    once, which is the difference between this and the list it replaced.
+    Rows are computed without the write lock, so other writes carry on; the
+    lock is taken only to swap them in.
     """
+    with _build_lock:
+        return _rebuild()
+
+
+def _rebuild():
     started = time.time()
-    read = db.get_connection()
+    # Read first: a change from here on may be missed, and leaves the table stale.
+    generation = _generation()
+    conn = db.get_connection()
     try:
-        owned_by_key, owned_by_mbid, *track_maps = _owned_maps(read)
+        owned_by_key, owned_by_mbid, *track_maps = _owned_maps(conn)
         tracklists = _tracklist_sizes()
         wanted = set()
         links_by_artist = db.all_album_links()
         covered_by_artist = _covered_maps() if exclusives.covered_enabled() else {}
         skipped = db.skipped_release_ids()
         counts = {"missing": 0, "incomplete": 0}
+        for statement in _BUILD_TABLE:
+            conn.execute(statement)
         # Iterated, not fetchall()'d: the discographies are ~85MB of JSON and
         # only one artist's worth needs to be in memory at a time.
-        cursor = read.execute(
+        cursor = conn.execute(
             "SELECT a.id, a.name, a.monitor_types, j.payload "
             "FROM artists a JOIN json_cache j ON j.cache_key = 'disco:' || a.mbid "
             "WHERE a.ignored = 0 AND a.track_count > 0"
         )
-        with db._write_lock:
-            conn = db.get_connection()
+        batch = []
+        for artist in cursor:
+            # A compilation credit has no discography worth chasing.
+            if db.is_non_artist(artist["name"]):
+                continue
             try:
-                conn.execute("DELETE FROM library_gaps")
-                batch = []
-                for artist in cursor:
-                    # A compilation credit has no discography worth chasing.
-                    if db.is_non_artist(artist["name"]):
-                        continue
-                    try:
-                        items = json.loads(artist["payload"])
-                    except (TypeError, ValueError):
-                        continue
-                    for kind, row in _rows_for(artist, items, owned_by_key,
-                                               owned_by_mbid,
-                                               covered_by_artist, links_by_artist,
-                                               track_maps, tracklists, wanted,
-                                               skipped):
-                        counts[kind] += 1
-                        batch.append(row)
-                    if len(batch) >= 5000:
-                        conn.executemany(_INSERT, batch)
-                        batch.clear()
-                if batch:
-                    conn.executemany(_INSERT, batch)
-                conn.commit()
-            finally:
-                conn.close()
+                items = json.loads(artist["payload"])
+            except (TypeError, ValueError):
+                continue
+            for kind, row in _rows_for(artist, items, owned_by_key,
+                                       owned_by_mbid,
+                                       covered_by_artist, links_by_artist,
+                                       track_maps, tracklists, wanted,
+                                       skipped):
+                counts[kind] += 1
+                batch.append(row)
+            if len(batch) >= 5000:
+                conn.executemany(_INSERT, batch)
+                batch.clear()
+        if batch:
+            conn.executemany(_INSERT, batch)
+        # Ends the read snapshot, so the swap starts from the current database.
+        conn.commit()
+        with db._write_lock:
+            conn.execute("DELETE FROM library_gaps")
+            conn.execute("INSERT INTO library_gaps SELECT * FROM gaps_build")
+            conn.commit()
     finally:
-        read.close()
+        conn.close()
     db.set_json_cache(_WANTED_KEY, {"mbids": sorted(wanted)})
-    db.set_setting("library_gaps_built_at", repr(time.time()))
-    with _lock:
-        _cache["at"] = time.time()
+    db.set_settings({"library_gaps_built_at": repr(time.time()),
+                     _BUILT_GENERATION_KEY: generation})
     return {"missing": counts["missing"], "incomplete": counts["incomplete"],
             "seconds": round(time.time() - started, 1)}
 
@@ -359,13 +400,18 @@ def rebuild_async(force=False):
     with _lock:
         if _cache["rebuilding"]:
             return False
-        if not force and built_at() and (time.time() - built_at()) <= _TTL:
+        if (not force and not stale() and built_at()
+                and (time.time() - built_at()) <= _TTL):
             return False
         _cache["rebuilding"] = True
 
     def worker():
         try:
             rebuild()
+            # Changed while it ran: go once more. Anything later than that is
+            # picked up by the next request.
+            if stale():
+                rebuild()
         except Exception:  # noqa: BLE001 - a bad rebuild must not kill the thread
             caught("a bad rebuild must not kill the thread")
             pass
@@ -378,30 +424,36 @@ def rebuild_async(force=False):
 
 
 def ensure_fresh(refresh=False):
-    """Start a rebuild when asked, or when the table is stale/never built.
+    """Start a rebuild when asked, or when the table is stale. The stored rows
+    answer meanwhile.
 
-    The very first build is synchronous: there is nothing to show yet, and an
-    empty page would read as "nothing is missing".
+    Only a table that was never built makes the caller wait: there is nothing
+    to show yet, and an empty page would read as "nothing is missing".
     """
-    if built_at() == 0 and not rebuilding():
-        return rebuild()
+    if built_at() == 0:
+        with _build_lock:
+            # A rebuild we waited for may have done it.
+            return _rebuild() if built_at() == 0 else None
     rebuild_async(force=refresh)
     return None
 
 
+def _count(conn, kind, where=(), params=()):
+    """Rows of one kind, narrowed by *where*. Every count shown comes from here."""
+    clause = " AND ".join(["kind = ?", *where])
+    return conn.execute(
+        f"SELECT COUNT(*) c FROM library_gaps WHERE {clause}", [kind, *params]
+    ).fetchone()["c"]
+
+
 def counts():
-    """How many gaps of each kind are on hand."""
+    """How many gaps of each kind are on hand, before any filter."""
     conn = db.get_connection()
     try:
-        rows = conn.execute(
-            "SELECT kind, COUNT(*) c FROM library_gaps GROUP BY kind"
-        ).fetchall()
+        by_kind = {kind: _count(conn, kind) for kind in ("missing", "incomplete")}
     finally:
         conn.close()
-    by_kind = {r["kind"]: r["c"] for r in rows}
-    return {"missing": by_kind.get("missing", 0),
-            "incomplete": by_kind.get("incomplete", 0),
-            "computed_at": built_at()}
+    return {**by_kind, "computed_at": built_at()}
 
 
 _SORTS = {
@@ -427,10 +479,14 @@ def is_secondary(types):
 
 def filtered(kind, q="", types=(), sort="artist",
              limit=100, offset=0, refresh=False, include_secondary=False):
-    """One page of the gaps table, with the filters the UI offers applied."""
+    """One page of the gaps table, with the filters the UI offers applied.
+
+    Returns (rows, how many match the filters, how many there are without any).
+    """
     ensure_fresh(refresh)
-    where = ["kind = ?"]
-    params = ["incomplete" if kind == "incomplete" else "missing"]
+    kind = "incomplete" if kind == "incomplete" else "missing"
+    where = []
+    params = []
     if q and q.strip():
         # % and _ are wildcards to SQLite; someone searching for "100%" means
         # the characters, so they're escaped rather than honoured.
@@ -444,16 +500,15 @@ def filtered(kind, q="", types=(), sort="artist",
         # Anything tagged compilation / live / remix is an old record wearing a
         # new release-group, so it's hidden unless asked for.
         where.append("is_secondary = 0")
-    clause = " AND ".join(where)
+    clause = " AND ".join(["kind = ?", *where])
     order = _SORTS.get(sort, _SORTS["artist"])
     conn = db.get_connection()
     try:
-        total = conn.execute(
-            f"SELECT COUNT(*) c FROM library_gaps WHERE {clause}", params
-        ).fetchone()["c"]
+        matching = _count(conn, kind, where, params)
+        total = _count(conn, kind)
         rows = conn.execute(
             f"SELECT * FROM library_gaps WHERE {clause} ORDER BY {order} "
-            "LIMIT ? OFFSET ?", params + [limit, offset]
+            "LIMIT ? OFFSET ?", [kind, *params, limit, offset]
         ).fetchall()
     finally:
         conn.close()
@@ -476,4 +531,4 @@ def filtered(kind, q="", types=(), sort="artist",
             **({"have_tracks": r["have_tracks"], "total_tracks": r["total_tracks"]}
                if r["total_tracks"] else {}),
         })
-    return out, total
+    return out, matching, total

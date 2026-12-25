@@ -7,7 +7,7 @@ import zipfile
 
 import pytest
 
-from app import artwork, dbhealth
+from app import artwork, dbhealth, gaps
 
 ART = "a" * 40
 TABLES = ("artists", "releases", "album_links", "owned_albums",
@@ -247,4 +247,4 @@ def test_no_copy_no_import(client, db, library, monkeypatch):
 def test_every_section_invalidates_gaps(client, db):
     db.set_setting("library_gaps_built_at", "5")
     assert _post(client, _zip({f"artwork/{ART}": b"img"})).status_code == 200
-    assert db.get_setting("library_gaps_built_at") == "0"
+    assert gaps.stale()

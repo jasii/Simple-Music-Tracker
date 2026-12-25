@@ -367,6 +367,8 @@ def api_track_by_name():
             conn.close()
 
     if state != "none":
+        if not created:
+            gaps.invalidate()  # following un-ignores
         tracker.enqueue_artist(artist_id)
     else:
         _purge_on_unfollow([artist_id])

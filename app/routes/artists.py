@@ -11,6 +11,7 @@ from flask import (
 
 from .. import (
     db,
+    gaps,
     lastfm,
     maintenance,
     metadata,
@@ -336,6 +337,9 @@ def api_set_subscription(artist_id):
         if cur.rowcount == 0:
             return jsonify({"error": "artist not found"}), 404
 
+    if state != "none":
+        gaps.invalidate()  # following un-ignores
+
     # Newly following an artist? Kick off a metadata fetch in the background.
     if state in ("subscribed", "notify"):
         tracker.enqueue_artist(artist_id)
@@ -386,6 +390,7 @@ def api_set_monitor_types(artist_id):
         if cur.rowcount == 0:
             return jsonify({"error": "artist not found"}), 404
 
+    gaps.invalidate()
     tracker.enqueue_artist(artist_id)
     return jsonify({"id": artist_id, "monitor_types": kept})
 
@@ -517,6 +522,9 @@ def api_bulk_subscription():
         finally:
             conn.close()
 
+    if state != "none":
+        gaps.invalidate()  # following un-ignores
+
     if state in ("subscribed", "notify"):
         for artist_id in ids:
             tracker.enqueue_artist(artist_id)
@@ -548,6 +556,7 @@ def api_set_ignore(artist_id):
         if cur.rowcount == 0:
             return jsonify({"error": "artist not found"}), 404
 
+    gaps.invalidate()
     return jsonify({"id": artist_id, "ignored": bool(ignored)})
 
 
@@ -571,6 +580,7 @@ def api_bulk_ignore():
             conn.commit()
         finally:
             conn.close()
+    gaps.invalidate()
     return jsonify({"updated": len(ids), "ignored": bool(ignored)})
 
 

@@ -103,7 +103,7 @@ export default function Missing() {
   }
 
   const rows = data?.rows ?? [];
-  const total = data?.total ?? 0;
+  const total = data?.filtered ?? 0;
   const pages = Math.ceil(total / PAGE);
   const shownFrom = total === 0 ? 0 : page * PAGE + 1;
   const shownTo = Math.min(total, (page + 1) * PAGE);

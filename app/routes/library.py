@@ -38,7 +38,7 @@ def _library_page(kind):
         offset = max(int(args.get("offset", 0)), 0)
     except ValueError:
         offset = 0
-    rows, total = gaps.filtered(
+    rows, matching, total = gaps.filtered(
         kind,
         q=args.get("q", ""),
         types=types,
@@ -52,6 +52,7 @@ def _library_page(kind):
     return jsonify({
         "rows": rows,
         "total": total,
+        "filtered": matching,
         "missing_total": totals["missing"],
         "incomplete_total": totals["incomplete"],
         "computed_at": totals["computed_at"],

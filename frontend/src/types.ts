@@ -446,7 +446,9 @@ export interface LibraryGap {
 
 export interface LibraryGapsResponse {
   rows: LibraryGap[];
+  // All rows of this kind, and how many of them match the filters.
   total: number;
+  filtered: number;
   missing_total: number;
   incomplete_total?: number;
   computed_at: number;

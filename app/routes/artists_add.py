@@ -254,6 +254,8 @@ def api_add_artist():
         finally:
             conn.close()
 
+    if status == "followed_again":
+        gaps.invalidate()  # following un-ignores
     tracker.enqueue_artist(artist_id)
     return jsonify(
         {
