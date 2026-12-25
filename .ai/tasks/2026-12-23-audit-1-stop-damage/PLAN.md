@@ -33,17 +33,17 @@ A full audit of the app (usability, security, bugs, performance) was done on 202
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| s1 | Metadata order 500 and JSON error handling | `app/routes/library.py`, `app/main.py` | - | building | audit1-s1 |
-| s2 | Database health check, self-repair, daily snapshots | `app/dbhealth.py` (new), `app/db.py`, `app/scheduler.py`, `app/routes/settings.py`, `SystemSection.tsx` | - | building | audit1-s2 |
+| s1 | Metadata order 500 and JSON error handling | `app/routes/library.py`, `app/main.py` | - | built | audit1-s1 |
+| s2 | Database health check, self-repair, daily snapshots | `app/dbhealth.py` (new), `app/db.py`, `app/scheduler.py`, `app/routes/settings.py`, `SystemSection.tsx` | - | built | audit1-s2 |
 | s3 | Safe backup restore | `app/db.py` (export/import), `app/routes/backup.py` | s2 | todo | |
 | s4 | Library replace and scan scheduling | `app/db.py` (`replace_library_owned`), `app/scans.py`, `app/plugins/library/` | s2 | todo | |
-| s5 | Artwork: no false misses, no active content | `app/netguard.py`, `app/artwork.py`, `app/artcache.py`, `/art` in `app/routes/media.py` | - | building | audit1-s5 |
-| s6 | Discover re-scrape loop and "feat." regex | `app/plugins/discovery/common.py`, `app/exclusives.py`, one line in `ArtistDetail.tsx` | - | todo | |
-| s7 | Notification bodies and secret redaction | `app/webhooks.py`, `app/plugins/notifier/`, `app/redact.py` (new), `app/secrets_policy.py`, `app/log.py`, `app/lastfm.py` | - | todo | |
+| s5 | Artwork: no false misses, no active content | `app/netguard.py`, `app/artwork.py`, `app/artcache.py`, `/art` in `app/routes/media.py` | - | built | audit1-s5 |
+| s6 | Discover re-scrape loop and "feat." regex | `app/plugins/discovery/common.py`, `app/exclusives.py`, one line in `ArtistDetail.tsx` | - | building | audit1-s6 |
+| s7 | Notification bodies and secret redaction | `app/webhooks.py`, `app/plugins/notifier/`, `app/redact.py` (new), `app/secrets_policy.py`, `app/log.py`, `app/lastfm.py` | - | building | audit1-s7 |
 | s8 | Outgoing requests from user-supplied URLs | `app/trackvideo.py`, `app/savedaudio.py`, `app/plugins/search/__init__.py`, `/api/track-source` in `app/routes/media.py` | s5 | todo | |
 | s9 | CSP, HSTS, Host check, private caching | `app/access.py`, `app/main.py`, `frontend/index.html` | s1, s5 | todo | |
 | s10 | Sign-in guess limiter | `app/auth.py`, `app/access.py` | s9 | todo | |
-| s11 | Vite upgrade, Docker context, CI gate, health check | `frontend/package*.json`, `frontend/vite.config.ts`, `.dockerignore`, `Dockerfile`, `.github/workflows/docker-publish.yml` | - | todo | |
+| s11 | Vite upgrade, Docker context, CI gate, health check | `frontend/package*.json`, `frontend/vite.config.ts`, `.dockerignore`, `Dockerfile`, `.github/workflows/docker-publish.yml` | - | building | audit1-s11 |
 
 ## Rules for every builder
 
@@ -113,7 +113,7 @@ Read this section, then only your own step below.
 1. Split into *validate* and *apply*. Validation parses every requested section and raises `ValueError` before any write. When artists are requested, `artists` must be a non-empty list of objects with a name. Ids must be unique integers and each release must point at an artist in the file.
 2. Export `album_links`, `owned_albums`, `artist_library_stats` and `artist_folders` in `artists.json`, plus the missing columns. Derive columns from `PRAGMA table_info` minus a short explicit exclude list, so new columns are never forgotten again. Old backups without the new keys must still import.
 3. Apply artists, releases, lists and settings in one transaction, rolled back on any error. Clear the tables without a foreign key in that transaction. When an old backup lacks `owned_albums`, clear it and tell the user to scan again.
-4. Call `dbhealth.snapshot()` (from s2) before applying. If it fails, stop and say why.
+4. Call `dbhealth.snapshot()` (from s2) before applying. If it fails, stop and say why. As built, `snapshot()` overwrites that day's file, returns `None` when snapshots are off and raises `dbhealth.SnapshotError`. The pre-import copy needs its own timestamped name (`tracker-before-import-<timestamp>.db`), is taken even when daily snapshots are off, and the newest 2 are kept, so a second import on the same day cannot destroy the copy from before the first.
 5. Only accept settings keys that `_writable_settings()` in `routes/settings.py` allows, plus the secret keys a backup legitimately carries. Move that function to a shared module if the import would be circular. Report skipped keys by name.
 6. Zip handling: open from `f.stream` (Werkzeug already spools to disk) instead of `f.read()`. Refuse when the sum of `ZipInfo.file_size` is over 4 GB or one JSON member is over 256 MB, and count bytes while copying since the header can lie. Artwork names must match `^[0-9a-f]{40}(\.miss)?$` (check `artwork._key` and `_miss_path` for the real pattern). Write through a `.part` file and `os.replace`.
 7. Afterwards clear settings, joint-credit, discover and gap caches. `gaps.invalidate()` must run for every section, not only lists.
@@ -200,7 +200,7 @@ Read this section, then only your own step below.
 
 **Do**
 1. In `for_track`, use `page_url` only when it is `https`, its host is exactly `www.last.fm` or `last.fm`, it has no user info or port, and its path starts with `/music/`. Otherwise ignore it silently. Send `_fetch` through `netguard.get`, which checks each redirect.
-2. Use `netguard.get` in `savedaudio._download` and `_find_icon`. Cap the icon body at 512 KB and accept only sniffed images (`artwork.sniff` from s5, plus `.ico`: `00 00 01 00`). User-configured search sites on the LAN are allowed on purpose: keep `allow_private=True` for the *configured* host only, never for links found inside a page.
+2. Use `netguard.get` in `savedaudio._download` and `_find_icon`. Cap the icon body at 512 KB and accept only sniffed images (`artwork.sniff` from s5, which already covers `.ico`). User-configured search sites on the LAN are allowed on purpose: keep `allow_private=True` for the *configured* host only, never for links found inside a page.
 3. `if cached and cached.get("id")`.
 4. Add `re.ASCII` and anchor the pattern with `fullmatch`.
 
@@ -215,6 +215,7 @@ Read this section, then only your own step below.
    `default-src 'self'; script-src 'self' 'sha256-…'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'`.
    Match `frame-ancestors` to the present `X-Frame-Options`. Grep the frontend for `iframe_api`, `http:` media and every external origin before settling the list. Add `form-action` origins only if OIDC sign-in posts a form.
 2. `index.html` has one inline colour-mode script that must run before first paint. Move it to `frontend/public/theme.js`, loaded with a plain blocking `<script src>`, so no hash is needed. Check that there is no flash in dark mode.
+   The `/art` blueprint sets its own stricter policy: do not overwrite it.
 3. Send `Strict-Transport-Security: max-age=31536000` when `request.is_secure`. No `includeSubDomains`.
 4. Host check, only in mode `none`: allow IP literals, `localhost`, names without a dot, `*.local`, `*.lan`, `*.home.arpa`, `*.internal`, the host of the configured base URL, and names in a new `SMT_ALLOWED_HOSTS` (comma list, `*` turns the check off). Otherwise answer 421 with a plain page that names the rejected host and the variable to set. Exempt `/api/health`. Document it in the README and `docker-compose.example.yml`.
 5. `_session()`: over HTTPS read only `SECURE_COOKIE`. Existing HTTPS sessions already use it.
@@ -261,3 +262,4 @@ Each has a default, so building can start without an answer.
 
 - 2026-12-23 planning: audit finished on `cd634e2`; baseline 188 backend tests and 7 frontend tests pass, ruff, tsc and eslint clean, `pip-audit` clean.
 - 2026-12-25 14:34 building: Joseph said run everything; question defaults apply
+- 2026-12-25 14:37 built: s1, s2, s5

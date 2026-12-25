@@ -37,7 +37,7 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 | b7 | Merge, add and unfollow artists | `app/db.py`, `app/routes/artists_add.py`, `app/maintenance.py` | b2, b6 | todo | |
 | b8 | Missing-albums table | `app/gaps.py`, `app/routes/library.py` | b7 | todo | |
 | b9 | Name matching and MusicBrainz lookups | `app/names.py`, `app/album.py`, `app/musicbrainz.py`, `app/scanner.py`, `app/tracker.py` | b4, b6 | todo | |
-| b10 | Stop flags, video audio cache, small leaks | `app/prewarm.py`, `app/similar_scan.py`, `app/similar_enrich.py`, `app/videoaudio.py`, `app/savedaudio.py` | - | todo | |
+| b10 | Stop flags, video audio cache, small leaks | `app/metascan.py`, `app/prewarm.py`, `app/similar_scan.py`, `app/similar_enrich.py`, `app/videoaudio.py`, `app/savedaudio.py` | - | todo | |
 | b11 | Request waiting time and Discover cost | `app/ratelimit.py`, `app/discover_feed.py`, `app/routes/discover.py`, `app/maintenance.py` | b3, b7 | todo | |
 | b12 | One app address, password check, dead setting | `app/routes/settings.py`, `app/routes/auth.py`, `app/routes/backup.py`, `app/db.py`, `app/digest.py`, `app/oidc.py`, `SecuritySection.tsx`, `NotificationsSection.tsx`, `SystemSection.tsx` | b7 | todo | |
 
@@ -209,7 +209,10 @@ Read this section, then only your own step below.
 2. `videoaudio.audio_url` (71) stores failures but never uses them, so a dead video is looked up on every play. `fetch_file` (164) has no failure memory, no socket timeout and no size limit.
 3. `videoaudio._locks` and `artwork`'s lock table grow for ever. `savedaudio.save_async` can start any number of threads.
 
+4. `metascan._run` treats `artwork.usable() == False` as "needs an image". That value also covers a temporary failure, so a good artist photo can be replaced.
+
 **Do**
+0. In `metascan`, look for a new image only after a confirmed miss (`artwork.negative_cached`, or the way `artcache._repair` decides since phase 1).
 1. Give each job a `threading.Event` for stop, created in `start()` under the lock together with `running=True`. `_run` only reads it and resets `running` in `finally`. Share it as a small helper class in a new `app/jobs.py`.
 2. Use stored failures for 6 hours. Do not store timeouts. Pass yt-dlp `socket_timeout: 15` and `max_filesize` of 30 MB, checking the option names against the installed version.
 3. Use a fixed set of 64 locks chosen by hash. Run saves in a `ThreadPoolExecutor(max_workers=2)`, skipping ids already queued.
