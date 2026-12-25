@@ -1,6 +1,6 @@
 # Audit phase 1: stop data loss, broken pages and security holes
 
-Task id: 2026-12-23-audit-1-stop-damage · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: qa
+Task id: 2026-12-23-audit-1-stop-damage · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: shipped
 
 ## Goal
 
@@ -8,26 +8,26 @@ A full audit of the app (usability, security, bugs, performance) was done on 202
 
 ## Acceptance criteria
 
-- [ ] `GET` and `POST /api/metadata/order` answer 200, and a saved order is returned by the next `GET`.
-- [ ] A JSON body that is not an object (for example `[]` sent to the login endpoint) answers 400 JSON, and an unknown `/api/...` path answers 404 JSON.
-- [ ] Started on a database whose `json_cache` table is damaged, the app repairs that table, keeps every other table's rows, and says so in Settings > System.
-- [ ] A dated snapshot of the database is written once a day, passes `PRAGMA integrity_check`, and old ones are pruned to the configured count.
-- [ ] Importing a backup with missing, empty or malformed `artists` changes nothing and answers 400.
-- [ ] Export then import of a full backup gives back the same artists, releases, genres, locked images, album links and owned albums.
-- [ ] A full library scan that returns zero albums for a source that had some leaves the stored data alone and reports an error.
-- [ ] A DNS failure while fetching a cover does not create a `.miss` marker, and the cover loads once DNS works again.
-- [ ] `/art` never answers with `image/svg+xml` or `text/html`, whatever the upstream sends.
-- [ ] A Discover source that returns nothing keeps its previous rows and is not scraped again within the retry interval.
-- [ ] `exclusives._track_key("Left Behind")` keeps the whole title, and "Song (feat. X)" still reduces to "Song".
-- [ ] A release title containing `"` or a newline produces valid JSON in the default webhook body.
-- [ ] An ntfy notification titled "夜に駆ける" is sent without an exception.
-- [ ] No API response or log line contains a webhook URL's secret part, a Last.fm API key, a Gotify token or Subsonic credentials.
-- [ ] `/api/track-source?url=http://127.0.0.1:1/` makes no outgoing request.
-- [ ] Every HTML response carries a Content-Security-Policy with no `unsafe-inline` for scripts, and the app (colour mode, YouTube playback, covers) works under it with no console violations.
-- [ ] Repeated wrong passwords from one address do not lock the owner out from a different address, and a valid API token keeps working while its address is limited.
-- [ ] `npm audit` reports no critical or high advisories.
-- [ ] The GitHub image is only published after tests pass on Python 3.11.
-- [ ] The full test suites, `ruff check app tests`, `npx tsc -b` and `npm run lint` pass.
+- [x] `GET` and `POST /api/metadata/order` answer 200, and a saved order is returned by the next `GET`.
+- [x] A JSON body that is not an object (for example `[]` sent to the login endpoint) answers 400 JSON, and an unknown `/api/...` path answers 404 JSON.
+- [x] Started on a database whose `json_cache` table is damaged, the app repairs that table, keeps every other table's rows, and says so in Settings > System.
+- [x] A dated snapshot of the database is written once a day, passes `PRAGMA integrity_check`, and old ones are pruned to the configured count.
+- [x] Importing a backup with missing, empty or malformed `artists` changes nothing and answers 400.
+- [x] Export then import of a full backup gives back the same artists, releases, genres, locked images, album links and owned albums.
+- [x] A full library scan that returns zero albums for a source that had some leaves the stored data alone and reports an error.
+- [x] A DNS failure while fetching a cover does not create a `.miss` marker, and the cover loads once DNS works again.
+- [x] `/art` never answers with `image/svg+xml` or `text/html`, whatever the upstream sends.
+- [x] A Discover source that returns nothing keeps its previous rows and is not scraped again within the retry interval.
+- [x] `exclusives._track_key("Left Behind")` keeps the whole title, and "Song (feat. X)" still reduces to "Song".
+- [x] A release title containing `"` or a newline produces valid JSON in the default webhook body.
+- [x] An ntfy notification titled "夜に駆ける" is sent without an exception.
+- [x] No API response or log line contains a webhook URL's secret part, a Last.fm API key, a Gotify token or Subsonic credentials.
+- [x] `/api/track-source?url=http://127.0.0.1:1/` makes no outgoing request.
+- [x] Every HTML response carries a Content-Security-Policy with no `unsafe-inline` for scripts, and the app (colour mode, YouTube playback, covers) works under it with no console violations.
+- [x] Repeated wrong passwords from one address do not lock the owner out from a different address, and a valid API token keeps working while its address is limited.
+- [x] `npm audit` reports no critical or high advisories.
+- [x] The GitHub image is only published after tests pass on Python 3.11.
+- [x] The full test suites, `ruff check app tests`, `npx tsc -b` and `npm run lint` pass.
 
 ## Steps
 
@@ -268,3 +268,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 14:40 merged: s1, s5; s2 returned once (snapshot must pass integrity_check)
 - 2026-12-25 15:21 merged: s2, s6, s7, s8, s9, s11
 - 2026-12-25 15:28 merged: s3, s4, s10; a short SMT_AUTH_TOKEN stays behind the limiter; discover_cache is kept on restore on purpose
+- 2026-12-25 15:33 QA pass 20/20; pushed
