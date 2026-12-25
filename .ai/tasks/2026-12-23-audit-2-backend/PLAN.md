@@ -30,11 +30,11 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 |----|------|-------------|------------|--------|--------|
 | b1 | Cache races and missing indexes | `app/db.py`, `app/auth.py` | - | merged | audit2-b1 |
 | b2 | Partial release dates | `app/dates.py` (new), `app/upcoming.py`, `app/tracker.py`, `app/calendar_feed.py`, `app/grabber.py`, `app/db.py` | b1 | merged | audit2-b2 |
-| b3 | Scheduler and Wanted retries | `app/scheduler.py`, `app/wishlist.py`, `app/discover_feed.py` | b2 | building | audit2-b3 |
+| b3 | Scheduler and Wanted retries | `app/scheduler.py`, `app/wishlist.py`, `app/discover_feed.py` | b2 | checking | audit2-b3 |
 | b4 | Notifications and automatic grabs | `app/tracker.py`, `app/grabber.py`, `app/plugins/notifier/__init__.py` | b3 | todo | |
 | b5 | Download jobs and slskd | `app/downloads.py`, `app/plugins/downloader/slskd.py` | - | merged | audit2-b5 |
 | b6 | Library scanner | `app/scanner.py`, `app/scans.py` | - | merged | audit2-b6 |
-| b7 | Merge, add and unfollow artists | `app/db.py`, `app/routes/artists_add.py`, `app/maintenance.py` | b2, b6 | building | audit2-b7 |
+| b7 | Merge, add and unfollow artists | `app/db.py`, `app/routes/artists_add.py`, `app/maintenance.py` | b2, b6 | checking | audit2-b7 |
 | b8 | Missing-albums table | `app/gaps.py`, `app/routes/library.py` | b7 | todo | |
 | b9 | Name matching and MusicBrainz lookups | `app/names.py`, `app/album.py`, `app/musicbrainz.py`, `app/scanner.py`, `app/tracker.py` | b4, b6 | todo | |
 | b10 | Stop flags, video audio cache, small leaks | `app/metascan.py`, `app/prewarm.py`, `app/similar_scan.py`, `app/similar_enrich.py`, `app/videoaudio.py`, `app/savedaudio.py` | - | merged | audit2-b10 |
@@ -204,6 +204,8 @@ Read this section, then only your own step below.
 
 **Also** (found in b2): the "recent" cutoff in `musicbrainz.find_upcoming` still treats a partial date such as `2027` as the first day, so a refresh can drop it. Use the end of the period from `app/dates.py`.
 
+**Also** (found in b7): `routes/albums.py` and the Discover and similar-artist lookups match `sort_name` only, so the name of a merged artist shows as "not in library" there. Use the alias lookup b7 added in `db.py`.
+
 **Tests**: a matching table in Latin, Japanese, Cyrillic, Greek, "Björk"/"Bjork", "!!!" and "+/-"; score cases; a 503 is not cached; "One" does not match "Someone"; a removed release goes only after a complete fetch.
 
 ### b10. Stop flags, video audio cache, small leaks
@@ -273,3 +275,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 15:40 b1, b5, b6 merged. b5 checker failure waived: slskd._lock exists only to run Soulseek searches one at a time, as its docstring says, and nothing else waits on it. b2, b10 building
 - 2026-12-25 15:42 b2, b10 built; checkers running. Follow-ups from b2, b6 and b10 added to b9, b11, f7 and f11
 - 2026-12-25 15:43 b2, b10 merged. b2 checker failure waived and the criterion clarified: the discovery notification announces future releases on purpose, whatever their date precision. b3, b7 building
+- 2026-12-25 15:46 b3, b7 built; checkers running. Follow-ups added to b9, f4 and f8

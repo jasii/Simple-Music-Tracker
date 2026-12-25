@@ -125,6 +125,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 7. Drop "All" from the page sizes and add 200. Treat a stored "All" as 200.
 8. `MergeSelected`: set the default choice when the dialog opens or the selected ids change, not when row data refreshes. The confirm text names both artists and says it cannot be undone.
 
+**Also** (from phase 2, b7): `POST /api/artists/add` now answers with `status`: `new`, `followed_again` or `already`. Say "You already follow X" for `already` instead of "Now following".
+
 **Tests**: a failed follow rolls back; polling goes on after one failure and stops on unmount; a refetch while the merge dialog is open keeps the choice.
 
 ### f5. Artist page
@@ -177,6 +179,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 4. "Grab" in rows is `outline`. Type badges use normal case ("Album").
 5. `PageState` for Missing, Wanted, downloads and artwork review. Active rows use `bg-brand-muted` with a brand marker. Replace the shadow at `WantedList.tsx:101`. Show why a Wanted item failed when the API gives a reason.
 6. Label the filter inputs. Use `optimistic` for removing from Wanted, with undo.
+
+**Also** (from phase 2, b3): Wanted rows now carry `attempts`, `next_attempt_at` and `last_error`. Show the reason and the next try on a row whose notification failed, and add the fields to `types.ts`.
 
 **Tests**: the tab survives reload and Back; a failed load does not say "nothing missing"; clear filters.
 
