@@ -171,6 +171,14 @@ CREATE TABLE IF NOT EXISTS discover_history (
     PRIMARY KEY (source, item_key)
 );
 
+-- Bumped by triggers (see _feed_triggers) when something the merged Discover
+-- feed is built from changes, so its cached copy knows to be rebuilt.
+CREATE TABLE IF NOT EXISTS feed_generation (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    n  INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO feed_generation (id, n) VALUES (1, 0);
+
 -- Artists/albums the user never wants on the Discover page. album = '' hides
 -- the whole artist; otherwise just that one release. Matched case-insensitively
 -- against incoming discover items.
@@ -591,6 +599,7 @@ DEFAULT_SETTINGS = {
     "prefer_album_artist": "true",          # use the album-artist tag before the track artist
     "hide_page_descriptions": "false",      # hide the muted intro text on list pages
     "cache_images": "true",                 # save album art / artist images to disk
+    "art_cache_max_mb": "2048",             # least recently used images go past this; 0 = no limit
     "purge_cache_on_unfollow": "true",      # auto-delete an artist's cache when unfollowed
     # Notifiers (app/plugins/notifier). Each also stores one flag per event,
     # "<prefix>_<event>", written by the settings UI as it's toggled.
@@ -802,6 +811,90 @@ def _migrate(conn):
     _merge_app_address(conn)
     # Stored and validated, never read: the menu order decides the first page.
     conn.execute("DELETE FROM settings WHERE key = 'home_page'")
+    _key_discover_history(conn)
+    _feed_triggers(conn)
+
+
+def _key_discover_history(conn):
+    """Store each history row's artist and album, so "first seen" is read from
+    an index rather than by parsing every row's JSON."""
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(discover_history)")}
+    for col in ("artist_key", "album_key"):
+        if col not in have:
+            conn.execute(f"ALTER TABLE discover_history ADD COLUMN {col} TEXT")
+    rows = conn.execute(
+        "SELECT rowid AS id, payload FROM discover_history WHERE artist_key IS NULL").fetchall()
+    for row in rows:
+        try:
+            item = json.loads(row["payload"])
+            keys = _seen_keys(item)
+        except (TypeError, ValueError, AttributeError):
+            keys = ("", "")
+        conn.execute(
+            "UPDATE discover_history SET artist_key = ?, album_key = ? WHERE rowid = ?",
+            (*keys, row["id"]))
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_discover_history_seen "
+        "ON discover_history (artist_key, album_key, first_seen)")
+
+
+def _seen_keys(item):
+    return ((item.get("artist") or "").strip().lower(),
+            (item.get("album") or "").strip().lower())
+
+
+# (table, columns whose update matters or None, condition on the row or None)
+_FEED_SOURCES = (
+    ("artists", "name, sort_name, subscription, ignored, genres, track_count", None),
+    ("artist_aliases", None, None),
+    ("owned_albums", "artist_id, album_key, rg_mbid", None),
+    ("wishlist", "artist, album", None),
+    ("discover_ignores", None, None),
+    ("heard_releases", "artist, album", None),
+    ("similar_artists", None, None),
+    ("discover_cache", None, None),
+    ("discover_history", None, None),
+    # The cached answers the feed reads: genres, critic scores, play counts.
+    ("json_cache", None,
+     "{row}.cache_key >= 'simartinfo:' AND {row}.cache_key < 'simartinfo;' "
+     "OR {row}.cache_key = 'critics:metacritic' "
+     "OR {row}.cache_key >= 'lbuser:top:' AND {row}.cache_key < 'lbuser:top;' "
+     "OR {row}.cache_key >= 'lfuser:top:' AND {row}.cache_key < 'lfuser:top;'"),
+)
+
+
+def _feed_triggers(conn):
+    """Count the changes the cached Discover feed depends on. Triggers, so no
+    writer has to remember to say so."""
+    for table, columns, condition in _FEED_SOURCES:
+        for event, row in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")):
+            of = f" OF {columns}" if columns and event == "UPDATE" else ""
+            when = f" WHEN {condition.format(row=row)}" if condition else ""
+            conn.execute(
+                f"CREATE TRIGGER IF NOT EXISTS feed_{table}_{event.lower()} "
+                f"AFTER {event}{of} ON {table}{when} "
+                "BEGIN UPDATE feed_generation SET n = n + 1; END")
+
+
+def feed_generation():
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT n FROM feed_generation").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def discover_cache_stamps():
+    """{source: (fetched_at, number of items)} without reading the items."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT source, fetched_at, CASE WHEN json_valid(payload) "
+            "THEN json_array_length(payload) END AS n FROM discover_cache").fetchall()
+    finally:
+        conn.close()
+    return {r["source"]: (None, 0) if r["n"] is None else (r["fetched_at"], r["n"])
+            for r in rows}
 
 
 def _merge_app_address(conn):
@@ -1160,12 +1253,14 @@ def set_discover_cache(source, items):
                     continue
                 conn.execute(
                     "INSERT INTO discover_history "
-                    "(source, item_key, release_date, first_seen, last_seen, payload) "
-                    "VALUES (?, ?, ?, ?, ?, ?) "
+                    "(source, item_key, release_date, first_seen, last_seen, payload, "
+                    "artist_key, album_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(source, item_key) DO UPDATE SET "
                     "release_date = excluded.release_date, "
-                    "last_seen = excluded.last_seen, payload = excluded.payload",
-                    (source, key, it.get("normalized_date"), now, now, json.dumps(it)),
+                    "last_seen = excluded.last_seen, payload = excluded.payload, "
+                    "artist_key = excluded.artist_key, album_key = excluded.album_key",
+                    (source, key, it.get("normalized_date"), now, now, json.dumps(it),
+                     *_seen_keys(it)),
                 )
             conn.commit()
         finally:
@@ -1191,11 +1286,12 @@ def _seed_history_from_cache(conn):
                 continue
             conn.execute(
                 "INSERT INTO discover_history "
-                "(source, item_key, release_date, first_seen, last_seen, payload) "
-                "VALUES (?, ?, ?, ?, ?, ?) "
+                "(source, item_key, release_date, first_seen, last_seen, payload, "
+                "artist_key, album_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(source, item_key) DO UPDATE SET "
                 "release_date = excluded.release_date, payload = excluded.payload",
-                (row["source"], key, it.get("normalized_date"), ts, ts, json.dumps(it)),
+                (row["source"], key, it.get("normalized_date"), ts, ts, json.dumps(it),
+                 *_seen_keys(it)),
             )
 
 
@@ -1527,13 +1623,12 @@ def discover_first_seen():
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT lower(json_extract(payload, '$.artist')) AS a, "
-            "lower(json_extract(payload, '$.album')) AS b, MIN(first_seen) AS t "
-            "FROM discover_history GROUP BY a, b"
+            "SELECT artist_key AS a, album_key AS b, MIN(first_seen) AS t "
+            "FROM discover_history GROUP BY artist_key, album_key"
         ).fetchall()
     finally:
         conn.close()
-    return {((r["a"] or "").strip(), (r["b"] or "").strip()): r["t"] for r in rows}
+    return {(r["a"] or "", r["b"] or ""): r["t"] for r in rows}
 
 
 def add_discover_ignore(artist, album=None):
@@ -2755,12 +2850,12 @@ def _merge_lists(conn, lists):
     added = {}
 
     def run(name, sql, values):
-        before = conn.total_changes
+        # rowcount, not total_changes: that counts what triggers wrote too.
+        added[name] = 0
         for row in lists.get(name) or []:
             vals = values(row)
             if vals is not None:
-                conn.execute(sql, vals)
-        added[name] = conn.total_changes - before
+                added[name] += conn.execute(sql, vals).rowcount
 
     run("wishlist",
         "INSERT OR IGNORE INTO wishlist (artist, album, mbid, release_date, image, "

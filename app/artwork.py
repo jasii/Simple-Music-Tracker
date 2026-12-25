@@ -45,6 +45,19 @@ def path_for(url):
     return os.path.join(art_dir(), _key(url))
 
 
+def touch(path):
+    """Note that an image was shown, for pruning the least recently used. The
+    access time, set by hand (mounts often don't), at most daily; the modified
+    time stays the day it was saved."""
+    try:
+        stat = os.stat(path)
+        now = time.time()
+        if now - stat.st_atime > 86400:
+            os.utime(path, (now, stat.st_mtime))
+    except OSError:
+        pass
+
+
 def cached_path(url):
     """Return the on-disk path for *url* if already saved, else None."""
     if not url:

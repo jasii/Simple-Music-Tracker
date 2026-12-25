@@ -1,6 +1,7 @@
 """Artwork cache: transient failures are never misses, and /art never serves
 anything a browser would run."""
 import socket
+import threading
 
 import pytest
 import requests
@@ -185,8 +186,8 @@ def test_repair_only_after_a_confirmed_miss(upstream, monkeypatch, status, repla
     monkeypatch.setattr(artcache, "_backfill",
                         lambda conn, artist, *a, **k: asked.append(artist))
     monkeypatch.setattr(artcache, "_BATCH_PAUSE", 0)
-    monkeypatch.setitem(artcache._state, "running", True)
-    monkeypatch.setitem(artcache._state, "warmed", 0)
+    monkeypatch.setitem(artcache._job._state, "warmed", 0)
     artist = {"id": 1, "name": "A", "image_url": URL}
-    artcache._repair_failures(None, artcache._warm([(artist, URL)]), {"left": 0})
+    artcache._repair_failures(None, artcache._warm([(artist, URL)]), {"left": 0},
+                              threading.Event())
     assert asked == ([artist] if replaced else [])

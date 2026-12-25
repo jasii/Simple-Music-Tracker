@@ -25,6 +25,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 import requests
+from flask import has_request_context
 
 from . import db
 
@@ -91,8 +92,13 @@ _DEFAULT = Rule(2, 1)
 # Doubling stops here.
 _MAX_COOLDOWN = 600
 # How long a caller waits for a slot unless it says otherwise. Background jobs
-# can wait; a page that can't should pass something shorter.
+# can wait. A page can't: the server has few threads, and one stuck waiting
+# serves nobody else.
 DEFAULT_MAX_WAIT = 120
+REQUEST_MAX_WAIT = 15      # the default inside a page request
+REQUEST_WAIT_CAP = 20      # ...and the most a caller may ask for there
+# Set on helper threads a request is waiting for (see carry).
+_local = threading.local()
 
 _lock = threading.Lock()
 _buckets = {}
@@ -137,12 +143,43 @@ def _bucket(name):
     return found
 
 
-def acquire(url, max_wait=DEFAULT_MAX_WAIT):
+def _in_request():
+    return has_request_context() or getattr(_local, "in_request", False)
+
+
+def carry(fn):
+    """*fn* for another thread, still counted as part of this page request.
+
+    For work a request hands to a pool and then waits for.
+    """
+    if not _in_request():
+        return fn
+
+    def run(*args, **kwargs):
+        before = getattr(_local, "in_request", False)
+        _local.in_request = True
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _local.in_request = before
+
+    return run
+
+
+def _limit(max_wait):
+    """Seconds this caller may wait; *max_wait* None means the default."""
+    if not _in_request():
+        return DEFAULT_MAX_WAIT if max_wait is None else max_wait
+    return REQUEST_MAX_WAIT if max_wait is None else min(max_wait, REQUEST_WAIT_CAP)
+
+
+def acquire(url, max_wait=None):
     """Wait for this request's turn. Raises Throttled if that's too far off.
 
     For a caller that sends the request itself (yt-dlp, a challenge solver):
     everyone else uses :func:`request`, which calls this.
     """
+    max_wait = _limit(max_wait)
     host = _host(url)
     name, rule = _rule_for(host)
     with _lock:
@@ -210,7 +247,7 @@ def note(url, status, headers=None):
     return False
 
 
-def request(method, url, *, max_wait=DEFAULT_MAX_WAIT, send=None, **kwargs):
+def request(method, url, *, max_wait=None, send=None, **kwargs):
     """Send one request within the service's budget; a drop-in for requests.
 
     Waits for a slot (up to *max_wait* seconds, all told) and, if the service
@@ -219,7 +256,7 @@ def request(method, url, *, max_wait=DEFAULT_MAX_WAIT, send=None, **kwargs):
     callers with their own client (curl_cffi).
     """
     send = send or requests.request
-    deadline = time.time() + max_wait
+    deadline = time.time() + _limit(max_wait)
     host = _host(url)
     for _attempt in range(3):
         acquire(url, max(deadline - time.time(), 0))

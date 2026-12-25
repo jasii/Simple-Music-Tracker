@@ -101,7 +101,8 @@ def artist_info(name, max_age=db.FROM_SETTINGS):
         "bio": found.get("bio"),
         "lastfm_url": found.get("url"),
     }
-    db.set_json_cache(f"simartinfo:{name.lower()}", out)
+    if not found.get("throttled"):  # no answer yet is not a miss
+        db.set_json_cache(f"simartinfo:{name.lower()}", out)
     # Suggested artists that already have a library row (followed from here, or
     # added by name) keep the tags on the row, so they survive this cache.
     db.fill_artist_genres(name, out["genres"])

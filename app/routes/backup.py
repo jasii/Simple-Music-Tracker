@@ -149,6 +149,7 @@ def _invalidate(plan):
     grabber.invalidate_library_index()
     maintenance.invalidate_cache_stats()
     discover_feed.clear_errors()
+    discover_feed.forget_built()
     gaps.invalidate()
 
 

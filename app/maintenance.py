@@ -177,6 +177,44 @@ def clean_art():
     return freed
 
 
+def prune_art():
+    """Delete the least recently used images past art_cache_max_mb (0 = no
+    limit), never one something still shows or a new one. Returns bytes freed.
+    """
+    try:
+        limit = int(float(db.get_setting("art_cache_max_mb"))) * 1024 * 1024
+    except (TypeError, ValueError):
+        limit = 2048 * 1024 * 1024
+    if limit <= 0:
+        return 0
+    files = list(_art_files())
+    excess = sum(size for _name, _path, size in files) - limit
+    if excess <= 0:
+        return 0
+    conn = db.get_connection()
+    try:
+        orphans = _orphan_files(conn)
+    finally:
+        conn.close()
+
+    def last_used(item):
+        try:
+            stat = os.stat(item[0])
+        except OSError:
+            return 0
+        return max(stat.st_atime, stat.st_mtime)
+
+    doomed = []
+    for path, size in sorted(orphans, key=last_used):
+        if excess <= 0:
+            break
+        doomed.append((path, size))
+        excess -= size
+    freed = _remove_files(doomed)[1]
+    invalidate_cache_stats()
+    return freed
+
+
 def request_art_cleanup():
     """Run clean_art in the background, at most once an hour."""
     global _art_cleaned_at

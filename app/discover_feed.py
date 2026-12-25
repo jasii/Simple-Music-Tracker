@@ -245,6 +245,21 @@ def _group_blog_posts(rows, folded):
     return out
 
 
+# The built feed, kept until something it's made of changes: every page asks
+# for it (the unseen badge) and it takes a while to merge and rank.
+_built = {"key": None, "items": []}
+_built_lock = threading.Lock()
+# Settings that change what's in the feed or how it's ranked.
+_FEED_SETTINGS = ("discover_history_months", "discover_source", "lastfm_username",
+                  "lastfm_api_key", "listenbrainz_username")
+
+
+def forget_built():
+    """Drop the built feed (a restore replaced what it was made from)."""
+    with _built_lock:
+        _built.update(key=None, items=[])
+
+
 def discover_feed(refresh=None, kick=True):
     """(sources, items): the merged Discover feed, as the page shows it.
 
@@ -254,32 +269,54 @@ def discover_feed(refresh=None, kick=True):
     """
     refresh_all = refresh in ("all", "1")
     ttl = _discover_ttl_seconds()
-    items = []
     sources = []
+    stamps = db.discover_cache_stamps()
+    configured = []   # (key, label, fetched_at) of the sources in the feed
     for plugin in _discover_plugins():
         key = plugin.key
         entry = {"key": key, "label": plugin.display_label(), "configured": plugin.configured(),
                  "count": 0, "error": _discover_errors.get(key)}
         if entry["configured"]:
-            fetched_at, cached_items = db.get_discover_cache(key)
+            fetched_at, count = stamps.get(key, (None, 0))
             # Not stale again straight after an attempt that got nothing, or
             # each poll of the page would start another.
-            stale = ((not fetched_at) or (not cached_items) or (time.time() - fetched_at > ttl)) \
+            stale = ((not fetched_at) or (not count) or (time.time() - fetched_at > ttl)) \
                 and not recently_attempted(key)
             if kick and (refresh_all or refresh == key or stale):
                 _kick_refresh(key, plugin)
-            entry["count"] = len(cached_items)
+            entry["count"] = count
             entry["fetched_at"] = fetched_at
             entry["stale"] = stale
             entry["refreshing"] = _is_refreshing(key)
-            for it in cached_items:
-                # Normalise here too so rows cached before the schema existed
-                # (or by a sloppy plugin) still reach the merge layer consistent.
-                tagged = discovery.normalize_item(it)
-                tagged["source"] = key
-                tagged["source_label"] = plugin.label
-                items.append(tagged)
+            configured.append((key, plugin.label, fetched_at))
         sources.append(entry)
+    return sources, _feed_items(tuple(configured))
+
+
+def _feed_items(configured):
+    """The merged, ranked rows for these sources, built once per change.
+
+    Callers get their own dicts, so nothing they set sticks to the cache.
+    """
+    with _built_lock:
+        # Read before building: a change made meanwhile rebuilds next time.
+        key = (db.DB_PATH, configured, db.feed_generation(), date.today(),
+               tuple(db.get_setting(k) for k in _FEED_SETTINGS))
+        if _built["key"] != key:
+            _built.update(key=key, items=_build(configured))
+        return [dict(it) for it in _built["items"]]
+
+
+def _build(configured):
+    items = []
+    for key, label, _fetched_at in configured:
+        for it in db.get_discover_cache(key)[1]:
+            # Normalise here too so rows cached before the schema existed
+            # (or by a sloppy plugin) still reach the merge layer consistent.
+            tagged = discovery.normalize_item(it)
+            tagged["source"] = key
+            tagged["source_label"] = label
+            items.append(tagged)
 
     # Fold in previously-discovered releases from the configured sources, so the
     # past `discover_history_months` of releases stay on the page after they drop
@@ -288,7 +325,7 @@ def discover_feed(refresh=None, kick=True):
     if months:
         cutoff = _months_ago(months).isoformat()
         labels = {p.key: p.label for p in _discover_plugins()}
-        hist_sources = [s["key"] for s in sources if s["configured"]]
+        hist_sources = [key for key, _label, _fetched_at in configured]
         for raw in db.get_discover_history(hist_sources, cutoff):
             tagged = discovery.normalize_item(raw)
             src = raw.get("source")
@@ -312,4 +349,4 @@ def discover_feed(refresh=None, kick=True):
     # Rank for "For you", and flag heard / saved / new / critic score.
     foryou.annotate(items)
     items.sort(key=lambda r: r.get("normalized_date") or "9999")
-    return sources, items
+    return items

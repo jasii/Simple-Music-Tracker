@@ -15,6 +15,7 @@ from .. import (
     grabber,
     maintenance,
     musicbrainz,
+    ratelimit,
     similar,
     tracker,
 )
@@ -220,6 +221,8 @@ def api_add_artist():
     # Look up the canonical name from MusicBrainz.
     try:
         info = musicbrainz.lookup_artist(mbid)
+    except ratelimit.Throttled:
+        raise  # main answers these: busy, try again in N seconds
     except requests.RequestException:
         caught("MusicBrainz did not answer", expected=True)
         return jsonify({"error": "MusicBrainz is not answering, try again"}), 503

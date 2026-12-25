@@ -74,6 +74,7 @@ def art_proxy():
             return "", 404, {"Cache-Control": "private, max-age=86400"}
     ctype = artwork.content_type(path) if path else None
     if ctype:
+        artwork.touch(path)
         resp = send_file(path, mimetype=ctype)
         # Files are keyed by the URL's hash, so the bytes for a given /art?u=
         # never change -- safe to cache forever.

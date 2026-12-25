@@ -11,7 +11,7 @@ import time
 from datetime import date
 
 from . import (auth, critics, db, dbhealth, digest, discover_feed, downloads, gaps,
-               grabber, hype, plugins, prewarm, scans, tracker, wishlist)
+               grabber, hype, maintenance, plugins, prewarm, scans, tracker, wishlist)
 # Importing the discovery package registers its plugins with the registry.
 from .plugins import discovery as _discovery  # noqa: F401
 from .log import caught
@@ -226,6 +226,8 @@ def _compact(state):
     auth.purge_expired()
     db.compact(min_free_ratio=0.25)
     _ran("compact")
+    # Same daily pass: keep the image cache within its limit.
+    maintenance.prune_art()
 
 
 def _check_database(state):

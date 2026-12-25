@@ -21,6 +21,7 @@ from . import (
     db,
     dbhealth,
     gaps,
+    ratelimit,
     scheduler,
     setup,
     similar_enrich,
@@ -91,6 +92,16 @@ def _unhandled(exc):
     if api:
         return jsonify({"error": "internal error"}), 500
     return "Internal Server Error", 500
+
+@app.errorhandler(ratelimit.Throttled)
+def _throttled(exc):
+    """A service is busy: ask the caller to try again, rather than fail."""
+    wait = max(int(exc.wait), 1)
+    resp = jsonify({"error": f"{exc.host} is busy. Try again in {wait} seconds."})
+    resp.status_code = 503
+    resp.headers["Retry-After"] = str(wait)
+    return resp
+
 
 # Before anything reads or writes it: a damaged cache table would break the
 # migrations below, and is repaired here.

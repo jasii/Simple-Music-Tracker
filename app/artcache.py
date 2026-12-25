@@ -20,11 +20,10 @@ Nothing here fetches anything a page view wouldn't have fetched eventually; it
 just does it early, in one place, at a polite pace.
 """
 
-import threading
 import time
 
 from . import artreview, artwork, db, metadata
-from .log import caught
+from .jobs import Job
 
 # Parallel downloads. Small on purpose: this is background work sharing the
 # line with whatever the user is actually doing.
@@ -36,20 +35,11 @@ _BATCH_PAUSE = 0.2
 # bounded so a first run on a big library doesn't sit there looking things up.
 _LOOKUP_BUDGET = 250
 
-_state = {"running": False, "done": 0, "total": 0, "warmed": 0,
-          "filled": 0, "repaired": 0, "message": ""}
-_lock = threading.Lock()
-_run_lock = threading.Lock()
-
-
-def _set(**kw):
-    with _lock:
-        _state.update(kw)
+_job = Job(done=0, total=0, warmed=0, filled=0, repaired=0, message="")
 
 
 def get_state():
-    with _lock:
-        return dict(_state)
+    return _job.get_state()
 
 
 def _followed(conn):
@@ -101,30 +91,29 @@ def _repair(conn, artist, budget):
     """Replace an artist's unusable image with one that downloads."""
     replacement = _backfill(conn, artist, budget, replace=True)
     if replacement:
-        _set(repaired=get_state()["repaired"] + 1)
+        _job.add("repaired")
     return replacement
 
 
-def _repair_failures(conn, artists, budget):
+def _repair_failures(conn, artists, budget, stop):
     """Find new images for the artists whose stored one is confirmed gone."""
     for artist in artists:
-        if not get_state()["running"]:
+        if stop.is_set():
             return
         _repair(conn, artist, budget)
 
 
-def _run(force):
+def _run(force, stop):
     conn = db.get_connection()
     try:
         artists = _followed(conn)
-        _set(running=True, done=0, total=len(artists), warmed=0, filled=0,
-             repaired=0, message="")
+        _job.set(total=len(artists), message="")
         pending = []
         # Fresh lookups allowed this pass, shared across every artist missing a
         # picture. Whatever is left over gets asked on the next run.
         budget = {"left": _LOOKUP_BUDGET}
         for artist in artists:
-            if not get_state()["running"]:
+            if stop.is_set():
                 break
             image = artist["image_url"]
             # A URL the host has already refused counts as no image at all:
@@ -135,20 +124,19 @@ def _run(force):
             elif not image:
                 image = _backfill(conn, artist, budget)
                 if image:
-                    _set(filled=get_state()["filled"] + 1)
+                    _job.add("filled")
             if image and (force or not artwork.cached_path(image)):
                 pending.append((artist, image))
-            _set(done=get_state()["done"] + 1)
+            _job.add("done")
             if len(pending) >= _WORKERS * 4:
-                _repair_failures(conn, _warm(pending), budget)
+                _repair_failures(conn, _warm(pending), budget, stop)
                 pending = []
         if pending:
-            _repair_failures(conn, _warm(pending), budget)
+            _repair_failures(conn, _warm(pending), budget, stop)
     finally:
         conn.close()
     state = get_state()
-    _set(running=False,
-         message=f"Warmed {state['warmed']} images, found {state['filled']} "
+    _job.set(message=f"Warmed {state['warmed']} images, found {state['filled']} "
                  f"that were missing, replaced {state['repaired']} dead links.")
     # The review tool stays hidden until a pass has actually run: before that
     # "no artwork" describes the whole library.
@@ -168,7 +156,7 @@ def _warm(batch):
     def one(item):
         _artist, url = item
         if artwork.fetch(url):
-            _set(warmed=get_state()["warmed"] + 1)
+            _job.add("warmed")
             return None
         return item[0] if artwork.broken(url) else None
 
@@ -180,25 +168,13 @@ def _warm(batch):
 
 def start(force=False):
     """Warm every followed artist's image in the background."""
-    if not _run_lock.acquire(blocking=False):
-        return False
-
-    def runner():
-        try:
-            _run(force)
-        except Exception as exc:  # noqa: BLE001 - never kill the thread
-            caught("never kill the thread")
-            _set(running=False, message=f"Failed: {exc}")
-        finally:
-            _run_lock.release()
-
-    _set(running=True, message="Starting...")
-    threading.Thread(target=runner, daemon=True, name="art-warm").start()
-    return True
+    return _job.start(lambda stop: _run(force, stop), failed="never kill the thread",
+                      name="art-warm", done=0, total=0, warmed=0, filled=0,
+                      repaired=0, message="Starting...")
 
 
 def stop():
-    _set(running=False)
+    _job.stop()
 
 
 def coverage():

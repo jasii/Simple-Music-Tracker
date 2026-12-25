@@ -17,6 +17,7 @@ from .. import (
     maintenance,
     metadata,
     musicbrainz,
+    ratelimit,
     scanner,
     tracker,
 )
@@ -412,6 +413,8 @@ def api_set_mbid(artist_id):
 
     try:
         info = musicbrainz.lookup_artist(mbid)
+    except ratelimit.Throttled:
+        raise  # main answers these: busy, try again in N seconds
     except requests.RequestException:
         caught("MusicBrainz did not answer", expected=True)
         return jsonify({"error": "MusicBrainz is not answering, try again"}), 503

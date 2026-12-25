@@ -166,6 +166,11 @@ def api_settings():
                 value = str(max(int(float(value)), 1))
             except (TypeError, ValueError):
                 value = "24"
+        elif key == "art_cache_max_mb":
+            try:
+                value = str(max(int(float(value)), 0))
+            except (TypeError, ValueError):
+                value = "2048"
         elif key == "db_snapshots_keep":
             try:
                 value = str(max(int(float(value)), 0))

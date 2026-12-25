@@ -9,7 +9,7 @@ is picked up here without a single call site changing.
 See app/plugins/metadata for the plugin contract.
 """
 
-from . import artwork, lastfm, musicbrainz, names
+from . import artwork, lastfm, musicbrainz, names, ratelimit
 from .plugins import metadata as registry
 from .log import caught
 
@@ -38,6 +38,9 @@ def artist_info(name, artist_id=None, cached_only=False):
     Each field is answered by the first source in *its* order that has one, so
     a photo can come from Deezer while the biography comes from Last.fm. Every
     source is asked at most once, whatever it ends up answering.
+
+    "throttled" is set when a source had no time to answer: what is missing may
+    exist, so the caller must not remember it as a miss.
     """
     out = {"image_url": None, "bio": None, "genres": [], "url": None,
            "listeners": None}
@@ -50,6 +53,9 @@ def artist_info(name, artist_id=None, cached_only=False):
             try:
                 answers[plugin.key] = plugin.artist_info(
                     name, artist_id=artist_id, cached_only=cached_only) or {}
+            except ratelimit.Throttled:
+                out["throttled"] = True
+                answers[plugin.key] = {}
             except Exception:  # noqa: BLE001 - one broken source isn't a failure
                 caught("one broken source isn't a failure")
                 answers[plugin.key] = {}

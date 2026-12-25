@@ -14,7 +14,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from . import db, deezer, exclusives, gaps, lastfm, metadata, musicbrainz, names, preview
+from . import db, deezer, exclusives, gaps, lastfm, metadata, musicbrainz, names, preview, ratelimit
 from .plugins import metadata as metadata_plugins
 from .log import caught
 
@@ -324,10 +324,10 @@ def _resolve_album_detail(key, artist, title, mbid):
     # catalogues for what they can add -- run together, so a first view waits
     # for the slowest rather than the sum.
     with ThreadPoolExecutor(max_workers=4) as pool:
-        mb_job = pool.submit(musicbrainz.release_tracks, mbid) if mbid else None
-        cover_job = pool.submit(_caa_cover, mbid) if mbid else None
-        lf_job = pool.submit(lambda: lastfm.get_album_info(artist, title) or {})
-        itunes_job = pool.submit(_itunes_tracks, artist, title)
+        mb_job = pool.submit(ratelimit.carry(musicbrainz.release_tracks), mbid) if mbid else None
+        cover_job = pool.submit(ratelimit.carry(_caa_cover), mbid) if mbid else None
+        lf_job = pool.submit(ratelimit.carry(lambda: lastfm.get_album_info(artist, title) or {}))
+        itunes_job = pool.submit(ratelimit.carry(_itunes_tracks), artist, title)
         try:
             mb_tracks = mb_job.result() if mb_job else []
         except Exception:  # noqa: BLE001 - fall back to the catalogues
