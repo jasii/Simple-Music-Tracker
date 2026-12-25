@@ -1,11 +1,28 @@
 .git
+.github
+.forgejo
+.ai
+.impeccable
+.claude
 data
-*.db
-*.db-wal
-*.db-shm
-__pycache__
-*.pyc
+docs
+logs
+screenshots
+screenshots.md
+tests
+README.md
+docker-compose*.yml
+# Built by the image's frontend stage; a local copy would be stale.
+app/static/spa
+# A bare name only matches at the root of the context.
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/.pytest_cache
+**/.ruff_cache
+**/.env*
+**/*.db
+**/*.db-wal
+**/*.db-shm
 .venv
 venv
-node_modules
-README.md

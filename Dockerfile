@@ -43,6 +43,11 @@ VOLUME ["/data"]
 
 EXPOSE 8080
 
+# 8080 is fixed by CMD's --bind below (PORT does not move gunicorn). An IP
+# literal, so it passes the Host check; /api/health needs no sign-in.
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s \
+    CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/api/health', timeout=4)"
+
 ENTRYPOINT ["docker-entrypoint.sh"]
 
 # A single worker with threads keeps the in-process scheduler and scan/refresh

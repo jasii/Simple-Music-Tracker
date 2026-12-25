@@ -31,13 +31,11 @@ export default defineConfig(({ command }) => ({
     },
   },
   server: {
-    // Listen on every interface, not just loopback, so the dev UI can be
-    // opened from a phone on the same network (and over Tailscale).
-    host: true,
+    // Loopback only: a dev server reachable from the network exposes the
+    // source tree. SMT_DEV_HOST=1 opens it to a phone on the same network
+    // (and over Tailscale).
+    host: process.env.SMT_DEV_HOST === "1" ? true : "127.0.0.1",
     strictPort: true,
-    // The page is reached by IP or hostname rather than "localhost", and Vite
-    // blocks unknown Host headers by default.
-    allowedHosts: true,
     hmr: {
       // The websocket has to go back to whatever host the page was loaded
       // from, not to localhost, or hot reload silently dies on the phone.

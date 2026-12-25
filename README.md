@@ -372,6 +372,10 @@ calls to the backend on port 8080:
 cd frontend && npm run dev
 ```
 
+The dev server listens on this machine only. To open it from another device on
+your network, start it with `SMT_DEV_HOST=1 npm run dev` and browse to the
+machine's IP address (Vite refuses unknown host names).
+
 ## Plugins
 
 Everything the app talks to is a plugin under `app/plugins/`, switched on and

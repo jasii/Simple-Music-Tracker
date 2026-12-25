@@ -32,7 +32,48 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  # Nothing is published unless this passes, on the image's own Python.
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python packages
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (Python)
+        run: ruff check app tests
+
+      - name: Test (Python)
+        run: pytest -q
+
+      - name: Compile
+        run: python -m compileall -q app
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install, typecheck, lint and test (frontend)
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc -b
+          npm run lint
+          npm test
+
   build-and-push:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
