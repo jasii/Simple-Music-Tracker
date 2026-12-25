@@ -11,6 +11,9 @@ that won't parse, a lookup that just misses). The same failure from the same
 spot is logged in full once per ``_QUIET_FOR`` seconds, then only at debug
 level until that's up: with Navidrome down, every track on a page fails the
 same way, and one traceback says it all.
+
+Everything written through the root handler is passed through
+``redact.redact``, tracebacks included.
 """
 
 import logging
@@ -18,11 +21,29 @@ import os
 import sys
 import threading
 import time
+import traceback
+
+from .redact import redact
 
 _QUIET_FOR = 300
 _last = {}
 _lock = threading.Lock()
 _configured = False
+
+
+class _Redact(logging.Filter):
+    """The safety net: mask secrets in whatever reaches the handler."""
+
+    def filter(self, record):
+        try:
+            record.msg, record.args = redact(record.getMessage()), None
+            if record.exc_info and record.exc_info[0]:
+                # The formatter prints exc_text when it's already filled in.
+                record.exc_text = redact(
+                    "".join(traceback.format_exception(*record.exc_info)).rstrip())
+        except Exception:  # noqa: BLE001, S110 - logging must not fail
+            pass
+        return True
 
 
 def setup():
@@ -36,6 +57,7 @@ def setup():
         "%(asctime)s %(levelname)s %(name)s.%(funcName)s:%(lineno)d %(message)s",
         "%Y-%m-%d %H:%M:%S",
     ))
+    handler.addFilter(_Redact())
     root = logging.getLogger()
     root.addHandler(handler)
     root.setLevel(getattr(logging, level, logging.INFO))
@@ -51,7 +73,7 @@ def caught(what="error", *, expected=False):
     logger = logging.getLogger(name)
     exc = sys.exc_info()[1]
     if expected:
-        logger.debug("%s: %r", what, exc, stacklevel=2)
+        logger.debug("%s: %s", what, redact(repr(exc)), stacklevel=2)
         return
     key = (name, frame.f_lineno, type(exc))
     now = time.monotonic()
@@ -60,6 +82,6 @@ def caught(what="error", *, expected=False):
         if loud:
             _last[key] = now
     if loud:
-        logger.warning("%s: %r", what, exc, exc_info=True, stacklevel=2)
+        logger.warning("%s: %s", what, redact(repr(exc)), exc_info=True, stacklevel=2)
     else:
-        logger.debug("%s (again): %r", what, exc, stacklevel=2)
+        logger.debug("%s (again): %s", what, redact(repr(exc)), stacklevel=2)

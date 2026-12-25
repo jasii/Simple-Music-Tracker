@@ -11,6 +11,7 @@ import time
 import requests
 
 from . import db, ratelimit
+from .redact import redact
 
 LASTFM_BASE = "https://ws.audioscrobbler.com/2.0/"
 
@@ -48,7 +49,7 @@ def check_api_key():
         )
         data = resp.json()
     except (requests.RequestException, ValueError) as exc:
-        return False, f"Could not reach Last.fm: {exc}"
+        return False, f"Could not reach Last.fm: {redact(exc)}"
     if isinstance(data, dict) and data.get("error") == _PRO_REQUIRED:
         _set_pro_required(True)
         return False, ("This key is valid but Last.fm now needs a Pro "

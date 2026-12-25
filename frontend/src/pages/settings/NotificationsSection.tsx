@@ -213,7 +213,14 @@ export function NotificationsSection({ get, set, flush }: SettingsProps) {
           with your own headers and JSON body. Fires on the same schedule.
         </Hint>
         <Label htmlFor="webhook_url">Webhook URL</Label>
-        <Input id="webhook_url" placeholder="https://..." value={get("webhook_url")} onChange={(e) => set("webhook_url", e.target.value)} />
+        {/* The URL is often the password too (Discord, Slack): kept on the server. */}
+        <Secret
+          id="webhook_url"
+          placeholder="https://..."
+          value={get("webhook_url")}
+          onChange={(v) => set("webhook_url", v)}
+          saved={isSaved(get, "webhook_url")}
+        />
 
         <Label htmlFor="webhook_method">Method</Label>
         <Select value={get("webhook_method") || "POST"} onValueChange={(v) => set("webhook_method", v)}>

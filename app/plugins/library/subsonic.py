@@ -15,6 +15,7 @@ import threading
 import requests
 
 from ... import db, gaps, names, quality, scans
+from ...redact import redact
 from . import LibraryPlugin, merge_albums, register
 
 API_VERSION = "1.16.1"
@@ -129,7 +130,7 @@ def _get(cfg, endpoint, **extra):
         resp.raise_for_status()
         body = resp.json()
     except requests.RequestException as exc:
-        raise RuntimeError(f"Could not reach Subsonic server: {exc}") from exc
+        raise RuntimeError(f"Could not reach Subsonic server: {redact(exc)}") from exc
     except ValueError as exc:
         raise RuntimeError("Subsonic server returned a non-JSON response") from exc
     data = body.get("subsonic-response", {})

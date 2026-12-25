@@ -8,6 +8,7 @@ one -- clients read, applications write.
 import requests
 
 from ... import db, ratelimit
+from ...redact import redact
 from . import NotifierPlugin, register
 
 _TIMEOUT = 10
@@ -72,7 +73,7 @@ class GotifyNotifier(NotifierPlugin):
                                  params={"token": self.token()},
                                  json=payload, timeout=_TIMEOUT)
         except requests.RequestException as exc:
-            raise RuntimeError(f"could not reach Gotify: {exc}") from exc
+            raise RuntimeError(f"could not reach Gotify: {redact(exc)}") from exc
         if resp.status_code in (401, 403):
             raise RuntimeError("Gotify rejected the application token")
         if not resp.ok:

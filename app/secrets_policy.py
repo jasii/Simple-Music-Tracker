@@ -15,6 +15,8 @@ _FIXED = {
     "subsonic_salt",
     "plex_token",
     "calendar_token",
+    # A Discord or Slack webhook URL is itself the password.
+    "webhook_url",
     "webhook_headers",
     "auth_token",
     "oidc_client_secret",
