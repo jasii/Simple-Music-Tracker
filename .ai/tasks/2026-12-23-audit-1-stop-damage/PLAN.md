@@ -33,17 +33,17 @@ A full audit of the app (usability, security, bugs, performance) was done on 202
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| s1 | Metadata order 500 and JSON error handling | `app/routes/library.py`, `app/main.py` | - | built | audit1-s1 |
-| s2 | Database health check, self-repair, daily snapshots | `app/dbhealth.py` (new), `app/db.py`, `app/scheduler.py`, `app/routes/settings.py`, `SystemSection.tsx` | - | built | audit1-s2 |
+| s1 | Metadata order 500 and JSON error handling | `app/routes/library.py`, `app/main.py` | - | merged | audit1-s1 |
+| s2 | Database health check, self-repair, daily snapshots | `app/dbhealth.py` (new), `app/db.py`, `app/scheduler.py`, `app/routes/settings.py`, `SystemSection.tsx` | - | building | audit1-s2 |
 | s3 | Safe backup restore | `app/db.py` (export/import), `app/routes/backup.py` | s2 | todo | |
 | s4 | Library replace and scan scheduling | `app/db.py` (`replace_library_owned`), `app/scans.py`, `app/plugins/library/` | s2 | todo | |
-| s5 | Artwork: no false misses, no active content | `app/netguard.py`, `app/artwork.py`, `app/artcache.py`, `/art` in `app/routes/media.py` | - | built | audit1-s5 |
-| s6 | Discover re-scrape loop and "feat." regex | `app/plugins/discovery/common.py`, `app/exclusives.py`, one line in `ArtistDetail.tsx` | - | building | audit1-s6 |
-| s7 | Notification bodies and secret redaction | `app/webhooks.py`, `app/plugins/notifier/`, `app/redact.py` (new), `app/secrets_policy.py`, `app/log.py`, `app/lastfm.py` | - | building | audit1-s7 |
-| s8 | Outgoing requests from user-supplied URLs | `app/trackvideo.py`, `app/savedaudio.py`, `app/plugins/search/__init__.py`, `/api/track-source` in `app/routes/media.py` | s5 | todo | |
-| s9 | CSP, HSTS, Host check, private caching | `app/access.py`, `app/main.py`, `frontend/index.html` | s1, s5 | todo | |
+| s5 | Artwork: no false misses, no active content | `app/netguard.py`, `app/artwork.py`, `app/artcache.py`, `/art` in `app/routes/media.py` | - | merged | audit1-s5 |
+| s6 | Discover re-scrape loop and "feat." regex | `app/plugins/discovery/common.py`, `app/exclusives.py`, one line in `ArtistDetail.tsx` | - | built | audit1-s6 |
+| s7 | Notification bodies and secret redaction | `app/webhooks.py`, `app/plugins/notifier/`, `app/redact.py` (new), `app/secrets_policy.py`, `app/log.py`, `app/lastfm.py` | - | built | audit1-s7 |
+| s8 | Outgoing requests from user-supplied URLs | `app/trackvideo.py`, `app/savedaudio.py`, `app/plugins/search/__init__.py`, `/api/track-source` in `app/routes/media.py` | s5 | building | audit1-s8 |
+| s9 | CSP, HSTS, Host check, private caching | `app/access.py`, `app/main.py`, `frontend/index.html` | s1, s5 | building | audit1-s9 |
 | s10 | Sign-in guess limiter | `app/auth.py`, `app/access.py` | s9 | todo | |
-| s11 | Vite upgrade, Docker context, CI gate, health check | `frontend/package*.json`, `frontend/vite.config.ts`, `.dockerignore`, `Dockerfile`, `.github/workflows/docker-publish.yml` | - | building | audit1-s11 |
+| s11 | Vite upgrade, Docker context, CI gate, health check | `frontend/package*.json`, `frontend/vite.config.ts`, `.dockerignore`, `Dockerfile`, `.github/workflows/docker-publish.yml` | - | built | audit1-s11 |
 
 ## Rules for every builder
 
@@ -263,3 +263,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-23 planning: audit finished on `cd634e2`; baseline 188 backend tests and 7 frontend tests pass, ruff, tsc and eslint clean, `pip-audit` clean.
 - 2026-12-25 14:34 building: Joseph said run everything; question defaults apply
 - 2026-12-25 14:37 built: s1, s2, s5
+- 2026-12-25 14:40 merged: s1, s5; s2 returned once (snapshot must pass integrity_check)
