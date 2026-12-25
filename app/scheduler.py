@@ -8,9 +8,10 @@ re-read from settings each tick so changes take effect without a restart:
 
 import threading
 import time
+from datetime import date
 
-from . import (auth, critics, db, digest, downloads, gaps, grabber, hype, plugins,
-               prewarm, scans, tracker, wishlist)
+from . import (auth, critics, db, dbhealth, digest, downloads, gaps, grabber, hype,
+               plugins, prewarm, scans, tracker, wishlist)
 # Importing the discovery package registers its plugins with the registry.
 from .plugins import discovery as _discovery  # noqa: F401
 from .log import caught
@@ -33,6 +34,8 @@ _tasks = {
                  "enabled_setting": "autograb_enabled"},
     "compact": {"label": "Compact database", "setting": None,
                 "unit": "hours", "default": 24, "last": 0.0},
+    "dbhealth": {"label": "Check and snapshot the database", "setting": None,
+                 "unit": "hours", "default": 24, "last": 0.0},
     "webhooks": {"label": "Deliver due webhooks", "setting": None,
                  "unit": "minutes", "default": 1, "last": 0.0},
     "library_scan": {"label": "Scheduled library scans", "setting": None,
@@ -119,6 +122,7 @@ def _loop():
     # by a big purge shouldn't stay that way until the process has run 24h.
     last_compact = 0.0
     last_autograb = 0.0
+    last_health = None
     last_wishlist = 0.0
     # Don't scrape Discover the instant we boot; the page fills it on demand and
     # the scheduler keeps it fresh on the configured cadence after that.
@@ -221,6 +225,20 @@ def _loop():
             except Exception:  # noqa: BLE001 - never let the scheduler thread die
                 caught("scheduled job failed")
                 pass
+
+        # Once per calendar day, so every date gets its snapshot. Two tries:
+        # a failed check mustn't cost the snapshot.
+        if date.today() != last_health:
+            last_health = date.today()
+            try:
+                dbhealth.check()
+                _ran("dbhealth")
+            except Exception:  # noqa: BLE001 - never let the scheduler thread die
+                caught("scheduled job failed")
+            try:
+                dbhealth.snapshot()
+            except Exception:  # noqa: BLE001 - never let the scheduler thread die
+                caught("scheduled job failed")
 
         # Saved releases that came out: remind, and grab when that's on.
         if now - last_wishlist >= 600:

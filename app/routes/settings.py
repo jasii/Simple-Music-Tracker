@@ -17,6 +17,7 @@ from .. import (
     artwork,
     auth,
     db,
+    dbhealth,
     lastfm,
     listenbrainz,
     maintenance,
@@ -163,6 +164,11 @@ def api_settings():
                 value = str(max(int(float(value)), 1))
             except (TypeError, ValueError):
                 value = "24"
+        elif key == "db_snapshots_keep":
+            try:
+                value = str(max(int(float(value)), 0))
+            except (TypeError, ValueError):
+                value = str(dbhealth.DEFAULT_KEEP)
         elif key == "discover_enrich_workers":
             try:
                 value = str(min(max(int(float(value)), 1), 16))
@@ -301,6 +307,7 @@ def api_system():
         "platform": platform.platform(),
         "database_path": os.path.abspath(db.DB_PATH),
         "database_bytes": db.db_size_bytes(),
+        "database_health": dbhealth.status(),
         "artwork_path": os.path.abspath(artwork.art_dir()),
         "music_directory": db.get_setting("music_directory"),
         "timezone": time.strftime("%Z (UTC%z)"),

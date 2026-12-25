@@ -342,6 +342,16 @@ export interface LibrarySourceInfo {
   last_scanned: number | null;
 }
 
+export interface DatabaseHealth {
+  checked_at: number | null;
+  ok: boolean | null;
+  damaged: string[];
+  repaired: string[];
+  last_snapshot: number | null;
+  snapshot_error: string | null;
+  backup_dir: string;
+}
+
 export interface SystemInfo {
   version: string;
   libraries: LibrarySourceInfo[];
@@ -350,6 +360,7 @@ export interface SystemInfo {
   platform: string;
   database_path: string;
   database_bytes: number;
+  database_health: DatabaseHealth;
   artwork_path: string;
   music_directory: string;
   timezone: string;

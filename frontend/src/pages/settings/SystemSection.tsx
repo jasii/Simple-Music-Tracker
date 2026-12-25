@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Progress } from "../../components/ui/progress";
-import { Check, fmtBytes, GroupHeading, Hint, Label, Legend, Nested, Section, SubHeading, Toggle } from "./shared";
+import { Check, fmtAgo, fmtBytes, GroupHeading, Hint, Label, Legend, Nested, Section, SubHeading, Toggle } from "./shared";
 import type { SettingsProps } from "./shared";
 import { About } from "./About";
 
@@ -76,6 +77,47 @@ function ArtworkSection() {
         Fetch every artist picture ahead of time and keep it.
       </Hint>
     </Section>
+  );
+}
+
+// The last database check, repair and snapshot.
+function DatabaseHealthLine() {
+  // Same query as the About pane, so the page asks once.
+  const { data } = useQuery({
+    queryKey: ["system"],
+    meta: { quietErrors: true },
+    queryFn: () => api.system(),
+    refetchInterval: 30_000,
+  });
+  const health = data?.database_health;
+  if (!health) return null;
+  const snapshot = health.last_snapshot ? fmtAgo(health.last_snapshot) : "none yet";
+  return (
+    <>
+      {health.damaged.length > 0 ? (
+        <Alert variant="destructive" className="mt-2">
+          <AlertDescription>
+            The database is damaged: {health.damaged.join(", ")}. Snapshots are in {health.backup_dir}.
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <p className="mt-2 text-muted-foreground">
+          {health.checked_at
+            ? `Database: healthy, last checked ${fmtAgo(health.checked_at)}, last snapshot ${snapshot}.`
+            : "Database: not checked yet."}
+        </p>
+      )}
+      {health.repaired.length > 0 && (
+        <p className="mt-2 text-muted-foreground">
+          Repaired at startup: {health.repaired.join(", ")}. A copy of the damaged database is in {health.backup_dir}.
+        </p>
+      )}
+      {health.snapshot_error && (
+        <Alert variant="destructive" className="mt-2">
+          <AlertDescription>Last snapshot failed: {health.snapshot_error}.</AlertDescription>
+        </Alert>
+      )}
+    </>
   );
 }
 
@@ -297,6 +339,16 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
           <span className="text-muted-foreground">{compactResult}</span>
         </div>
         <Hint>Rewrites the database file to give back space left by anything deleted.</Hint>
+
+        <SubHeading note="A dated copy of the database is written once a day.">
+          Database health
+        </SubHeading>
+        <DatabaseHealthLine />
+        <Label htmlFor="db_snapshots_keep">Daily snapshots to keep</Label>
+        <Input id="db_snapshots_keep" type="number" min={0} step={1}
+               value={get("db_snapshots_keep")}
+               onChange={(e) => set("db_snapshots_keep", e.target.value)} />
+        <Hint>0 turns snapshots off.</Hint>
       </Section>
 
       {/* Its own card: a background pass with its own progress, not a

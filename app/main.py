@@ -19,6 +19,7 @@ from . import (
     access,
     artcache,
     db,
+    dbhealth,
     gaps,
     scheduler,
     setup,
@@ -90,6 +91,13 @@ def _unhandled(exc):
     if api:
         return jsonify({"error": "internal error"}), 500
     return "Internal Server Error", 500
+
+# Before anything reads or writes it: a damaged cache table would break the
+# migrations below, and is repaired here.
+try:
+    dbhealth.startup()
+except Exception:  # noqa: BLE001 - a failed check must not stop the app
+    log.caught("database check failed")
 
 # Initialise database and start the background scheduler at import time so it
 # works under any WSGI server as well as the built-in dev server.

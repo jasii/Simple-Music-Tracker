@@ -57,6 +57,15 @@ CREATE INDEX IF NOT EXISTS idx_library_gaps_artist
     ON library_gaps (kind, is_secondary, artist COLLATE NOCASE, release_date);
 """
 
+# On its own because a damaged cache table is rebuilt from it (app/dbhealth.py).
+JSON_CACHE_DDL = """
+CREATE TABLE IF NOT EXISTS json_cache (
+    cache_key   TEXT PRIMARY KEY,
+    fetched_at  REAL NOT NULL,      -- epoch seconds of the last write
+    payload     TEXT NOT NULL       -- arbitrary JSON value
+);
+"""
+
 SCHEMA = LIBRARY_GAPS_DDL + """
 CREATE TABLE IF NOT EXISTS artists (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -191,11 +200,7 @@ CREATE TABLE IF NOT EXISTS similar_artists (
 -- Generic JSON cache for expensive external lookups (MusicBrainz discographies,
 -- album detail / tracklists) so they survive restarts and aren't re-fetched on
 -- every page view. Keyed by an arbitrary string; callers own the TTL.
-CREATE TABLE IF NOT EXISTS json_cache (
-    cache_key   TEXT PRIMARY KEY,
-    fetched_at  REAL NOT NULL,      -- epoch seconds of the last write
-    payload     TEXT NOT NULL       -- arbitrary JSON value
-);
+""" + JSON_CACHE_DDL + """
 
 -- Preview audio saved to disk (app/savedaudio.py), one row per file under
 -- data/previews. Keyed 'artist|title' lowercased, or 'hypem:<item id>' for a
@@ -372,6 +377,8 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 
 DEFAULT_SETTINGS = {
     "music_directory": "/music",
+    # Dated database copies to keep (app/dbhealth.py); "0" turns them off.
+    "db_snapshots_keep": "3",
     # Library sources (app/plugins/library). Filesystem on by default to preserve
     # existing behaviour; Subsonic/Navidrome off until configured.
     "library_filesystem_enabled": "true",

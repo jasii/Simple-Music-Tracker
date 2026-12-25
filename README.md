@@ -376,6 +376,19 @@ The dev server listens on this machine only. To open it from another device on
 your network, start it with `SMT_DEV_HOST=1 npm run dev` and browse to the
 machine's IP address (Vite refuses unknown host names).
 
+## Backups
+
+The app checks its database at startup and once a day, and writes a dated copy
+to `backups/` next to it (`data/backups/tracker-YYYY-MM-DD.db`). The newest 3
+are kept; change that, or set 0 to turn it off, under **Settings > System**. A
+damaged cache table is repaired automatically; other damage is reported there.
+
+Do not copy the live database file with `cp`: with the app running, the copy can
+come out damaged. Copy a snapshot instead. To restore one, stop the app, put
+the snapshot in place of `tracker.db`, delete `tracker.db-wal` and
+`tracker.db-shm`, and start the app again. Snapshots hold your settings,
+including stored credentials, so keep them as private as the database.
+
 ## Plugins
 
 Everything the app talks to is a plugin under `app/plugins/`, switched on and
