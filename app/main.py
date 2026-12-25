@@ -6,7 +6,7 @@ import logging
 import os
 import threading
 
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, NotFound
 from flask import (
     Flask,
     abort,
@@ -43,17 +43,51 @@ access.trust_proxies(app)
 access.register(app)
 
 
+@app.before_request
+def _object_bodies_only():
+    """Routes read JSON bodies with .get(), so refuse a list, string or number."""
+    if not (request.path.startswith("/api/") and request.is_json):
+        return None
+    body = request.get_json(silent=True)
+    if body is None or isinstance(body, dict):
+        return None
+    return jsonify({"error": "expected a JSON object"}), 400
+
+
+def _only_the_spa_matches():
+    """True when nothing but the SPA catch-all serves this path."""
+    try:
+        endpoint, _ = app.url_map.bind_to_environ(request.environ).match(method="GET")
+    except HTTPException:
+        return False
+    return endpoint == "serve_spa"
+
+
 @app.errorhandler(Exception)
 def _unhandled(exc):
     """Log any error a route didn't handle; API callers get JSON, not a page.
 
-    Aborts (404, 401, 413, ...) pass through as they are.
+    Aborts (404, 401, 413, ...) keep their status, and pass through as they
+    are outside the API.
     """
+    api = request.path.startswith("/api/")
     if isinstance(exc, HTTPException):
-        return exc
+        if not api or (exc.code or 0) < 400:
+            return exc
+        # The catch-all only takes GET, so posting to a path that doesn't
+        # exist looks like a wrong method rather than a missing one.
+        if exc.code == 405 and _only_the_spa_matches():
+            exc = NotFound()
+        resp = jsonify({"error": exc.name.lower()})
+        resp.status_code = exc.code
+        # Keep what the error says in headers (Allow on a 405, Retry-After).
+        for name, value in exc.get_headers():
+            if name.lower() != "content-type":
+                resp.headers.add(name, value)
+        return resp
     logging.getLogger(__name__).error(
         "%s %s failed", request.method, request.path, exc_info=exc)
-    if request.path.startswith("/api/"):
+    if api:
         return jsonify({"error": "internal error"}), 500
     return "Internal Server Error", 500
 

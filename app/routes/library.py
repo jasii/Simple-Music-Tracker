@@ -269,7 +269,7 @@ def api_metadata_order():
     One ordered list per field (photos, biographies, genre tags, covers), each
     naming only the sources that can answer it.
     """
-    from .plugins import metadata as meta_plugins
+    from ..plugins import metadata as meta_plugins
 
     described = {p.key: p.describe() for p in plugins.get_plugins("metadata")}
     fields = []
@@ -310,7 +310,7 @@ def api_metadata_order():
 @bp.route("/api/metadata/order", methods=["POST"])
 def api_set_metadata_order():
     """Reorder one field's sources. Body: {"capability": ..., "keys": [...]}."""
-    from .plugins import metadata as meta_plugins
+    from ..plugins import metadata as meta_plugins
 
     payload = request.get_json(silent=True) or {}
     capability = (payload.get("capability") or "").strip()
