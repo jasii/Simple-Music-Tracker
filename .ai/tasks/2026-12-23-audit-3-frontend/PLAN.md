@@ -1,6 +1,6 @@
 # Audit phase 3: usability and appearance
 
-Task id: 2026-12-23-audit-3-frontend · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: planning
+Task id: 2026-12-23-audit-3-frontend · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: building
 
 ## Goal
 
@@ -30,7 +30,7 @@ UI audit score today: 12 of 20 (accessibility 2, performance 3, theming 3, respo
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| f1 | API errors, copy helper, test setup | `api.ts`, `lib/apiError.ts`, `lib/copy.ts` (new), `package.json`, `vite.config.ts` | - | todo | |
+| f1 | API errors, copy helper, test setup | `api.ts`, `lib/apiError.ts`, `lib/copy.ts` (new), `package.json`, `vite.config.ts` | - | building | audit3-f1 |
 | f2 | Page states, titles, skip link, navigation | `components/PageState.tsx` (new), `lib/usePageTitle.ts` (new), `Layout.tsx`, `nav.tsx`, `App.tsx`, `Ignored.tsx` | f1 | todo | |
 | f3 | Settings form that cannot lose edits | `settings/useSettingsForm.ts`, `Settings.tsx`, `settings/shared.tsx`, `setup/steps.tsx` | f1 | todo | |
 | f4 | Artists page | `Artists.tsx`, `DataTable.tsx`, `TableActionBar.tsx`, `BoxCheck.tsx`, `MergeSelected.tsx` | f2 | todo | |
@@ -260,3 +260,4 @@ Each has a default, so building can start without an answer.
 ## Log
 
 - 2026-12-23 planning: written from the audit of `cd634e2`, with screenshots of 8 pages at 1280 and 390 px, and 4 of them in light mode.
+- 2026-12-25 15:58 f1 building while phase 2 is in QA
