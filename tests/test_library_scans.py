@@ -55,8 +55,8 @@ def test_full_filesystem_scan_finding_nothing_is_an_error(db, tmp_path):
     result = scanner.scan_directory(str(tmp_path))
     assert "nothing was changed" in result["error"]
     assert db.library_stats("filesystem") == before
-    # A quick scan finding no new files is normal.
-    assert "error" not in scanner.scan_directory(str(tmp_path), quick=True)
+    # With no record of files yet, a quick scan is a full one.
+    assert "nothing was changed" in scanner.scan_directory(str(tmp_path), quick=True)["error"]
 
 
 class _Library:

@@ -46,8 +46,8 @@ def ensure_library_runners():
         if plugin.key in _runners:
             continue
 
-        def run(quick, plugin=plugin):
-            return plugin.scan(quick=quick and plugin.supports_quick)
+        def run(quick, plugin=plugin, **options):
+            return plugin.scan(quick=quick and plugin.supports_quick, **options)
 
         register_runner(plugin.key, plugin.label, run)
 
@@ -101,20 +101,33 @@ def _job(key, quick):
             "quick": bool(quick), "queued_at": time.time()}
 
 
-def enqueue(key, quick=False):
+def enqueue(key, quick=False, confirm_removals=False):
     """Run *key* now, or queue it behind whatever is running.
+
+    A full scan takes the place of a queued quick one, never the other way
+    round. *confirm_removals* (filesystem) asks for a full scan that may remove
+    more than half of the library.
 
     Returns {"state": "started" | "queued" | "duplicate", "position": int}.
     """
     if key not in _runners:
         return {"state": "unknown"}
+    quick = quick and not confirm_removals
+    extra = {"confirm_removals": True} if confirm_removals else {}
     with _lock:
-        if _current and _current["key"] == key:
+        # A running scan that wasn't confirmed can't answer a confirmation.
+        if (_current and _current["key"] == key
+                and (not extra or _current.get("confirm_removals"))):
             return {"state": "duplicate", "position": 0}
         for i, job in enumerate(_queue):
-            if job["key"] == key:
-                return {"state": "duplicate", "position": i + 1}
-        _queue.append(_job(key, quick))
+            if job["key"] != key:
+                continue
+            upgrade = ((job["quick"] and not quick)
+                       or (extra and not job.get("confirm_removals")))
+            if upgrade:
+                job.update(quick=quick, **extra)
+            return {"state": "queued" if upgrade else "duplicate", "position": i + 1}
+        _queue.append({**_job(key, quick), **extra})
         position = len(_queue)
         starting = _current is None
         _lock.notify_all()
@@ -190,12 +203,17 @@ def _run_next():
     runner = _runners.get(job["key"])
     try:
         _stamp(job["key"], "attempt")
-        summary = runner["run"](job["quick"]) if runner else None
+        options = {k: job[k] for k in ("confirm_removals",) if k in job}
+        summary = runner["run"](job["quick"], **options) if runner else None
         if isinstance(summary, dict) and summary.get("error"):
             _record(job["key"], "error", str(summary["error"]))
         else:
             _stamp(job["key"], "finished")
-            _record(job["key"], "done", _summarise(summary))
+            warning = summary.get("warning") if isinstance(summary, dict) else None
+            if warning:
+                _record(job["key"], "warning", warning)
+            else:
+                _record(job["key"], "done", _summarise(summary))
             # A finished scan has just rewritten what's owned and in what
             # quality, so the missing/incomplete table is stale. Imported here,
             # not at the top: gaps reaches the library plugins, which import

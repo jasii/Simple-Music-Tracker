@@ -228,7 +228,13 @@ def _library_scanning(key):
 
 def _library_error(key):
     result = scans.status()["results"].get(key)
-    return result["message"] if result and result["status"] == "error" else None
+    if result and result["status"] in ("error", "warning"):
+        return result["message"]
+    return None
+
+
+def _confirm_removals():
+    return request.args.get("confirm_removals") in ("1", "true")
 
 
 @bp.route("/api/metadata/gaps")
@@ -328,7 +334,8 @@ def api_set_metadata_order():
 
 @bp.route("/api/plugins/library/<key>/scan", methods=["POST"])
 def api_library_scan(key):
-    """Queue a library scan. ?quick=1 for the filesystem incremental sync.
+    """Queue a library scan. ?quick=1 for the filesystem incremental sync,
+    ?confirm_removals=1 to let a full one remove most of the library.
 
     Returns where the request landed: "started" when the worker was free,
     "queued" with its position when something else is scanning, "duplicate"
@@ -344,7 +351,8 @@ def api_library_scan(key):
     scans.ensure_library_runners()
     # The enqueue result says what this request did ("started" / "queued" /
     # "duplicate"); state_for would flatten all three into where it sits now.
-    result = scans.enqueue(key, quick=quick)
+    result = scans.enqueue(key, quick=quick,
+                           confirm_removals=key == "filesystem" and _confirm_removals())
     return jsonify({"scanning": True, **result})
 
 
@@ -391,9 +399,10 @@ def api_scan():
     """
     directory = db.get_setting("music_directory")
     payload = request.get_json(silent=True) or {}
-    quick = bool(payload.get("quick"))
+    confirm = _confirm_removals()
+    quick = bool(payload.get("quick")) and not confirm
     scans.ensure_library_runners()
-    result = scans.enqueue("filesystem", quick=quick)
+    result = scans.enqueue("filesystem", quick=quick, confirm_removals=confirm)
     if result.get("state") == "duplicate":
         return jsonify({"error": "that scan is already running or queued",
                         **scans.state_for("filesystem")}), 409

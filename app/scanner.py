@@ -4,10 +4,11 @@ Reads tags from audio files using mutagen. Only local filesystem work happens
 here -- no network calls -- so scanning a large library stays fast.
 
 Two modes:
-- full  : read every audio file and (re)compute artist track counts.
-- quick : only read files whose modification time is newer than the previous
-          scan, so adding a few albums syncs almost instantly instead of
-          re-reading the whole library.
+- full  : read every audio file, (re)compute artist track counts, and remove
+          albums whose files are gone.
+- quick : only read files that are new, or whose size or modification time
+          differ from last time, so adding a few albums syncs almost instantly
+          instead of re-reading the whole library.
 
 In both modes artists are written to the database in batches *during* the walk
 (not only at the end), so they appear in the UI -- and can be subscribed to --
@@ -157,77 +158,233 @@ def _extract(path, prefer_album=True):
     return name, mbid, album, rg_mbid, _quality(path, audio)
 
 
-def _audio_files_in(folders):
-    """How many audio files sit directly in *folders* (0 when unreadable)."""
-    total = 0
-    for folder in folders or ():
-        try:
-            names = os.listdir(folder)
-        except OSError:
-            continue
-        total += sum(1 for n in names
-                     if os.path.splitext(n)[1].lower() in AUDIO_EXTENSIONS)
-    return total
+class _TooFew(Exception):
+    """Internal: nothing was removed because too much seemed to be gone."""
 
 
-def _flush(conn, batch, increment):
-    """Write a batch of {sort_name: {name, count, mbid}} to the database.
+TOO_FEW_MESSAGE = (
+    "Found far fewer albums than last time, so nothing was removed. Check that "
+    "the music folder is mounted, then run a full scan again."
+)
+# The more-than-half guard only applies above this many stored albums: in a
+# small library removing most of it is an ordinary thing to do.
+_GUARD_MIN_ALBUMS = 20
 
-    *increment* True adds to existing track counts (quick scan, where we only
-    saw the newly added files); False sets the count to the absolute running
-    total (full scan). Existing subscription/ignore/mbid state is preserved.
-    The batch is cleared once written.
-    """
-    if not batch:
+# Id of the full scan in progress. Every row written while it runs is stamped
+# with it, including by a per-artist rescan, so the clean-up leaves it alone.
+_full_scan_id = None
+
+
+def _artist_id(conn, name, mbid):
+    """The artist's row id, creating the row (open connection, lock held)."""
+    sort_name = name.lower()
+    existing = conn.execute(
+        "SELECT id FROM artists WHERE sort_name = ?", (sort_name,)
+    ).fetchone()
+    if existing:
+        conn.execute(
+            "UPDATE artists SET name = ?, mbid = COALESCE(mbid, ?) WHERE id = ?",
+            (name, mbid, existing["id"]),
+        )
+        return existing["id"]
+    cur = conn.execute(
+        "INSERT INTO artists (name, sort_name, mbid, track_count) "
+        "VALUES (?, ?, ?, 0)",
+        (name, sort_name, mbid),
+    )
+    return cur.lastrowid
+
+
+def _record_file(conn, path, mtime, size, artist_id, album_key):
+    conn.execute(
+        "INSERT INTO scanned_files (path, mtime, size, artist_id, album_key) "
+        "VALUES (?, ?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET "
+        "mtime = excluded.mtime, size = excluded.size, "
+        "artist_id = excluded.artist_id, album_key = excluded.album_key",
+        (path, mtime, size, artist_id, album_key),
+    )
+
+
+def _stamp(conn, artist_id, album_keys):
+    """Mark this artist's filesystem rows as seen by the running full scan."""
+    if _full_scan_id is None:
         return
+    conn.execute(
+        "UPDATE artist_library_stats SET scan_id = ? "
+        "WHERE artist_id = ? AND source = 'filesystem'",
+        (_full_scan_id, artist_id),
+    )
+    conn.executemany(
+        "UPDATE owned_albums SET scan_id = ? "
+        "WHERE artist_id = ? AND album_key = ? AND source = 'filesystem'",
+        [(_full_scan_id, artist_id, key) for key in album_keys],
+    )
+
+
+def _flush_full(conn, batch, files):
+    """Write the artists changed since the last flush, and the files read.
+
+    *batch* is {sort_name: entry} holding the absolute running totals of each
+    changed artist; *files* is [(path, mtime, size, sort_name, album_key)].
+    """
     with db._write_lock:
-        for entry in batch.values():
-            sort_name = entry["name"].lower()
-            existing = conn.execute(
-                "SELECT id FROM artists WHERE sort_name = ?", (sort_name,)
-            ).fetchone()
-            if existing:
-                artist_id = existing["id"]
-                conn.execute(
-                    "UPDATE artists SET name = ?, mbid = COALESCE(mbid, ?) WHERE id = ?",
-                    (entry["name"], entry["mbid"], artist_id),
-                )
-            else:
-                cur = conn.execute(
-                    "INSERT INTO artists (name, sort_name, mbid, track_count) "
-                    "VALUES (?, ?, ?, 0)",
-                    (entry["name"], sort_name, entry["mbid"]),
-                )
-                artist_id = cur.lastrowid
+        ids = {}
+        for key, entry in batch.items():
+            artist_id = ids[key] = _artist_id(conn, entry["name"], entry["mbid"])
             # Track count goes to this library's per-source stat; the artist's
-            # total is the sum across sources. quick scan increments (deltas),
-            # full sets the absolute running total.
-            db.set_library_stat(conn, artist_id, "filesystem", entry["count"], increment=increment)
+            # total is the sum across sources.
+            db.set_library_stat(conn, artist_id, "filesystem", entry["count"])
             db.recompute_track_count(conn, artist_id)
             # Record the albums seen for this artist as owned (filesystem source).
-            for alb in entry.get("albums", {}).values():
-                if increment:
-                    # A quick scan saw only the new files, so the tag count is
-                    # a fraction of the album; its folders hold the rest.
-                    tracks = _audio_files_in(alb.get("folders", ()))
-                else:
-                    tracks = alb.get("tracks")
+            for alb in entry["albums"].values():
                 db.mark_owned(conn, artist_id, alb["title"], alb["rg_mbid"],
-                              source="filesystem", fmt=alb.get("format"),
-                              tracks=tracks, tracks_at_least=increment)
+                              source="filesystem", fmt=alb["format"],
+                              tracks=alb["tracks"])
+            _stamp(conn, artist_id, entry["albums"])
             # Remember the folders so a per-artist rescan can target them.
-            db.record_artist_folders(conn, artist_id, entry.get("folders", ()))
+            db.record_artist_folders(conn, artist_id, entry["folders"])
+        for path, mtime, size, key, album_key in files:
+            _record_file(conn, path, mtime, size, ids.get(key), album_key)
         conn.commit()
-    if increment:
-        # Deltas are now persisted; start accumulating fresh ones.
-        batch.clear()
+    batch.clear()
+    files.clear()
 
 
-def scan_directory(directory, quick=False):
+def _flush_quick(conn, files):
+    """Replace the contribution of new and changed files.
+
+    *files* is [(path, mtime, size, tags or None)]. Counts are recounted from
+    scanned_files rather than added to, so reading a file twice (a re-tag, a
+    cancelled scan) can't count it twice. Rows and counts share one commit.
+    """
+    if not files:
+        return
+    with db._write_lock:
+        albums = {}      # (artist_id, album_key) -> what the new files say
+        retagged = set()  # pairs some file used to belong to
+        artists = {}     # artist_id -> folders
+        for path, mtime, size, tags in files:
+            old = conn.execute(
+                "SELECT artist_id, album_key FROM scanned_files WHERE path = ?",
+                (path,),
+            ).fetchone()
+            if old and old["artist_id"] is not None:
+                artists.setdefault(old["artist_id"], set())
+                if old["album_key"]:
+                    retagged.add((old["artist_id"], old["album_key"]))
+            artist_id = album_key = None
+            if tags:
+                name, mbid, album, rg_mbid, quality = tags
+                artist_id = _artist_id(conn, name, mbid)
+                artists.setdefault(artist_id, set()).add(os.path.dirname(path))
+                album_key = db.owned_album_key(album) or None
+                if album_key:
+                    alb = albums.setdefault(
+                        (artist_id, album_key),
+                        {"title": album.strip(), "rg_mbid": None, "format": None})
+                    alb["rg_mbid"] = alb["rg_mbid"] or rg_mbid
+                    alb["format"] = gaps.better_quality(alb["format"], quality)
+            _record_file(conn, path, mtime, size, artist_id, album_key)
+
+        for artist_id, folders in artists.items():
+            # A moved file must not count at both its old and new path.
+            gone = [(r["path"],) for r in conn.execute(
+                "SELECT path FROM scanned_files WHERE artist_id = ?", (artist_id,))
+                if not os.path.exists(r["path"])]
+            conn.executemany("DELETE FROM scanned_files WHERE path = ?", gone)
+            counts = {r["album_key"]: r["n"] for r in conn.execute(
+                "SELECT album_key, COUNT(*) AS n FROM scanned_files "
+                "WHERE artist_id = ? GROUP BY album_key", (artist_id,))}
+            db.set_library_stat(conn, artist_id, "filesystem", sum(counts.values()))
+            db.recompute_track_count(conn, artist_id)
+            for (owner, key), alb in albums.items():
+                if owner == artist_id:
+                    db.mark_owned(conn, artist_id, alb["title"], alb["rg_mbid"],
+                                  source="filesystem", fmt=alb["format"],
+                                  tracks=counts.get(key))
+            for key, n in counts.items():
+                if key and (artist_id, key) not in albums:
+                    conn.execute(
+                        "UPDATE owned_albums SET track_count = ? WHERE artist_id = ? "
+                        "AND album_key = ? AND source = 'filesystem'",
+                        (n, artist_id, key))
+            # Re-tagged away entirely: the old album name is no longer held.
+            conn.executemany(
+                "DELETE FROM owned_albums WHERE artist_id = ? AND album_key = ? "
+                "AND source = 'filesystem'",
+                [(owner, key) for owner, key in retagged
+                 if owner == artist_id and key not in counts])
+            db.record_artist_folders(conn, artist_id, folders)
+        conn.commit()
+    files.clear()
+
+
+def _under(path, folders):
+    return any(path == f or path.startswith(f.rstrip(os.sep) + os.sep) for f in folders)
+
+
+def _remove_gone(conn, scan_id, seen_paths, unreadable, previous, confirmed):
+    """Delete what a completed full scan no longer found.
+
+    Artists with a folder that couldn't be read keep everything. Raises
+    :class:`_TooFew` instead of removing more than half of a sizeable library.
+    """
+    with db._write_lock:
+        protected = set()
+        if unreadable:
+            protected = {r["artist_id"] for r in conn.execute(
+                "SELECT artist_id, folder FROM artist_folders")
+                if _under(r["folder"], unreadable)}
+        stale = ("source = 'filesystem' AND (scan_id IS NULL OR scan_id != ?)")
+        albums = [(r["artist_id"], r["album_key"]) for r in conn.execute(
+            f"SELECT artist_id, album_key FROM owned_albums WHERE {stale}", (scan_id,))
+            if r["artist_id"] not in protected]
+        if (not confirmed and previous > _GUARD_MIN_ALBUMS
+                and len(albums) > previous / 2):
+            raise _TooFew()
+        conn.executemany(
+            "DELETE FROM owned_albums WHERE artist_id = ? AND album_key = ? "
+            "AND source = 'filesystem'", albums)
+        artists = [r["artist_id"] for r in conn.execute(
+            f"SELECT artist_id FROM artist_library_stats WHERE {stale}", (scan_id,))
+            if r["artist_id"] not in protected]
+        conn.executemany(
+            "DELETE FROM artist_library_stats WHERE artist_id = ? "
+            "AND source = 'filesystem'", [(a,) for a in artists])
+        for artist_id in artists:
+            db.recompute_track_count(conn, artist_id)
+        conn.executemany(
+            "DELETE FROM scanned_files WHERE path = ?",
+            [(r["path"],) for r in conn.execute("SELECT path FROM scanned_files")
+             if r["path"] not in seen_paths and not _under(r["path"], unreadable)])
+        conn.commit()
+
+
+def _readable(path):
+    try:
+        with open(path, "rb") as handle:
+            handle.read(1)
+    except OSError:
+        return False
+    return True
+
+
+def _library_changed():
+    """Quality labels and ownership just changed; drop what was built on them."""
+    gaps.invalidate()
+    from . import grabber  # local: grabber imports plugins, which import us
+    grabber.invalidate_library_index()
+    db.invalidate_joint_credits()
+
+
+def scan_directory(directory, quick=False, confirm_removals=False):
     """Walk *directory*, collect artists, and upsert them into the database.
 
+    A completed full scan also removes what is gone from disk; pass
+    *confirm_removals* to let it remove more than half of the library.
     Returns a summary dict. Designed to be called from a background thread.
     """
+    global _full_scan_id
     if get_scan_state().get("running"):
         return {"error": "scan already running"}
 
@@ -237,113 +394,172 @@ def scan_directory(directory, quick=False):
 
     conn = db.get_connection()
     log_id = None
-    start_time = time.time()
+
+    def finish_log(status, message, *counts):
+        if log_id is None:
+            return
+        try:
+            with db._write_lock:
+                conn.rollback()
+                conn.execute(
+                    "UPDATE scan_log SET finished_at = datetime('now'), status = ?, "
+                    "message = ? WHERE id = ?", (status, message, log_id))
+                if counts:
+                    conn.execute(
+                        "UPDATE scan_log SET files_seen = ?, artists_found = ? "
+                        "WHERE id = ?", (*counts, log_id))
+                conn.commit()
+        except Exception:
+            caught("couldn't record the scan result")
+
     try:
-        cur = conn.execute(
-            "INSERT INTO scan_log (status, message) VALUES ('running', ?)",
-            (f"{mode} scan {directory}",),
-        )
-        log_id = cur.lastrowid
-        conn.commit()
+        # Quick needs to know what each file contributed last time.
+        if quick and not conn.execute("SELECT 1 FROM scanned_files LIMIT 1").fetchone():
+            quick, mode = False, "full"
+            _set_scan_state(mode=mode)
+
+        with db._write_lock:
+            cur = conn.execute(
+                "INSERT INTO scan_log (status, message) VALUES ('running', ?)",
+                (f"{mode} scan {directory}",),
+            )
+            log_id = cur.lastrowid
+            conn.commit()
 
         if not directory or not os.path.isdir(directory):
             raise FileNotFoundError(f"music directory not found: {directory!r}")
+        directory = os.path.abspath(directory)
+        os.listdir(directory)  # an unreadable root is an error, not an empty library
 
         prefer_album = (db.get_setting("prefer_album_artist") or "true") != "false"
 
-        last_scan = 0.0
+        known = {}
         if quick:
-            try:
-                last_scan = float(db.get_setting("last_scan_time") or 0)
-            except (TypeError, ValueError):
-                last_scan = 0.0
+            known = {r["path"]: (r["mtime"], r["size"]) for r in conn.execute(
+                "SELECT path, mtime, size FROM scanned_files")}
+        else:
+            _full_scan_id = time.time_ns()
+        previous = conn.execute(
+            "SELECT COUNT(*) FROM owned_albums WHERE source = 'filesystem'"
+        ).fetchone()[0]
 
-        # full: absolute running totals; quick: unflushed deltas + seen set.
-        running = {}
+        running = {}     # full: absolute running totals per artist
+        changed = {}     # full: the artists to write at the next flush
+        pending = []     # files to record at the next flush
+        unreadable = set()
+        seen_paths = set()
         seen_artists = set()
         files_seen = 0
         processed = 0
         since_flush = 0
 
-        for root, _dirs, files in os.walk(directory):
+        def flush():
+            if quick:
+                _flush_quick(conn, pending)
+            else:
+                _flush_full(conn, changed, pending)
+
+        def walk_error(exc):
+            unreadable.add(exc.filename or directory)
+
+        for root, _dirs, files in os.walk(directory, onerror=walk_error):
             for fname in files:
                 ext = os.path.splitext(fname)[1].lower()
                 if ext not in AUDIO_EXTENSIONS:
                     continue
                 files_seen += 1
                 path = os.path.join(root, fname)
+                seen_paths.add(path)
 
                 # Cancellation point: between files is the only safe place
                 # to stop a walk that may be hundreds of thousands of them.
                 scans.raise_if_stopped()
 
-                if quick:
-                    # Skip the expensive tag read for files unchanged since the
-                    # last scan -- this is what makes a quick scan quick.
-                    try:
-                        if os.path.getmtime(path) <= last_scan:
-                            continue
-                    except OSError:
-                        continue
+                if files_seen % 200 == 0:
+                    _set_scan_state(files_seen=files_seen,
+                                    artists_found=len(seen_artists),
+                                    message=f"scanning {root}")
 
-                name, mbid, album, rg_mbid, quality = _extract(path, prefer_album)
+                try:
+                    stat = os.stat(path)
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    unreadable.add(root)
+                    continue
+                # Unchanged since it was last read: skip the expensive tag
+                # read, which is what makes a quick scan quick.
+                if quick and known.get(path) == (stat.st_mtime, stat.st_size):
+                    continue
+
+                tags = _extract(path, prefer_album)
+                name, mbid, album, rg_mbid, quality = tags
+                if not name and not album and not _readable(path):
+                    unreadable.add(root)
+                    continue
                 processed += 1
+                since_flush += 1
                 # "Various Artists" and friends are a compilation credit, not
                 # someone to track: skipping them here is what keeps them out
                 # of the library, the release feed and everything downstream.
                 if not name or db.is_non_artist(name):
-                    continue
+                    name = None
+                key = name.lower() if name else None
+                album_key = (db.owned_album_key(album) or None) if name else None
+                if name:
+                    seen_artists.add(key)
 
-                key = name.lower()
-                seen_artists.add(key)
-                entry = running.setdefault(key, {"name": name, "count": 0, "mbid": None, "albums": {}, "folders": set()})
-                entry["count"] += 1
-                entry["folders"].add(root)
-                if mbid and not entry["mbid"]:
-                    entry["mbid"] = mbid
-                if album:
-                    ak = album.strip().lower()
-                    if ak:
-                        alb = entry["albums"].setdefault(
-                            ak, {"title": album.strip(), "rg_mbid": None, "format": None,
-                                 "tracks": 0, "folders": set()})
-                        if rg_mbid and not alb["rg_mbid"]:
-                            alb["rg_mbid"] = rg_mbid
-                        alb["format"] = gaps.better_quality(alb["format"], quality)
-                        alb["tracks"] += 1
-                        alb["folders"].add(root)
+                if quick:
+                    pending.append((path, stat.st_mtime, stat.st_size,
+                                    tags if name else None))
+                else:
+                    pending.append((path, stat.st_mtime, stat.st_size, key, album_key))
+                    if name:
+                        entry = running.setdefault(key, {
+                            "name": name, "count": 0, "mbid": None,
+                            "albums": {}, "folders": set()})
+                        changed[key] = entry
+                        entry["count"] += 1
+                        entry["folders"].add(root)
+                        if mbid and not entry["mbid"]:
+                            entry["mbid"] = mbid
+                        if album_key:
+                            alb = entry["albums"].setdefault(
+                                album_key, {"title": album.strip(), "rg_mbid": None,
+                                            "format": None, "tracks": 0})
+                            if rg_mbid and not alb["rg_mbid"]:
+                                alb["rg_mbid"] = rg_mbid
+                            alb["format"] = gaps.better_quality(alb["format"], quality)
+                            alb["tracks"] += 1
 
-                since_flush += 1
                 if since_flush >= FLUSH_EVERY_FILES:
-                    _flush(conn, running, increment=quick)
+                    flush()
                     since_flush = 0
                     _set_scan_state(files_seen=files_seen,
                                     artists_found=len(seen_artists),
                                     message=f"scanning {root}")
-                elif files_seen % 200 == 0:
-                    _set_scan_state(files_seen=files_seen,
-                                    artists_found=len(seen_artists),
-                                    message=f"scanning {root}")
 
+        # A share that went away mid-walk must not look like deletions.
+        if not os.path.isdir(directory):
+            raise FileNotFoundError(f"music directory not found: {directory!r}")
         # An unmounted share looks like an empty folder. Say so rather than
         # report a good scan.
         if not quick and not seen_artists and db.library_stats("filesystem")["albums"]:
             raise db.EmptyScan()
 
         # Final flush of whatever is left.
-        _flush(conn, running, increment=quick)
+        flush()
 
-        # Record when this scan started so the next quick scan only looks at
-        # files added/changed afterwards.
-        db.set_setting("last_scan_time", repr(start_time))
+        warning = None
+        if not quick and files_seen:
+            try:
+                _remove_gone(conn, _full_scan_id, seen_paths, unreadable,
+                             previous, confirm_removals)
+            except _TooFew:
+                warning = TOO_FEW_MESSAGE
 
-        with db._write_lock:
-            conn.execute(
-                "UPDATE scan_log SET finished_at = datetime('now'), status = 'done', "
-                "files_seen = ?, artists_found = ?, message = ? WHERE id = ?",
-                (files_seen, len(seen_artists), f"{mode} scan complete", log_id),
-            )
-            conn.commit()
+        finish_log("done", warning or f"{mode} scan complete",
+                   files_seen, len(seen_artists))
 
         summary = {
             "mode": mode,
@@ -351,36 +567,30 @@ def scan_directory(directory, quick=False):
             "processed": processed,
             "artists_found": len(seen_artists),
         }
-        # Quality labels and ownership just changed under it.
-        gaps.invalidate()
-        from . import grabber  # local: grabber imports plugins, which import us
-        grabber.invalidate_library_index()
-        db.invalidate_joint_credits()
+        if warning:
+            summary["warning"] = warning
+        _library_changed()
         from .plugins import notifier  # local: avoids an import cycle
         notifier.notify(
             "scan_done", f"{mode.title()} scan finished",
-            f"{files_seen} files seen, {len(seen_artists)} artists.",
+            warning or f"{files_seen} files seen, {len(seen_artists)} artists.",
         )
         _set_scan_state(running=False, files_seen=files_seen,
-                        artists_found=len(seen_artists), message="done")
+                        artists_found=len(seen_artists), message=warning or "done")
         return summary
 
+    except scans.Cancelled:
+        finish_log("cancelled", "Cancelled.")
+        _library_changed()  # batches written before the stop are in
+        _set_scan_state(running=False, message="cancelled")
+        raise
     except Exception as exc:  # noqa: BLE001 - report any failure to the UI
         caught("report any failure to the UI")
-        if log_id is not None:
-            try:
-                conn.execute(
-                    "UPDATE scan_log SET finished_at = datetime('now'), "
-                    "status = 'error', message = ? WHERE id = ?",
-                    (str(exc), log_id),
-                )
-                conn.commit()
-            except Exception:
-                caught("couldn't record the scan error")
-                pass
+        finish_log("error", str(exc))
         _set_scan_state(running=False, message=f"error: {exc}")
         return {"error": str(exc)}
     finally:
+        _full_scan_id = None
         conn.close()
 
 
@@ -523,20 +733,27 @@ def scan_artist(artist_id):
     count = 0
     albums = {}
     folders = set()
+    read = []  # for scanned_files, so a quick scan doesn't read them again
     for d in _top_dirs(dirs):
         for root, _sub, files in os.walk(d):
             for fname in files:
                 if os.path.splitext(fname)[1].lower() not in AUDIO_EXTENSIONS:
                     continue
-                name, _mbid, album, rg_mbid, quality = _extract(
-                    os.path.join(root, fname), prefer_album)
+                path = os.path.join(root, fname)
+                name, _mbid, album, rg_mbid, quality = _extract(path, prefer_album)
                 # Only count files that actually belong to this artist.
                 if not name or name.lower() != sort_name or db.is_non_artist(name):
                     continue
                 count += 1
                 folders.add(root)
+                try:
+                    stat = os.stat(path)
+                    read.append((path, stat.st_mtime, stat.st_size,
+                                 db.owned_album_key(album) or None))
+                except OSError:
+                    pass
                 if album:
-                    ak = album.strip().lower()
+                    ak = db.owned_album_key(album)
                     if ak:
                         alb = albums.setdefault(
                             ak, {"title": album.strip(), "rg_mbid": None, "format": None,
@@ -572,6 +789,12 @@ def scan_artist(artist_id):
                               source="filesystem", fmt=alb.get("format"),
                               tracks=alb.get("tracks"))
             db.record_artist_folders(conn, artist_id, folders)
+            _stamp(conn, artist_id, albums)
+            # An empty table means no full scan has filled it yet; a few rows
+            # here would stop the next quick scan from running one.
+            if conn.execute("SELECT 1 FROM scanned_files LIMIT 1").fetchone():
+                for path, mtime, size, album_key in read:
+                    _record_file(conn, path, mtime, size, artist_id, album_key)
             # Replace just this artist's rows for each remote source, leaving
             # other artists' owned data on that source untouched.
             for src_key, _label, res in remote:

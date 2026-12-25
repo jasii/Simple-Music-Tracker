@@ -58,9 +58,10 @@ class FilesystemLibrary(LibraryPlugin):
             return True, f"Found audio files under {directory}."
         return False, f"No audio files found under {directory}."
 
-    def scan(self, quick=False):
+    def scan(self, quick=False, confirm_removals=False):
         directory = _music_dir()
-        return scanner.scan_directory(directory, quick=quick)
+        return scanner.scan_directory(directory, quick=quick,
+                                      confirm_removals=confirm_removals)
 
     def find_track(self, artist, title):
         path = scanner.find_track_file(artist, title)

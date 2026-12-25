@@ -41,7 +41,8 @@ def library(db, make_artist, make_release):
     db.set_album_link(aid, "phantom brickworks", "rg-pb", 1)
     _exec(db, "INSERT INTO owned_albums (artist_id, album_key, title, source, format) "
               "VALUES (?, 'phantom brickworks', 'Phantom Brickworks', 'filesystem', 'FLAC')", (aid,))
-    _exec(db, "INSERT INTO artist_library_stats VALUES (?, 'filesystem', 9, 100.0)", (aid,))
+    _exec(db, "INSERT INTO artist_library_stats (artist_id, source, track_count, last_scanned) "
+              "VALUES (?, 'filesystem', 9, 100.0)", (aid,))
     _exec(db, "INSERT INTO artist_folders VALUES (?, '/music/Bibio')", (aid,))
     return aid
 

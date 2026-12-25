@@ -304,6 +304,19 @@ CREATE TABLE IF NOT EXISTS artist_library_stats (
     PRIMARY KEY (artist_id, source)
 );
 
+-- What each audio file contributed when the filesystem scan last read it, so a
+-- quick scan can tell what changed and replace it. A NULL artist is a file
+-- that counts for nobody.
+CREATE TABLE IF NOT EXISTS scanned_files (
+    path      TEXT PRIMARY KEY,
+    mtime     REAL NOT NULL,
+    size      INTEGER NOT NULL,
+    artist_id INTEGER REFERENCES artists (id) ON DELETE CASCADE,
+    album_key TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_scanned_files_artist
+    ON scanned_files (artist_id, album_key);
+
 -- Folders where an artist's tracks were found during a scan, so a per-artist
 -- rescan can walk just those directories instead of the whole library.
 CREATE TABLE IF NOT EXISTS artist_folders (
@@ -735,6 +748,13 @@ def _migrate(conn):
             "INSERT OR IGNORE INTO artist_library_stats (artist_id, source, track_count) "
             "SELECT id, 'filesystem', track_count FROM artists WHERE track_count > 0"
         )
+
+    # Which full filesystem scan last saw a row; a completed one removes the
+    # rest. After the owned_albums rebuild above, which would drop it.
+    for table in ("owned_albums", "artist_library_stats"):
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if "scan_id" not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN scan_id INTEGER")
 
 
 # The discovery sources that exist, so cached rows from any other can go.
@@ -2309,7 +2329,7 @@ def export_settings():
 _ARTIST_TABLES = ("album_links", "owned_albums", "artist_library_stats", "artist_folders")
 # Columns a backup leaves out, per table. Everything else is read from the
 # schema, so a new column is never forgotten.
-_BACKUP_EXCLUDE = {}
+_BACKUP_EXCLUDE = {"owned_albums": ("scan_id",), "artist_library_stats": ("scan_id",)}
 
 
 def _backup_columns(conn, table):

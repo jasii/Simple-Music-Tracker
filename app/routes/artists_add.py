@@ -105,6 +105,10 @@ def api_merge_artists(artist_id):
                     (artist_id, sid),
                 )
                 conn.execute("DELETE FROM artist_folders WHERE artist_id = ?", (sid,))
+                conn.execute(
+                    "UPDATE scanned_files SET artist_id = ? WHERE artist_id = ?",
+                    (artist_id, sid),
+                )
                 # Fold each source per-library track count into the target's, then
                 # recompute below; clears the source's stats rows too.
                 for srow in conn.execute(
