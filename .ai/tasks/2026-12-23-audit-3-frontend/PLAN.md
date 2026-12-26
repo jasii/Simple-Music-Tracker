@@ -32,15 +32,15 @@ UI audit score today: 12 of 20 (accessibility 2, performance 3, theming 3, respo
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
 | f1 | API errors, copy helper, test setup | `api.ts`, `lib/apiError.ts`, `lib/copy.ts` (new), `package.json`, `vite.config.ts` | - | merged | audit3-f1 |
-| f2 | Page states, titles, skip link, navigation | `components/PageState.tsx` (new), `lib/usePageTitle.ts` (new), `Layout.tsx`, `nav.tsx`, `App.tsx`, `Ignored.tsx` | f1 | checking | audit3-f2 |
-| f3 | Settings form that cannot lose edits | `settings/useSettingsForm.ts`, `Settings.tsx`, `settings/shared.tsx`, `setup/steps.tsx` | f1 | checking | audit3-f3 |
-| f4 | Artists page | `Artists.tsx`, `DataTable.tsx`, `TableActionBar.tsx`, `BoxCheck.tsx`, `MergeSelected.tsx` | f2 | todo | |
+| f2 | Page states, titles, skip link, navigation | `components/PageState.tsx` (new), `lib/usePageTitle.ts` (new), `Layout.tsx`, `nav.tsx`, `App.tsx`, `Ignored.tsx` | f1 | merged | audit3-f2 |
+| f3 | Settings form that cannot lose edits | `settings/useSettingsForm.ts`, `Settings.tsx`, `settings/shared.tsx`, `setup/steps.tsx` | f1 | merged | audit3-f3 |
+| f4 | Artists page | `Artists.tsx`, `DataTable.tsx`, `TableActionBar.tsx`, `BoxCheck.tsx`, `MergeSelected.tsx` | f2 | building | audit3-f4 |
 | f5 | Artist page | `ArtistDetail.tsx`, `ArtistArtwork.tsx`, `app/routes/discography.py` | f4 | todo | |
 | f6 | Album and Following pages | `AlbumDetail.tsx`, `Following.tsx`, `AlbumLinks.tsx` | f2 | todo | |
-| f7 | Upcoming and calendar | `Upcoming.tsx`, `RelView.tsx`, `lib/upcoming.ts` | f2 | todo | |
-| f8 | Missing, Wanted, downloads, artwork review | `Missing.tsx`, `WantedList.tsx`, `Wanted.tsx`, `DownloadsPanel.tsx`, `ArtworkReview.tsx` | f2 | todo | |
+| f7 | Upcoming and calendar | `Upcoming.tsx`, `RelView.tsx`, `lib/upcoming.ts` | f2 | building | audit3-f7 |
+| f8 | Missing, Wanted, downloads, artwork review | `Missing.tsx`, `WantedList.tsx`, `Wanted.tsx`, `DownloadsPanel.tsx`, `ArtworkReview.tsx` | f2 | building | audit3-f8 |
 | f9 | Discover | `pages/discover/*` | f2, f7 | todo | |
-| f10 | Player | `PreviewPlayer.tsx`, `lib/playPrefs.ts` | f1 | checking | audit3-f10 |
+| f10 | Player | `PreviewPlayer.tsx`, `lib/playPrefs.ts` | f1 | merged | audit3-f10 |
 | f11 | Login, setup and settings sections | `Login.tsx`, `Setup.tsx`, `settings/{SecuritySection,SystemSection,NotificationsSection,LibrarySources,LibrarySection,SsoCard,About}.tsx` | f3 | todo | |
 | f12 | Tokens, surfaces and motion | `shadcn.css`, `global.css`, `color-mode.tsx`, `index.html`, `DESIGN.md` | f5, f6, f8, f9, f10, f11 | todo | |
 | f13 | Whole-app check at both sizes and themes | any frontend file, small fixes only | f12 | todo | |
@@ -145,6 +145,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 
 **Tests**: bulk uses one request and undo sends the opposite; a late compare answer is ignored; a failed "owned" toggle rolls back.
 
+**Also** (from f2 and phase 2): the page still shows "Loading..." for an artist that does not exist: use `PageState` with `notFound`, and handle an id that is not a number. The discography call can answer 503 with a message that the list is being fetched in the background: show it with a "Try again" button and keep any list already on screen.
+
 ### f6. Album and Following pages
 
 **Problems**: `AlbumDetail.toggleFollow` (94) ignores errors and uses its own button. `Following.unfollow` (53) has no undo and no error handling. Both show "Loading..." for ever on failure. The filter on Following has no label.
@@ -232,6 +234,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 
 **Tests**: Login with a failed state request; the import dialog text for three combinations; a deleted token fails and stays listed.
 
+**Also** (from f2 and f3): Login and Setup have no skip link; add the one from `Layout`. `SettingsGate.tsx` has its own load error: use `PageState`.
+
 ### f12. Tokens, surfaces and motion
 
 **Problems**, measured: input and border outlines are 1.26:1 to 1.39:1 against the background, below the 3:1 that WCAG 1.4.11 asks for input edges. Light `brand` text on `brand-muted` is 4.48:1. The `theme-color` meta tag is black in light mode. Shadows above `shadow-sm` sit on app surfaces (`PrewarmNotice.tsx:49`, `TableActionBar.tsx:25`, `WantedList.tsx:101`, `Upcoming.tsx:232`, `AgendaRow.tsx:145`, `LastfmTab.tsx:289`, `SimilarArtists.tsx:308`). "New" badges use `primary` instead of `brand`. `DESIGN.md` says there are seven Settings sections; there are eight.
@@ -245,6 +249,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 6. Update `DESIGN.md`: sections, `PageState`, the phone row pattern, the outline rule, `--player-h`.
 
 **Check**: write a small script for the contrast of each text token on each surface and of inputs on the background, in both themes, and put its table in your report.
+
+**Also** (from f10): the footer in `Layout.tsx` adds `--player-h` on phones on top of the player's own spacer, which leaves a blank strip at the end of the page. Keep one.
 
 ### f13. Whole-app check at both sizes and themes
 
@@ -264,3 +270,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 15:58 f1 building while phase 2 is in QA
 - 2026-12-25 16:05 f1 merged; f2, f3, f10 building
 - 2026-12-25 16:13 f2, f3, f10 built; checkers running
+- 2026-12-25 16:18 f2, f3, f10 merged; f4, f7, f8 building
