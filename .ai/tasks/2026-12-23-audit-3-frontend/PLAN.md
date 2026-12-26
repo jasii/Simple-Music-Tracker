@@ -34,11 +34,11 @@ UI audit score today: 12 of 20 (accessibility 2, performance 3, theming 3, respo
 | f1 | API errors, copy helper, test setup | `api.ts`, `lib/apiError.ts`, `lib/copy.ts` (new), `package.json`, `vite.config.ts` | - | merged | audit3-f1 |
 | f2 | Page states, titles, skip link, navigation | `components/PageState.tsx` (new), `lib/usePageTitle.ts` (new), `Layout.tsx`, `nav.tsx`, `App.tsx`, `Ignored.tsx` | f1 | merged | audit3-f2 |
 | f3 | Settings form that cannot lose edits | `settings/useSettingsForm.ts`, `Settings.tsx`, `settings/shared.tsx`, `setup/steps.tsx` | f1 | merged | audit3-f3 |
-| f4 | Artists page | `Artists.tsx`, `DataTable.tsx`, `TableActionBar.tsx`, `BoxCheck.tsx`, `MergeSelected.tsx` | f2 | building | audit3-f4 |
+| f4 | Artists page | `Artists.tsx`, `DataTable.tsx`, `TableActionBar.tsx`, `BoxCheck.tsx`, `MergeSelected.tsx` | f2 | checking | audit3-f4 |
 | f5 | Artist page | `ArtistDetail.tsx`, `ArtistArtwork.tsx`, `app/routes/discography.py` | f4 | todo | |
 | f6 | Album and Following pages | `AlbumDetail.tsx`, `Following.tsx`, `AlbumLinks.tsx` | f2 | todo | |
-| f7 | Upcoming and calendar | `Upcoming.tsx`, `RelView.tsx`, `lib/upcoming.ts` | f2 | building | audit3-f7 |
-| f8 | Missing, Wanted, downloads, artwork review | `Missing.tsx`, `WantedList.tsx`, `Wanted.tsx`, `DownloadsPanel.tsx`, `ArtworkReview.tsx` | f2 | building | audit3-f8 |
+| f7 | Upcoming and calendar | `Upcoming.tsx`, `RelView.tsx`, `lib/upcoming.ts` | f2 | checking | audit3-f7 |
+| f8 | Missing, Wanted, downloads, artwork review | `Missing.tsx`, `WantedList.tsx`, `Wanted.tsx`, `DownloadsPanel.tsx`, `ArtworkReview.tsx` | f2 | checking | audit3-f8 |
 | f9 | Discover | `pages/discover/*` | f2, f7 | todo | |
 | f10 | Player | `PreviewPlayer.tsx`, `lib/playPrefs.ts` | f1 | merged | audit3-f10 |
 | f11 | Login, setup and settings sections | `Login.tsx`, `Setup.tsx`, `settings/{SecuritySection,SystemSection,NotificationsSection,LibrarySources,LibrarySection,SsoCard,About}.tsx` | f3 | todo | |
@@ -155,6 +155,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 
 **Tests**: undo restores both follow and notify; a failed unfollow puts the row back in the same place.
 
+**Also** (from f8): `AlbumDetail.tsx` still sets `localStorage.missingTab` before linking to `/missing`. Link to `/missing?tab=downloads` instead. `DataTable`, `BoxCheck` and `TableActionBar` changed in f4: check that Following still looks right with them.
+
 ### f7. Upcoming and calendar
 
 **Problems**, confirmed on screen at 390 px: a row has 150 px artwork plus a column of service icons, which leaves about 55 px for text, so titles break into one word per line. All rows are drawn at once. The phone toolbar takes three rows. The play button group (`HypeButtons`, 55) is unlabelled. Headings jump from h1 to h3. In `RelView.Calendar` (146) the `DayButton` is defined inside the component, so React may recreate every day button on each render and drop keyboard focus.
@@ -203,6 +205,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 
 **Tests**: no request after unmount; polling recovers after a failure; the filtered-empty message; an open row menu stays with its release when the list changes.
 
+**Also** (from f7): the cutoff for past weeks in `discover/index.tsx` treats a partial date as the first day of its period. Use the helpers in `lib/dates.ts`.
+
 ### f10. Player
 
 **Problems** (`PreviewPlayer.tsx`): playback stops on a dead track or a failed lookup. The player has no region label. The single-key shortcuts cannot be turned off (WCAG 2.1.4). The page spacer is a fixed `h-28`, whatever the player's height. Several buttons are under 24 px.
@@ -235,6 +239,8 @@ Read this section and `DESIGN.md`, then only your own step below.
 **Tests**: Login with a failed state request; the import dialog text for three combinations; a deleted token fails and stays listed.
 
 **Also** (from f2 and f3): Login and Setup have no skip link; add the one from `Layout`. `SettingsGate.tsx` has its own load error: use `PageState`.
+
+**Also** (from f4 and f8): in the setup wizard at 390 px, the "Quick scan" button runs out of the library card.
 
 ### f12. Tokens, surfaces and motion
 
@@ -271,3 +277,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 16:05 f1 merged; f2, f3, f10 building
 - 2026-12-25 16:13 f2, f3, f10 built; checkers running
 - 2026-12-25 16:18 f2, f3, f10 merged; f4, f7, f8 building
+- 2026-12-25 16:24 f4, f7, f8 built; checkers running. Follow-ups added to f6, f9 and f11
