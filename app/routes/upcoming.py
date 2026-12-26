@@ -72,7 +72,9 @@ def api_upcoming_releases():
     """Releases for followed artists within an explicit date range.
 
     Params: from=YYYY-MM-DD (default today; "history" = the History setting),
-    to=YYYY-MM-DD (default +366 days).
+    to=YYYY-MM-DD (default +366 days, plus releases dated only by a month or
+    year that starts before then: "2027" sorts at the end of 2027, and would
+    otherwise be left out for most of the year before).
     Powers the agenda (week-by-week) and calendar views. Includes past dates
     when the range asks for them (so a calendar month grid can be filled).
     """
@@ -92,7 +94,7 @@ def api_upcoming_releases():
     else:
         start = _parse(request.args.get("from"), today)
     end = _parse(request.args.get("to"), today + timedelta(days=366))
-    items = upcoming_between(start, end)
+    items = upcoming_between(start, end, include_begun=not request.args.get("to"))
     return jsonify({
         "from": start.isoformat(),
         "to": end.isoformat(),

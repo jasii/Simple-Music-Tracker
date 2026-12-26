@@ -172,7 +172,7 @@ export function ReleaseIcons({
   // Quiet until hovered: these are a footnote on the page, not its subject.
   const iconCls = "grayscale opacity-45 transition hover:grayscale-0 hover:opacity-100";
   const searches = useSearchLinks();
-  const linkCls = "inline-flex size-6 items-center justify-center";
+  const linkCls = "inline-flex size-6 items-center justify-center max-sm:size-8";
   return (
     <div className="mt-1 flex gap-3">
       <a href={`https://www.last.fm/music/${a}/${al}`} className={linkCls} target="_blank" rel="noopener noreferrer"

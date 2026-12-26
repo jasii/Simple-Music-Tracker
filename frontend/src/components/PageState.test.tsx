@@ -63,3 +63,17 @@ test("a failed refresh keeps the data and offers another try", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(query.refetch).toHaveBeenCalledOnce();
 });
+
+test("the error title is the page's h1 where the data would have supplied it", () => {
+  renderWithProviders(
+    <PageState
+      query={{ data: undefined, error: new ApiError("No.", 500), isError: true, refetch: vi.fn() }}
+      empty={null}
+      errorTitle="Couldn't load this artist."
+      errorIsHeading
+    >
+      {null}
+    </PageState>,
+  );
+  expect(screen.getByRole("heading", { level: 1, name: "Couldn't load this artist." })).toBeTruthy();
+});

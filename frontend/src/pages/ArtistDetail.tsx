@@ -334,7 +334,7 @@ export default function ArtistDetail() {
 
   if (id === null) return <NotFound {...notFound} />;
   return (
-    <PageState query={query} empty={null} notFound={notFound} skeleton={headerSkeleton} errorTitle="Couldn't load this artist.">
+    <PageState query={query} empty={null} notFound={notFound} skeleton={headerSkeleton} errorTitle="Couldn't load this artist." errorIsHeading>
       {/* Keyed: nothing chosen on one artist carries over to the next. */}
       {(artist) => <ArtistView key={id} id={id} artist={artist} />}
     </PageState>

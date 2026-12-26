@@ -334,13 +334,13 @@ function SimilarRow({
   return (
     <div
       className={
-        "relative -mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
+        "relative -mx-2 flex items-start gap-3 rounded-lg px-2 py-2.5 sm:items-center transition-colors" +
         (active ? " bg-brand-muted" : "")
       }
     >
       {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
-      <div className="relative flex-none">
-        <AlbumArt src={info?.image_url} boxSize="150px" rounded="md" />
+      <div className="relative flex-none [--art:--spacing(18)] sm:[--art:150px]">
+        <AlbumArt src={info?.image_url} boxSize="var(--art)" rounded="md" />
         <Button
           size="icon-sm"
           variant={active ? "default" : "secondary"}

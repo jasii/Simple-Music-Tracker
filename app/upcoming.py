@@ -110,8 +110,12 @@ def _query_upcoming(window="month", include_past=False):
     return _apply_art_overrides(results)
 
 
-def upcoming_between(start, end):
-    """Followed artists' releases dated *start* to *end*, soonest first."""
+def upcoming_between(start, end, include_begun=False):
+    """Followed artists' releases dated *start* to *end*, soonest first.
+
+    A partial date counts as the last day of its month or year. With
+    *include_begun*, one whose month or year starts by *end* is in range too.
+    """
     today = date.today()
     conn = db.get_connection()
     try:
@@ -128,7 +132,10 @@ def upcoming_between(start, end):
     items = []
     for row in rows:
         item = _dated_item(row, today)
-        if item and start.isoformat() <= item["normalized_date"] <= end.isoformat():
+        if item is None or item["normalized_date"] < start.isoformat():
+            continue
+        first = dates.earliest(row["release_date"]) if include_begun else None
+        if item["normalized_date"] <= end.isoformat() or (first and first <= end):
             items.append(item)
     # Already out: say whether the library has it, so past weeks on the
     # Upcoming page show what was missed. One library read for all of them

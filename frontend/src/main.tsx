@@ -7,6 +7,7 @@ import { Provider } from "./components/ui/provider";
 import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import App from "./App";
+import { ApiError } from "./lib/apiError";
 import { AUTH_KEY, watchForSignOut } from "./lib/auth";
 import "@fontsource-variable/schibsted-grotesk";
 import "./global.css";
@@ -38,7 +39,9 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 60_000,
       gcTime: 60 * 60_000,
-      retry: 1,
+      // Once more for a hiccup; a 4xx answer will not change.
+      retry: (failures, error) =>
+        failures < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
       refetchOnWindowFocus: false,
     },
   },

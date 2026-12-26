@@ -93,7 +93,7 @@ export function LearnMore({ children }: { children: React.ReactNode }) {
     <Collapsible className="mt-1">
       <CollapsibleTrigger
         type="button"
-        className="group inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="group inline-flex min-h-6 items-center gap-1 rounded-sm text-xs max-sm:min-h-8 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         Learn more
         <LuChevronDown aria-hidden className="size-3 transition-transform group-data-[state=open]:rotate-180" />
@@ -241,7 +241,7 @@ export function FoldedCard({ title, children }: {
       <CardContent>
         <Accordion type="single" collapsible>
           <AccordionItem value={title} className="border-b-0">
-            <AccordionTrigger className="py-0 hover:no-underline">
+            <AccordionTrigger className="min-h-8 items-center py-0 hover:no-underline">
               <span className="text-lg font-semibold">{title}</span>
             </AccordionTrigger>
             <AccordionContent className="pb-0">
@@ -462,8 +462,8 @@ export function PluginCard({
 } & PluginTestProps) {
   return (
     <Section>
-      <div className="flex items-start justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-40">
           <Legend>
             <span className="flex items-center gap-2">
               <ServiceIcon name={p.icon} size={18} />
@@ -484,7 +484,7 @@ export function PluginCard({
             </p>
           )}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
+        <div className="ml-auto flex max-w-full flex-col items-end gap-1">
           <div className="flex items-center gap-3">
             {p.has_test && on && (
               <Button size="xs" variant="outline" onClick={() => onTest(p.kind, p.key)}>

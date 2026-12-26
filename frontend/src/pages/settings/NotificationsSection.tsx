@@ -161,7 +161,7 @@ export function NotificationsSection({ get, set, flush }: SettingsProps) {
       <Section>
         <Legend>When to announce a release</Legend>
         <Hint>
-          Applies to every channel below: an artist set to <strong>Notify</strong>
+          Applies to every channel below: an artist set to <strong>Notify</strong>{" "}
           triggers one announcement per release, either the moment it's found or
           as its release date approaches.
         </Hint>

@@ -2,6 +2,7 @@
 // signed in; the app only asks, and shows the sign-in or setup page when the
 // answer says so.
 import { useQuery } from "@tanstack/react-query";
+import { toastError } from "./toastError";
 
 export interface AuthState {
   mode: "none" | "token" | "local" | "oidc" | "local+oidc" | "setup";
@@ -100,6 +101,14 @@ export function watchForSignOut(onSignedOut: () => void) {
  * the provider's own sign-out page when ending the SSO session too.
  */
 export async function signOut(providerLogout?: string) {
-  await authCall("/api/auth/logout").catch(() => {});
+  try {
+    await authCall("/api/auth/logout");
+  } catch (err) {
+    // 401: the session had already ended, which is what was asked for.
+    if (!(err instanceof AuthError && err.status === 401)) {
+      toastError(err, "Couldn't sign out. You are still signed in.");
+      return;
+    }
+  }
   window.location.assign(providerLogout || "/login");
 }

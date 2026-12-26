@@ -123,13 +123,13 @@ export function AgendaRow({
     <div
       ref={rowRef}
       className={
-        "relative -mx-2 flex scroll-mt-20 scroll-mb-36 items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
+        "relative -mx-2 flex scroll-mt-20 scroll-mb-36 items-start gap-3 sm:items-center rounded-lg px-2 py-2.5 transition-colors" +
         (active ? " bg-brand-muted" : "")
       }
     >
       {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
-      <div className={"relative flex-none" + (r.heard && !active ? " opacity-60" : "")}>
-        <AlbumArt src={r.image} boxSize="150px" rounded="md" />
+      <div className={"relative flex-none [--art:--spacing(18)] sm:[--art:150px]" + (r.heard && !active ? " opacity-60" : "")}>
+        <AlbumArt src={r.image} boxSize="var(--art)" rounded="md" />
         {r.artist && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -139,7 +139,7 @@ export function AgendaRow({
                 aria-label={playLabel}
                 disabled={!!starting}
                 onClick={() => onPlay(r)}
-                className="absolute right-1.5 bottom-1.5 rounded-full"
+                className="absolute right-1 bottom-1 rounded-full sm:right-1.5 sm:bottom-1.5"
               >
                 {starting ? (
                   <LuLoaderCircle className="animate-spin" />
@@ -154,7 +154,7 @@ export function AgendaRow({
           </Tooltip>
         )}
       </div>
-      <div className={"min-w-0 flex-1" + (r.heard && !active ? " opacity-90" : "")}>
+      <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
           {href ? (
             <RouterLink to={href} className="inline-block hover:underline pointer-coarse:py-1">{r.album}</RouterLink>

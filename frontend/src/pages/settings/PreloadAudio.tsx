@@ -101,6 +101,7 @@ export function PreloadAudio({ get, set }: Pick<SettingsProps, "get" | "set">) {
       </Hint>
       <Label>Songs saved per release: {perRelease ? perRelease : "all"}</Label>
       <Slider
+        aria-label="Songs saved per release"
         className="my-2 max-w-sm"
         min={1}
         max={PER_RELEASE_ALL}

@@ -41,7 +41,7 @@ export function FollowControl({
 }) {
   const label = (text: string) => <span className={compact ? "max-md:sr-only" : undefined}>{text}</span>;
   return (
-    <div className={cn("flex items-center gap-1", className)}>
+    <div className={cn("flex flex-wrap items-center gap-1", className)}>
       {following ? (
         <Button
           size="xs"

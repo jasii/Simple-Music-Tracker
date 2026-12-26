@@ -27,6 +27,8 @@ interface Props<T> {
   /** Stands in for the content while it loads. */
   skeleton?: ReactNode;
   errorTitle?: string;
+  /** For a page whose h1 is part of the data: the error title stands in for it. */
+  errorIsHeading?: boolean;
   /** What a 404 says, and where it sends you. */
   notFound?: NotFoundProps;
   children: ReactNode | ((data: T) => ReactNode);
@@ -92,6 +94,7 @@ export function PageState<T>({
   isEmpty = (data) => Array.isArray(data) && data.length === 0,
   skeleton,
   errorTitle = "Couldn't load this page.",
+  errorIsHeading = false,
   notFound,
   children,
 }: Props<T>) {
@@ -99,9 +102,10 @@ export function PageState<T>({
   if (data === undefined) {
     if (!isError) return <Loading skeleton={skeleton} />;
     if (error instanceof ApiError && error.status === 404) return <NotFound {...notFound} />;
+    const Title = errorIsHeading ? "h1" : "p";
     return (
       <div role="alert" className="flex flex-col items-start gap-2 py-2">
-        <p className="font-medium">{errorTitle}</p>
+        <Title className="font-medium">{errorTitle}</Title>
         <p className="text-sm text-muted-foreground">{reason(error)}</p>
         <Button variant="outline" size="sm" onClick={() => void refetch()}>Try again</Button>
       </div>

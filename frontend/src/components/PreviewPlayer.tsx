@@ -790,13 +790,13 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
         >
           <div className="mx-auto flex max-w-[60rem] flex-wrap items-center gap-x-3 gap-y-1">
             <div className="min-w-[8rem] flex-1">
-              <p className="truncate text-sm font-medium">
+              <p className={cn("truncate text-sm font-medium", trackHref(current) && "max-sm:-my-1.5")}>
                 {trackHref(current) ? (
                   <a
                     href={trackHref(current)!}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:underline"
+                    className="inline-block max-w-full truncate align-bottom hover:underline max-sm:py-1.5"
                   >
                     {current.title}
                   </a>

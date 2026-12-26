@@ -31,3 +31,18 @@ def test_history_range_param(client, db, make_artist, make_release):
     resp = client.get("/api/upcoming/releases?from=history")
     titles = {r["title"] for r in resp.get_json()["releases"]}
     assert titles == {"Old One"}
+
+
+def test_partial_dates_that_start_within_the_year_ahead_are_listed(client, make_artist, make_release):
+    aid = make_artist("Clinic")
+    edge = date.today() + timedelta(days=366)
+    make_release(aid, "Some Time That Year", str(edge.year))
+    make_release(aid, "Some Time That Month", f"{edge:%Y-%m}")
+    make_release(aid, "The Year After", str(edge.year + 1))
+    make_release(aid, "The Day After", (edge + timedelta(days=1)).isoformat())
+    titles = {r["title"] for r in client.get("/api/upcoming/releases").get_json()["releases"]}
+    assert titles == {"Some Time That Year", "Some Time That Month"}
+    # An explicit range stays exact.
+    url = f"/api/upcoming/releases?from={date.today()}&to={date(edge.year, 12, 30)}"
+    titles = {r["title"] for r in client.get(url).get_json()["releases"]}
+    assert "Some Time That Year" not in titles

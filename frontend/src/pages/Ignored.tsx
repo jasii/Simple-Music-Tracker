@@ -82,6 +82,7 @@ export default function Ignored() {
 
       <PageState
         query={ignored}
+        errorTitle="Couldn't load your ignored artists."
         empty={
           <p className="text-muted-foreground">
             No ignored artists. Use "Ignore" on the Artists page to hide ones you don't want cluttering your library.

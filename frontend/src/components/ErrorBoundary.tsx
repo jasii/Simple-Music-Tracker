@@ -4,6 +4,9 @@
 import { Component, type ReactNode } from "react";
 import { Button } from "./ui/button";
 
+// A page's code that didn't download, as Chrome, Firefox and Safari word it.
+const NOT_LOADED = /dynamically imported module|importing a module script failed/i;
+
 type State = { error: Error | null };
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
@@ -20,15 +23,18 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
+    const notLoaded = NOT_LOADED.test(error.message);
     return (
       <div role="alert" className="mx-auto max-w-md py-16 text-center">
-        <h1 className="text-lg font-semibold">This page hit a problem</h1>
+        <h1 className="text-lg font-semibold">{notLoaded ? "Couldn't load this page" : "This page hit a problem"}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong showing it. Reloading usually sorts it out; other pages still work.
+          {notLoaded
+            ? "The server can't be reached, or the app was updated since you opened it."
+            : "Something went wrong showing it. Reloading usually sorts it out; other pages still work."}
         </p>
-        <p className="mt-3 font-mono text-xs break-words text-muted-foreground">{error.message}</p>
+        {!notLoaded && <p className="mt-3 font-mono text-xs break-words text-muted-foreground">{error.message}</p>}
         <Button className="mt-6" onClick={() => window.location.reload()}>
-          Reload
+          {notLoaded ? "Try again" : "Reload"}
         </Button>
       </div>
     );
