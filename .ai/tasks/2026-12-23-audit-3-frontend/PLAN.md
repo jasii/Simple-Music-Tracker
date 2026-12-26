@@ -42,8 +42,8 @@ UI audit score today: 12 of 20 (accessibility 2, performance 3, theming 3, respo
 | f9 | Discover | `pages/discover/*` | f2, f7 | merged | audit3-f9 |
 | f10 | Player | `PreviewPlayer.tsx`, `lib/playPrefs.ts` | f1 | merged | audit3-f10 |
 | f11 | Login, setup and settings sections | `Login.tsx`, `Setup.tsx`, `settings/{SecuritySection,SystemSection,NotificationsSection,LibrarySources,LibrarySection,SsoCard,About}.tsx` | f3 | merged | audit3-f11 |
-| f12 | Tokens, surfaces and motion | `shadcn.css`, `global.css`, `color-mode.tsx`, `index.html`, `DESIGN.md` | f5, f6, f8, f9, f10, f11 | building | audit3-f12 |
-| f13 | Whole-app check at both sizes and themes | any frontend file, small fixes only | f12 | todo | |
+| f12 | Tokens, surfaces and motion | `shadcn.css`, `global.css`, `color-mode.tsx`, `index.html`, `DESIGN.md` | f5, f6, f8, f9, f10, f11 | merged | audit3-f12 |
+| f13 | Whole-app check at both sizes and themes | any frontend file, small fixes only | f12 | building | audit3-f13 |
 
 ## Rules for every builder
 
@@ -284,3 +284,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 16:36 f5, f6, f9 built; checkers running
 - 2026-12-25 16:38 f5, f6, f9 merged; f11 building
 - 2026-12-25 16:46 f11 merged after adding tests for confirmed removals and restore warnings; f12 started
+- 2026-12-25 16:52 f12 merged; missing ListenBrainz icons added; f13 started, with criteria QA beside it
