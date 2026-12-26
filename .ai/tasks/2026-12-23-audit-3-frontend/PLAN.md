@@ -25,21 +25,22 @@ UI audit score today: 12 of 20 (accessibility 2, performance 3, theming 3, respo
 - [ ] Input outlines reach 3:1 against the background, and all text reaches 4.5:1, in both themes.
 - [ ] No console errors on any page at 1280 and 390 px, light and dark.
 - [ ] `npx tsc -b`, `npm run lint`, `npm test`, `npx vite build` and the backend tests pass. `impeccable detect frontend/src` reports nothing.
+- [ ] A release dated `2027-03` or `2027` is shown as "March 2027" or "2027" everywhere: artist, album, Wanted, Following, Upcoming and Discover.
 
 ## Steps
 
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
-| f1 | API errors, copy helper, test setup | `api.ts`, `lib/apiError.ts`, `lib/copy.ts` (new), `package.json`, `vite.config.ts` | - | building | audit3-f1 |
-| f2 | Page states, titles, skip link, navigation | `components/PageState.tsx` (new), `lib/usePageTitle.ts` (new), `Layout.tsx`, `nav.tsx`, `App.tsx`, `Ignored.tsx` | f1 | todo | |
-| f3 | Settings form that cannot lose edits | `settings/useSettingsForm.ts`, `Settings.tsx`, `settings/shared.tsx`, `setup/steps.tsx` | f1 | todo | |
+| f1 | API errors, copy helper, test setup | `api.ts`, `lib/apiError.ts`, `lib/copy.ts` (new), `package.json`, `vite.config.ts` | - | merged | audit3-f1 |
+| f2 | Page states, titles, skip link, navigation | `components/PageState.tsx` (new), `lib/usePageTitle.ts` (new), `Layout.tsx`, `nav.tsx`, `App.tsx`, `Ignored.tsx` | f1 | building | audit3-f2 |
+| f3 | Settings form that cannot lose edits | `settings/useSettingsForm.ts`, `Settings.tsx`, `settings/shared.tsx`, `setup/steps.tsx` | f1 | building | audit3-f3 |
 | f4 | Artists page | `Artists.tsx`, `DataTable.tsx`, `TableActionBar.tsx`, `BoxCheck.tsx`, `MergeSelected.tsx` | f2 | todo | |
 | f5 | Artist page | `ArtistDetail.tsx`, `ArtistArtwork.tsx`, `app/routes/discography.py` | f4 | todo | |
 | f6 | Album and Following pages | `AlbumDetail.tsx`, `Following.tsx`, `AlbumLinks.tsx` | f2 | todo | |
 | f7 | Upcoming and calendar | `Upcoming.tsx`, `RelView.tsx`, `lib/upcoming.ts` | f2 | todo | |
 | f8 | Missing, Wanted, downloads, artwork review | `Missing.tsx`, `WantedList.tsx`, `Wanted.tsx`, `DownloadsPanel.tsx`, `ArtworkReview.tsx` | f2 | todo | |
 | f9 | Discover | `pages/discover/*` | f2, f7 | todo | |
-| f10 | Player | `PreviewPlayer.tsx`, `lib/playPrefs.ts` | f1 | todo | |
+| f10 | Player | `PreviewPlayer.tsx`, `lib/playPrefs.ts` | f1 | building | audit3-f10 |
 | f11 | Login, setup and settings sections | `Login.tsx`, `Setup.tsx`, `settings/{SecuritySection,SystemSection,NotificationsSection,LibrarySources,LibrarySection,SsoCard,About}.tsx` | f3 | todo | |
 | f12 | Tokens, surfaces and motion | `shadcn.css`, `global.css`, `color-mode.tsx`, `index.html`, `DESIGN.md` | f5, f6, f8, f9, f10, f11 | todo | |
 | f13 | Whole-app check at both sizes and themes | any frontend file, small fixes only | f12 | todo | |
@@ -164,7 +165,7 @@ Read this section and `DESIGN.md`, then only your own step below.
 5. Move `DayButton` to module level and pass data through context or props. First check with a test that focus is really lost; if not, leave it and say so.
 6. Use `PageState`. Show partial dates ("March 2027") when `date_precision` is present, in a group at the end of that month.
 
-**Also** (from phase 2, b2): the API now sends `date_precision` with each release. Show "March 2027" or "2027" for partial dates instead of the last day of the period, and do not place them on a single day in the calendar.
+**Also** (from phase 2, b2): the API now sends `date_precision` with each release. Show "March 2027" or "2027" for partial dates instead of the last day of the period (fix `formatDate` in `src/lib/format.tsx`, which turns `2027-03` into "Mar 1, 2027", and the callers that format `normalized_date`), and do not place them on a single day in the calendar.
 
 **Tests**: focus stays on a calendar day after a re-render; only the first 30 rows are drawn, and jumping to a later date shows it.
 
@@ -261,3 +262,4 @@ Each has a default, so building can start without an answer.
 
 - 2026-12-23 planning: written from the audit of `cd634e2`, with screenshots of 8 pages at 1280 and 390 px, and 4 of them in light mode.
 - 2026-12-25 15:58 f1 building while phase 2 is in QA
+- 2026-12-25 16:05 f1 merged; f2, f3, f10 building

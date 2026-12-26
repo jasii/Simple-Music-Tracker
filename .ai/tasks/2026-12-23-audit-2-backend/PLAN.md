@@ -9,7 +9,7 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 ## Acceptance criteria
 
 - [ ] A setting written while another thread is loading settings is visible to the next read.
-- [ ] A release dated `2027-03` or `2027` is not reported as out, grabbed or sent as a release-day notification before the end of that month or year, and is shown as "March 2027" or "2027". (The "as soon as it is found" notification still fires at once, as it does for any future release, and names the month or year.)
+- [ ] A release dated `2027-03` or `2027` is not reported as out, grabbed or sent as a release-day notification before the end of that month or year, and the API sends its `date_precision` (phase 3, step f7, shows it). (The "as soon as it is found" notification still fires at once, as it does for any future release, and names the month or year.)
 - [ ] An exception anywhere in one scheduler task does not stop the others from running on the next tick.
 - [ ] A notification or webhook that fails is retried later with growing delays, and is sent once when it works.
 - [ ] Two grab passes started together grab each release once.
@@ -281,3 +281,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 15:52 b4, b8, b12 merged. b4 checker failure waived: the step asks for a non-blocking lock per pass and no thread ever waits on it; a release refused by every peer counts as not found, with the reason in the detail. b9, b11 building
 - 2026-12-25 15:55 b9, b11 built; checkers running
 - 2026-12-25 15:58 b9, b11 merged; QA next. Added while merging: a rate-limited source is not stored as a miss for suggested artists, and the add and set-MBID routes pass on the retry time. Known limit: db.match_key drops the Japanese voicing marks, so two titles that differ only by one share a key; changing it needs a migration of stored keys
+- 2026-12-25 16:05 QA: 12 of 15 pass. Fixed after QA: the 20 second limit now covers the whole page and not each call; match_key keeps Japanese voicing marks and the Cyrillic breve (its keys are stored only in library_gaps, which is rebuilt). Showing partial dates moved to phase 3. Accepted: only release and Wanted notifications are retried; the digest and the scan and download notices are sent once
