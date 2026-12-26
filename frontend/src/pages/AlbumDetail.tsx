@@ -1,17 +1,19 @@
-import { useEffect, useState } from "react";
-import { LuArrowLeft, LuFlame, LuLoaderCircle } from "react-icons/lu";
+import { useState } from "react";
+import { LuArrowLeft, LuFlame } from "react-icons/lu";
 import { toast } from "sonner";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useSearchParams } from "react-router";
 import { api } from "../api";
 import { AlbumArt } from "../components/AlbumArt";
 import { ArtistLink } from "../components/ArtistLink";
 import { ArtZoom } from "../components/ArtZoom";
+import { FollowControl } from "../components/FollowControl";
+import { NotFound, PageState } from "../components/PageState";
 import { WantButton } from "../components/Wanted";
 import { useBackLink } from "../components/ScrollMemory";
 import { PreviewPlayButton, type PreviewTrack } from "../components/PreviewPlayer";
 import { AlbumExclusiveSparkles, UniqueSparkle } from "../components/UniqueSparkle";
-import type { AlbumExtras, AlbumTrack } from "../types";
+import type { AlbumDetailResponse, AlbumExtras, AlbumTrack, Subscription } from "../types";
 import { ReleaseIcons, formatDate, shortQuality } from "../lib/format";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
@@ -20,6 +22,10 @@ import { statusBadge } from "../lib/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { usePageTitle } from "../lib/usePageTitle";
 import { toastError } from "../lib/toastError";
+import { optimistic } from "../lib/optimistic";
+
+// Buttons are 24px high with a mouse, and taller under a finger.
+const TOUCH = "max-md:h-8 pointer-coarse:h-9";
 
 // How a Soulseek download's status reads next to the album.
 const DOWNLOAD_STATUS: Record<string, string> = {
@@ -40,6 +46,17 @@ function fmtDuration(sec?: number | null): string {
 
 export default function AlbumDetail() {
   const [params] = useSearchParams();
+  const named = !!params.get("artist")?.trim() && !!params.get("title")?.trim();
+  if (!named) {
+    return <NotFound title="Album not found" message="This address doesn't name an album."
+      backTo="/upcoming" backLabel="Go to Upcoming" />;
+  }
+  return <Album />;
+}
+
+function Album() {
+  const [params] = useSearchParams();
+  const qc = useQueryClient();
   const artist = (params.get("artist") || "").trim();
   const title = (params.get("title") || "").trim();
   const mbid = (params.get("mbid") || "").trim();
@@ -52,9 +69,10 @@ export default function AlbumDetail() {
   const img = (params.get("img") || "").trim();
   usePageTitle(title || "Album");
 
-  const { data, isError, refetch } = useQuery({
-    queryKey: ["album", artist, title, mbid],
-    meta: { quietErrors: true }, // shows its own error
+  const albumKey = ["album", artist, title, mbid];
+  const album = useQuery({
+    queryKey: albumKey,
+    meta: { quietErrors: true }, // PageState shows it
     queryFn: () => api.album(artist, title, mbid || undefined),
     // The unique-track marks wait on a background pass over the artist's
     // albums the first time; poll until it has finished.
@@ -65,6 +83,7 @@ export default function AlbumDetail() {
         ? 5000
         : false,
   });
+  const { data, refetch } = album;
   // Write-up and tags, gathered from whichever metadata sources answer each
   // of them (Settings > Metadata sets the order). Fetched on its own so the
   // page never waits on a slow source to render.
@@ -82,26 +101,50 @@ export default function AlbumDetail() {
   });
   const downloader = (downloaderData?.plugins ?? []).find((p) => p.configured);
 
-  const [following, setFollowing] = useState(false);
-  useEffect(() => {
-    if (data) setFollowing(!!data.following);
-  }, [data]);
-
-  const msg = isError
-    ? "Failed to load tracklist."
-    : !data
-      ? "Loading..."
-      : "Tracklist not available yet.";
-
+  const subscription: Subscription = data?.subscription ?? (data?.following ? "subscribed" : "none");
   const [busy, setBusy] = useState(false);
-  function toggleFollow() {
-    const state = following ? "none" : "subscribed";
+  async function setSubscription(state: Subscription, previous: Subscription, error: string) {
+    const show = (to: Subscription, artistId?: number | null) =>
+      qc.setQueryData<AlbumDetailResponse>(albumKey, (d) => d && {
+        ...d,
+        following: to !== "none",
+        subscription: to,
+        artist_id: artistId ?? d.artist_id,
+      });
     setBusy(true);
-    api
-      .trackByName(artist, state)
-      .then(() => setFollowing(state !== "none"))
-      .catch((err) => toastError(err, `Couldn't ${state === "none" ? "unfollow" : "follow"} ${artist}`))
-      .finally(() => setBusy(false));
+    await qc.cancelQueries({ queryKey: albumKey });
+    let artistId: number | null = null;
+    const ok = await optimistic({
+      apply: () => {
+        show(state);
+        return () => show(previous);
+      },
+      request: () => api.trackByName(artist, state).then((r) => { artistId = r.id; }),
+      error,
+    });
+    setBusy(false);
+    if (!ok) return false;
+    show(state, artistId);
+    // Everything else that shows who is followed.
+    for (const queryKey of [["artists"], ["artist"], ["subscriptions"], ["ignored"], ["upcoming"], ["upcomingReleases"]]) {
+      void qc.invalidateQueries({ queryKey });
+    }
+    return true;
+  }
+  async function toggleFollow() {
+    if (subscription === "none") {
+      void setSubscription("subscribed", "none", `Couldn't follow ${artist}`);
+      return;
+    }
+    const was = subscription;
+    if (!(await setSubscription("none", was, `Couldn't unfollow ${artist}`))) return;
+    toast(`Unfollowed ${artist}`, {
+      action: { label: "Undo", onClick: () => void setSubscription(was, "none", `Couldn't follow ${artist} again`) },
+    });
+  }
+  function toggleNotify() {
+    const state = subscription === "notify" ? "subscribed" : "notify";
+    void setSubscription(state, subscription, `Couldn't change notifications for ${artist}`);
   }
 
   // Back link mirrors the old album_page logic. Going back to the page you
@@ -220,7 +263,7 @@ export default function AlbumDetail() {
   return (
     <div>
       <p className="mb-3">
-        <RouterLink to={back.to} onClick={back.onClick} className="inline-flex items-center gap-1.5 hover:underline">
+        <RouterLink to={back.to} onClick={back.onClick} className="inline-flex min-h-6 items-center gap-1.5 hover:underline max-md:min-h-8">
           <LuArrowLeft aria-hidden />
           {back.label}
         </RouterLink>
@@ -240,7 +283,7 @@ export default function AlbumDetail() {
           <h1 className="text-2xl font-bold">{title}</h1>
           {/* Their page here whether or not we have them yet: an unknown name
               is created and scraped on the way. */}
-          <ArtistLink name={artist} artistId={data?.artist_id} className="text-muted-foreground" />
+          <ArtistLink name={artist} artistId={data?.artist_id} className="inline-block py-0.5 text-muted-foreground max-md:py-1" />
           {releaseDate && <p className="mt-0.5 text-sm text-muted-foreground">{formatDate(releaseDate)}</p>}
           {(data?.primary_type || ownedFormats.length > 0 || short) && (
             <p className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -275,17 +318,21 @@ export default function AlbumDetail() {
               ))}
             </p>
           )}
-          <div className="mt-2">
-            <Button
-              size="xs"
-              variant={following ? "outline" : "default"}
-              disabled={busy}
-              onClick={toggleFollow}
-            >
-              {following ? "Following" : "Follow"}
-            </Button>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {/* Not until the answer is in: before that "Follow" would be a guess. */}
+            {data && (
+              <FollowControl
+                name={artist}
+                following={subscription !== "none"}
+                notifying={subscription === "notify"}
+                busy={busy}
+                notifyBusy={busy}
+                onToggleFollow={toggleFollow}
+                onToggleNotify={toggleNotify}
+              />
+            )}
             <WantButton
-              className="ml-2"
+              className={TOUCH}
               item={{ artist, album: title, mbid: mbid || null, release_date: releaseDate || null, image: img || data?.image }}
             />
             {short && downloader && (
@@ -293,7 +340,7 @@ export default function AlbumDetail() {
                 <TooltipTrigger asChild>
                   <Button
                     size="xs"
-                    className="ml-2"
+                    className={TOUCH}
                     disabled={fetchingMissing || job?.status === "searching" || job?.status === "downloading"}
                     onClick={getMissing}
                   >
@@ -312,7 +359,7 @@ export default function AlbumDetail() {
                 <TooltipTrigger asChild>
                   <Button
                     size="xs"
-                    className="ml-2"
+                    className={TOUCH}
                     disabled={grabbing || job?.status === "searching" || job?.status === "downloading"}
                     onClick={grabAlbum}
                   >
@@ -325,11 +372,7 @@ export default function AlbumDetail() {
           </div>
           {job && (
             <p className="mt-1.5 text-sm text-muted-foreground">
-              <RouterLink
-                to="/missing"
-                className="hover:underline"
-                onClick={() => { try { localStorage.setItem("missingTab", "downloads"); } catch {} }}
-              >
+              <RouterLink to="/missing?tab=downloads" className="inline-block py-0.5 hover:underline">
                 Soulseek: {DOWNLOAD_STATUS[job.status] ?? job.status}
                 {job.total ? ` · ${job.done}/${job.total} files` : ""}
                 {job.failed ? ` · ${job.failed} failed` : ""}
@@ -342,26 +385,26 @@ export default function AlbumDetail() {
 
       <AlbumFacts extras={extras} />
 
-      <h2 className="mt-6 mb-2 flex flex-wrap items-center gap-3 text-xl font-semibold">
-        Tracks
+      <div className="mt-6 mb-2 flex flex-wrap items-center gap-3">
+        <h2 className="text-xl font-semibold">Tracks</h2>
         {tracks.length > 0 && playable && !playable.ready && !playable.paused && (
-          <span className="flex min-w-[12rem] items-center gap-2 text-sm font-normal text-muted-foreground">
-            <Progress value={audioProgress} className="w-24" />
+          <span className="flex min-w-[12rem] items-center gap-2 text-sm text-muted-foreground">
+            <Progress value={audioProgress} className="w-24" aria-label="Finding audio" />
             finding audio {playable.progress?.done ?? 0}/{playable.progress?.total ?? tracks.length}
           </span>
         )}
         {tracks.length > 0 && playable?.paused && (
-          <span className="text-sm font-normal text-muted-foreground">
+          <span className="text-sm text-muted-foreground">
             finding audio waits for the pre-load to finish
           </span>
         )}
-      </h2>
-      {tracks.length === 0 ? (
-        <p className="flex items-center gap-2 text-muted-foreground">
-          {!data && !isError && <LuLoaderCircle aria-hidden className="animate-spin" />}
-          {msg}
-        </p>
-      ) : (
+      </div>
+      <PageState
+        query={album}
+        errorTitle="Couldn't load the tracklist."
+        isEmpty={(d) => !d.tracks?.length}
+        empty={<p className="text-muted-foreground">Tracklist not available yet.</p>}
+      >
         <div className="flex flex-col">
           {tracks.map((t, i) => (
             <div
@@ -382,7 +425,7 @@ export default function AlbumDetail() {
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 <span className="truncate">
                   {t.url ? (
-                    <a href={t.url} target="_blank" rel="noopener" className="hover:underline">{t.name}</a>
+                    <a href={t.url} target="_blank" rel="noopener" className="py-1 hover:underline">{t.name}</a>
                   ) : (
                     t.name
                   )}
@@ -432,7 +475,7 @@ export default function AlbumDetail() {
             </div>
           ))}
         </div>
-      )}
+      </PageState>
     </div>
   );
 }
@@ -472,7 +515,7 @@ function AlbumFacts({ extras }: { extras?: AlbumExtras }) {
           </p>
           <p className="mt-1 flex items-center gap-2">
             {long && (
-              <Button size="xs" variant="ghost" onClick={() => setOpen((v) => !v)}>
+              <Button size="xs" variant="ghost" className={TOUCH} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
                 {open ? "Show less" : "Read more"}
               </Button>
             )}

@@ -141,6 +141,9 @@ def api_album():
         conn.close()
     data["artist_id"] = row["id"] if row else None
     data["following"] = bool(row and row["subscription"] in ("subscribed", "notify"))
+    # The page's follow control needs to tell "notify" from "subscribed", and
+    # an undone unfollow has to put back whichever it was.
+    data["subscription"] = row["subscription"] if data["following"] else "none"
     data["owned"] = owned
     data["owned_format"] = owned_format
     data["owned_formats"] = owned_formats

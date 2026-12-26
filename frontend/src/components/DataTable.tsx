@@ -291,7 +291,7 @@ export function DataTable<T>({
           {summary && <span className="text-muted-foreground">{summary(rows.length, server ? server.total : data.length)}</span>}
           {pageSizeOptions && (
             <Select value={pageSizeChoice} onValueChange={changePageSize}>
-              <SelectTrigger size="sm" className="w-36">
+              <SelectTrigger size="sm" className="w-36" aria-label="Rows per page">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

@@ -625,6 +625,7 @@ export interface AlbumDetailResponse {
   tracks: AlbumTrack[];
   artist_id: number | null;
   following: boolean;
+  subscription?: Subscription;
   // The library already has this release.
   owned?: boolean;
   owned_format?: string | null;
