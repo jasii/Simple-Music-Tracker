@@ -191,6 +191,11 @@ export interface WishlistItem {
   added_at: number;
   notified_at: number | null;
   grabbed_at: number | null;
+  // Release-day reminder or grab that failed: tries so far, when the next is
+  // (null: no more), and why.
+  attempts: number;
+  next_attempt_at: number | null;
+  last_error: string | null;
 }
 
 // What the weekly Discover digest would send now.

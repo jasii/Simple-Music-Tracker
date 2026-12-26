@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api } from "../api";
 import type { DownloadJob } from "../types";
 import { timeAgo } from "../lib/format";
+import { PageState } from "./PageState";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Progress } from "./ui/progress";
@@ -43,13 +44,15 @@ function albumHref(j: DownloadJob): string {
  */
 export function DownloadsPanel() {
   const qc = useQueryClient();
-  const { data, isPending } = useQuery({
+  const downloads = useQuery({
     queryKey: ["downloads"],
+    meta: { quietErrors: true }, // PageState shows it
     queryFn: () => api.downloads(),
     // Quick while something is moving, lazy once everything has settled.
     refetchInterval: (q) =>
       q.state.data?.jobs.some((j) => ACTIVE.includes(j.status)) ? 5000 : 30000,
   });
+  const { data } = downloads;
   const jobs = data?.jobs ?? [];
   const finished = jobs.filter((j) => j.status === "complete" || j.status === "cancelled").length;
 
@@ -63,8 +66,8 @@ export function DownloadsPanel() {
   return (
     <div>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {isPending ? "Loading..." : `${jobs.length} download${jobs.length === 1 ? "" : "s"}`}
+        <p className="text-sm tabular-nums text-muted-foreground">
+          {data && `${jobs.length.toLocaleString()} download${jobs.length === 1 ? "" : "s"}`}
         </p>
         {finished > 0 && (
           <Button size="xs" variant="outline" onClick={clear}>
@@ -72,17 +75,23 @@ export function DownloadsPanel() {
           </Button>
         )}
       </div>
-      <div className="divide-y">
-        {jobs.map((j) => (
-          <JobRow key={j.id} job={j} />
-        ))}
-      </div>
-      {!isPending && !jobs.length && (
-        <p className="text-muted-foreground">
-          Nothing yet. Albums grabbed through slskd show up here, file by file, until
-          every track has landed or been given up on.
-        </p>
-      )}
+      <PageState
+        query={downloads}
+        errorTitle="Couldn't load the downloads."
+        isEmpty={(d) => !d.jobs.length}
+        empty={
+          <p className="text-muted-foreground">
+            Nothing yet. Albums grabbed through slskd show up here, file by file, until
+            every track has landed or been given up on.
+          </p>
+        }
+      >
+        <div className="divide-y">
+          {jobs.map((j) => (
+            <JobRow key={j.id} job={j} />
+          ))}
+        </div>
+      </PageState>
     </div>
   );
 }
@@ -164,12 +173,12 @@ function JobRow({ job }: { job: DownloadJob }) {
       </div>
       {job.total > 0 && (
         <div className="mt-1.5 flex items-center gap-2 text-sm text-muted-foreground">
-          <Progress value={pct} className="w-32" />
+          <Progress value={pct} className="w-32" aria-label={`${job.title} progress`} />
           <span>
             {job.done}/{job.total} files
             {job.failed ? ` · ${job.failed} failed` : ""}
           </span>
-          <Button size="xs" variant="ghost" onClick={() => setOpen((v) => !v)}>
+          <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             {open ? "Hide files" : "Show files"}
           </Button>
         </div>
@@ -191,7 +200,7 @@ function JobRow({ job }: { job: DownloadJob }) {
                 {FILE_STATE[f.state] ?? f.state}
                 {f.state === "downloading" && f.percent ? ` ${f.percent}%` : ""}
               </span>
-              <span className="text-muted-foreground">
+              <span className="min-w-0 break-words text-muted-foreground">
                 from {f.username}
                 {f.attempts > 0 ? ` · try ${f.attempts + 1}` : ""}
                 {f.error && f.state !== "done" ? ` · ${f.error}` : ""}

@@ -436,7 +436,7 @@ export default function Discover() {
         </TabsContent>
 
         <TabsContent value="saved" className="mt-3">
-          <SavedReleases items={saved?.items} autograb={!!saved?.autograb} />
+          <SavedReleases />
         </TabsContent>
 
         <TabsContent value="similar" className="mt-3">

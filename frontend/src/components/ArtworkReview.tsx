@@ -19,6 +19,7 @@ import { api } from "../api";
 import type { ArtworkReviewArtist } from "../types";
 import { ArtworkOptionTile } from "./ArtworkOptionTile";
 import { ArtworkSearch } from "./ArtworkSearch";
+import { PageState } from "./PageState";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
@@ -38,8 +39,9 @@ function ArtistRow({
   const [searching, setSearching] = useState(false);
   // The same per-artist lookup the picker on the artist page uses, so opening
   // this after using that one costs nothing.
-  const { data, isFetching } = useQuery({
+  const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ["artistArtwork", artist.id],
+    meta: { quietErrors: true }, // the row shows it
     queryFn: () => api.artistArtwork(artist.id),
     staleTime: 5 * 60_000,
   });
@@ -95,7 +97,13 @@ function ArtistRow({
         {isFetching && options.length === 0 && (
           <span className="text-sm text-muted-foreground">Looking...</span>
         )}
-        {!isFetching && options.length === 0 && (
+        {!isFetching && isError && (
+          <span role="alert" className="flex items-center gap-2 text-sm text-muted-foreground">
+            Couldn't look for pictures.
+            <Button size="xs" variant="outline" onClick={() => void refetch()}>Try again</Button>
+          </span>
+        )}
+        {!isFetching && !isError && options.length === 0 && (
           <span className="text-sm text-muted-foreground">
             No source has a picture of them.
           </span>
@@ -172,13 +180,18 @@ export function ArtworkReviewDialog({
   const qc = useQueryClient();
   const [limit, setLimit] = useState(PAGE);
   const scoped = (ids?.length ?? 0) > 0;
-  const { data } = useQuery({
+  const review = useQuery({
     queryKey: ["artworkReview", limit, ids ?? null],
+    meta: { quietErrors: true }, // PageState shows it
+    // "Show more" keeps the rows already on screen; another selection doesn't.
+    placeholderData: (previous, query) =>
+      String(query?.queryKey[2]) === String(ids ?? null) ? previous : undefined,
     queryFn: () => api.artworkReview(limit, false, ids),
     enabled: open,
     staleTime: 60_000,
   });
 
+  const { data } = review;
   const reload = () => qc.invalidateQueries({ queryKey: ["artworkReview"] });
   const total = data?.total ?? 0;
 
@@ -188,29 +201,39 @@ export function ArtworkReviewDialog({
         <DialogTitle>
           {scoped ? `Find artwork for ${ids!.length} selected` : "Find artwork"}
         </DialogTitle>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {total
-            ? `${total} ${total === 1 ? "artist has" : "artists have"} no artwork the app can load - a dead link, or nothing found at all.`
-            : scoped
-              ? "Every artist you selected already has artwork that loads."
-              : "No artists left to find artwork for."}
-          {(data?.dismissed ?? 0) > 0 && !scoped && ` ${data!.dismissed} set aside.`}
-        </p>
-
-        <div className="mt-2">
-          {(data?.artists ?? []).map((artist) => (
-            <ArtistRow key={artist.id} artist={artist} onDone={reload} />
-          ))}
-        </div>
-
-        {total > (data?.artists.length ?? 0) && (
-          <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            Showing {data?.artists.length ?? 0} of {total}.
-            <Button size="xs" variant="outline" onClick={() => setLimit((n) => n + PAGE)}>
-              Show {Math.min(PAGE, total - (data?.artists.length ?? 0))} more
-            </Button>
+        <PageState
+          query={review}
+          errorTitle="Couldn't load the artists without artwork."
+          isEmpty={(d) => !d.total}
+          empty={
+            <p className="mt-1 text-sm text-muted-foreground">
+              {scoped
+                ? "Every artist you selected already has artwork that loads."
+                : "No artists left to find artwork for."}
+              {(data?.dismissed ?? 0) > 0 && !scoped && ` ${data!.dismissed.toLocaleString()} set aside.`}
+            </p>
+          }
+        >
+          <p className="mt-1 text-sm text-muted-foreground">
+            {`${total.toLocaleString()} ${total === 1 ? "artist has" : "artists have"} no artwork the app can load - a dead link, or nothing found at all.`}
+            {(data?.dismissed ?? 0) > 0 && !scoped && ` ${data!.dismissed.toLocaleString()} set aside.`}
           </p>
-        )}
+
+          <div className="mt-2">
+            {(data?.artists ?? []).map((artist) => (
+              <ArtistRow key={artist.id} artist={artist} onDone={reload} />
+            ))}
+          </div>
+
+          {total > (data?.artists.length ?? 0) && (
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              Showing {data?.artists.length ?? 0} of {total.toLocaleString()}.
+              <Button size="xs" variant="outline" onClick={() => setLimit((n) => n + PAGE)}>
+                Show {Math.min(PAGE, total - (data?.artists.length ?? 0))} more
+              </Button>
+            </p>
+          )}
+        </PageState>
 
         <Separator className="mt-4 mb-3" />
         <div className="flex flex-wrap items-center gap-2">
