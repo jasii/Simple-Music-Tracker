@@ -18,6 +18,7 @@ import { Badge } from "../components/ui/badge";
 import { Progress } from "../components/ui/progress";
 import { statusBadge } from "../lib/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import { usePageTitle } from "../lib/usePageTitle";
 import { toastError } from "../lib/toastError";
 
 // How a Soulseek download's status reads next to the album.
@@ -49,6 +50,7 @@ export default function AlbumDetail() {
   // browser/art cache, so the cover paints immediately instead of waiting for
   // the (slow) tracklist lookup to resolve its own image.
   const img = (params.get("img") || "").trim();
+  usePageTitle(title || "Album");
 
   const { data, isError, refetch } = useQuery({
     queryKey: ["album", artist, title, mbid],

@@ -3,7 +3,35 @@ import type { ReactNode } from "react";
 import { api } from "./api";
 import type { NavConfig } from "./types";
 
-const NavContext = createContext<NavConfig | null>(null);
+// The last answer, kept so the navigation starts in this person's own order
+// instead of a built-in one that then reshuffles under their finger.
+export const NAV_STORAGE_KEY = "smtNav";
+
+function readStored(): NavConfig | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(NAV_STORAGE_KEY) ?? "null");
+    return Array.isArray(stored?.items) && typeof stored.home_path === "string" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function store(config: NavConfig) {
+  try {
+    localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    /* full or blocked: the next visit starts from skeletons */
+  }
+}
+
+interface NavState {
+  /** Null until there is something to show. */
+  config: NavConfig | null;
+  /** Whether the request has finished, one way or the other. */
+  loaded: boolean;
+}
+
+const NavContext = createContext<NavState>({ config: null, loaded: false });
 
 const FALLBACK: NavConfig = {
   items: [
@@ -22,18 +50,29 @@ const FALLBACK: NavConfig = {
 };
 
 export function NavProvider({ children }: { children: ReactNode }) {
-  const [config, setConfig] = useState<NavConfig | null>(null);
+  const [state, setState] = useState<NavState>(() => ({ config: readStored(), loaded: false }));
   useEffect(() => {
-    api.nav().then(setConfig).catch(() => setConfig(FALLBACK));
+    api.nav().then(
+      (config) => {
+        store(config);
+        setState({ config, loaded: true });
+      },
+      () => setState((s) => ({ config: s.config ?? FALLBACK, loaded: true })),
+    );
   }, []);
-  return <NavContext.Provider value={config}>{children}</NavContext.Provider>;
+  return <NavContext.Provider value={state}>{children}</NavContext.Provider>;
 }
 
 export function useNav(): NavConfig {
-  return useContext(NavContext) ?? FALLBACK;
+  return useContext(NavContext).config ?? FALLBACK;
 }
 
-/** Whether the real nav config has arrived (the fallback stands in until then). */
+/** The pages to put in a navigation bar, or null while their order is unknown. */
+export function useNavItems(): NavConfig["items"] | null {
+  return useContext(NavContext).config?.items ?? null;
+}
+
+/** Whether the server's answer (or its failure) is in: until then `useNav` may be stale. */
 export function useNavLoaded(): boolean {
-  return useContext(NavContext) !== null;
+  return useContext(NavContext).loaded;
 }

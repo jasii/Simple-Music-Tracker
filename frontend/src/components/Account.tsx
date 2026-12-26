@@ -1,6 +1,6 @@
 // Who is signed in, in the header; and the banner an install with no login
 // shows until its owner sets one up or says that's how they want it.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { LuCircleUser, LuLogOut, LuShieldAlert, LuShieldCheck, LuX } from "react-icons/lu";
 import { Button } from "./ui/button";
@@ -23,6 +23,8 @@ export function useCanSignOut(): boolean {
 export function AccountMenu() {
   const { data } = useAuth();
   const navigate = useNavigate();
+  // Set when the menu went somewhere, so closing it leaves focus on that page.
+  const navigated = useRef(false);
   if (!data || data.mode === "none") return null;
   const via = data.method === "oidc" ? (data.oidc.label || "single sign-on") : data.method === "token" ? "access token" : "password";
   return (
@@ -32,13 +34,25 @@ export function AccountMenu() {
           <LuCircleUser className="size-5" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-52">
+      <DropdownMenuContent
+        align="end"
+        className="min-w-52"
+        onCloseAutoFocus={(e) => {
+          if (navigated.current) e.preventDefault();
+          navigated.current = false;
+        }}
+      >
         <DropdownMenuLabel className="font-normal">
           <div className="font-semibold">{data.username ?? "Signed in"}</div>
           <div className="text-xs text-muted-foreground">via {via}</div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate("/settings?tab=security")}>
+        <DropdownMenuItem
+          onSelect={() => {
+            navigated.current = true;
+            navigate("/settings?tab=security");
+          }}
+        >
           <LuShieldCheck aria-hidden /> Security settings
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void signOut()}>

@@ -2,6 +2,8 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import Layout from "./components/Layout";
 import { NavProvider, useNav, useNavLoaded } from "./nav";
 import { loginPath, useAuth } from "./lib/auth";
+import { usePageTitle, useRouteTitle } from "./lib/usePageTitle";
+import { NotFound } from "./components/PageState";
 import Login from "./pages/Login";
 import Setup from "./pages/Setup";
 import {
@@ -22,6 +24,11 @@ function HomeRedirect() {
   // every first visit to Upcoming whatever Settings said.
   if (!useNavLoaded()) return null;
   return <Navigate to={nav.home_path} replace />;
+}
+
+function PageNotFound() {
+  usePageTitle("Page not found");
+  return <NotFound title="Page not found" />;
 }
 
 /**
@@ -52,6 +59,7 @@ function SignedIn() {
 }
 
 export default function App() {
+  useRouteTitle(useLocation().pathname);
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -69,7 +77,7 @@ export default function App() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/artist/:id" element={<ArtistDetail />} />
         <Route path="/album" element={<AlbumDetail />} />
-        <Route path="*" element={<HomeRedirect />} />
+        <Route path="*" element={<PageNotFound />} />
       </Route>
     </Routes>
   );

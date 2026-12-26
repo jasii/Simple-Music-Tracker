@@ -71,6 +71,7 @@ import { statusBadge } from "../lib/status";
 import { titleKey } from "@/lib/titleKey";
 import { optimistic } from "../lib/optimistic";
 import { reason, toastError } from "../lib/toastError";
+import { usePageTitle } from "../lib/usePageTitle";
 
 const greenBadge = "bg-success/15 text-success";
 
@@ -224,6 +225,7 @@ export default function ArtistDetail() {
     queryFn: () => api.artist(id),
     refetchInterval: (q) => (q.state.data && !q.state.data.last_checked ? 3000 : false),
   });
+  usePageTitle(artist?.name ?? "Artist");
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: () => api.settings(),
