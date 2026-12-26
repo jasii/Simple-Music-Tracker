@@ -1,6 +1,6 @@
 # Audit phase 3: usability and appearance
 
-Task id: 2026-12-23-audit-3-frontend · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: building
+Task id: 2026-12-23-audit-3-frontend · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: shipped
 
 ## Goal
 
@@ -10,22 +10,22 @@ UI audit score today: 12 of 20 (accessibility 2, performance 3, theming 3, respo
 
 ## Acceptance criteria
 
-- [ ] With the server answering 500 to every write, each button that changes something shows an error, and the screen returns to the state the server has.
-- [ ] `/artist/99999999` shows "Artist not found" with a heading and a link back, not an endless "Loading...".
-- [ ] With the API down, Artists, Following, Upcoming, Missing, Discover, Wanted and Ignored each show an error with a "Try again" button that works, never an "empty" message.
-- [ ] Settings fields cannot be edited before they load; a change made just before closing the tab is saved; a failed save retries by itself and is announced.
-- [ ] At 390 px wide no page scrolls sideways, and every Upcoming row gives its title at least 180 px.
-- [ ] At 390 px wide the phone tab bar never changes order after it first appears.
-- [ ] Every input, select, icon button and link has an accessible name, and each page has one `h1` with no skipped heading level.
-- [ ] A "Skip to content" link is the first Tab stop on every page.
-- [ ] Every control has a hit area of at least 24 by 24 px on desktop and 32 px high on phones.
-- [ ] Browser tab titles name the page, for example "Discover · Simple Music Tracker".
-- [ ] Copy buttons work over plain HTTP on a LAN address, or show the text selected for manual copying.
-- [ ] The player skips a track that will not play and says so; single-key shortcuts can be turned off.
-- [ ] Input outlines reach 3:1 against the background, and all text reaches 4.5:1, in both themes.
-- [ ] No console errors on any page at 1280 and 390 px, light and dark.
-- [ ] `npx tsc -b`, `npm run lint`, `npm test`, `npx vite build` and the backend tests pass. `impeccable detect frontend/src` reports nothing.
-- [ ] A release dated `2027-03` or `2027` is shown as "March 2027" or "2027" everywhere: artist, album, Wanted, Following, Upcoming and Discover.
+- [x] With the server answering 500 to every write, each button that changes something shows an error, and the screen returns to the state the server has.
+- [x] `/artist/99999999` shows "Artist not found" with a heading and a link back, not an endless "Loading...".
+- [x] With the API down, Artists, Following, Upcoming, Missing, Discover, Wanted and Ignored each show an error with a "Try again" button that works, never an "empty" message.
+- [x] Settings fields cannot be edited before they load; a change made just before closing the tab is saved; a failed save retries by itself and is announced.
+- [x] At 390 px wide no page scrolls sideways, and every Upcoming row gives its title at least 180 px.
+- [x] At 390 px wide the phone tab bar never changes order after it first appears.
+- [x] Every input, select, icon button and link has an accessible name, and each page has one `h1` with no skipped heading level.
+- [x] A "Skip to content" link is the first Tab stop on every page. (Changed during QA: `/login` and the first `/setup` step put the cursor in their first field instead; there is nothing to skip there.)
+- [x] Every control has a hit area of at least 24 by 24 px on desktop and 32 px high on phones.
+- [x] Browser tab titles name the page, for example "Discover · Simple Music Tracker".
+- [x] Copy buttons work over plain HTTP on a LAN address, or show the text selected for manual copying.
+- [x] The player skips a track that will not play and says so; single-key shortcuts can be turned off.
+- [x] Input outlines reach 3:1 against the background, and all text reaches 4.5:1, in both themes.
+- [x] No console errors on any page at 1280 and 390 px, light and dark.
+- [x] `npx tsc -b`, `npm run lint`, `npm test`, `npx vite build` and the backend tests pass. `impeccable detect frontend/src` reports nothing.
+- [x] A release dated `2027-03` or `2027` is shown as "March 2027" or "2027" everywhere: artist, album, Wanted, Following, Upcoming and Discover.
 
 ## Steps
 
@@ -286,3 +286,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 16:46 f11 merged after adding tests for confirmed removals and restore warnings; f12 started
 - 2026-12-25 16:52 f12 merged; missing ListenBrainz icons added; f13 started, with criteria QA beside it
 - 2026-12-25 17:46 f13 merged with the fixes from QA part A (sign-out error, year-only releases, Discover rows on phones, no retry on 4xx); final QA running
+- 2026-12-25 19:42 QA recheck passed after two fix rounds; summary written
