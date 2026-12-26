@@ -117,7 +117,7 @@ export function ArtistArtwork({
           // Always visible while there's nothing to look at, so an empty tile
           // advertises the fix; otherwise it appears on hover or keyboard focus.
           className={cn(
-            "absolute right-1 bottom-1 gap-1 px-1.5 shadow transition-opacity motion-reduce:transition-none focus-visible:opacity-100",
+            "absolute right-1 bottom-1 gap-1 px-1.5 shadow-xs transition-opacity max-sm:h-8 motion-reduce:transition-none focus-visible:opacity-100",
             showImage
               ? "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               : "opacity-100",
@@ -173,6 +173,7 @@ export function ArtistArtwork({
             <Input
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
+              aria-label="Image URL"
               placeholder="https://example.com/photo.jpg"
               className="h-8 w-[min(100%,20rem)]"
             />

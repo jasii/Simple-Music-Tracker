@@ -2154,20 +2154,26 @@ def library_stats(source):
 
 def set_owned(artist_id, title, owned, rg_mbid=None):
     """Manually mark/unmark an album as owned. Returns the new owned state."""
+    set_owned_many(artist_id, [(title, rg_mbid)], owned)
+    return bool(owned)
+
+
+def set_owned_many(artist_id, albums, owned):
+    """Mark/unmark several albums, each a (title, rg_mbid), in one transaction."""
     with _write_lock:
         conn = get_connection()
         try:
-            if owned:
-                mark_owned(conn, artist_id, title, rg_mbid, source="manual")
-            else:
-                conn.execute(
-                    "DELETE FROM owned_albums WHERE artist_id = ? AND album_key = ?",
-                    (artist_id, owned_album_key(title)),
-                )
+            for title, rg_mbid in albums:
+                if owned:
+                    mark_owned(conn, artist_id, title, rg_mbid, source="manual")
+                else:
+                    conn.execute(
+                        "DELETE FROM owned_albums WHERE artist_id = ? AND album_key = ?",
+                        (artist_id, owned_album_key(title)),
+                    )
             conn.commit()
         finally:
             conn.close()
-    return bool(owned)
 
 
 def artists_with_release(mbid):

@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper, type RowSelectionState } from "@tanstack/react-table";
-import { Link as RouterLink, useParams } from "react-router";
+import { Link as RouterLink, useNavigate, useParams } from "react-router";
+import { toast } from "sonner";
 import {
   LuArrowLeft,
   LuBan,
-  LuBell,
-  LuBellRing,
   LuBookmark,
   LuBookmarkCheck,
   LuEllipsis,
@@ -30,6 +29,8 @@ import { BoxCheck } from "../components/BoxCheck";
 import { useWanted } from "../components/Wanted";
 import { DataTable } from "../components/DataTable";
 import { TableActionBar } from "../components/TableActionBar";
+import { FollowControl } from "../components/FollowControl";
+import { NotFound, PageState } from "../components/PageState";
 import { api, art } from "../api";
 import type {
   Artist,
@@ -39,13 +40,14 @@ import type {
   Subscription,
   SimilarArtist,
 } from "../types";
-import { formatDate, shortQuality } from "../lib/format";
+import { formatDate, shortQuality, timeAgo } from "../lib/format";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../components/ui/accordion";
 import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import { ButtonGroup } from "../components/ui/button-group";
 import {
   AlertDialog,
+  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -55,6 +57,7 @@ import {
 } from "../components/ui/alert-dialog";
 import { Input } from "../components/ui/input";
 import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
+import { Skeleton } from "../components/ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -94,7 +97,7 @@ function SimilarChip({
           type="button"
           disabled={busy}
           onClick={() => onOpen(s.name, s.artist_id ?? null)}
-          className="disabled:opacity-60"
+          className="inline-flex min-h-6 items-center disabled:opacity-60 max-sm:min-h-8"
         >
           <Badge variant="secondary" className={s.owned ? greenBadge : undefined}>
             {s.name}
@@ -150,7 +153,7 @@ function TopTracks({ artistId }: { artistId: number }) {
             <div className="min-w-0">
               <p className="truncate text-sm">
                 {t.url ? (
-                  <a href={t.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                  <a href={t.url} target="_blank" rel="noopener noreferrer" className="inline-block min-h-6 max-w-full truncate align-middle hover:underline max-sm:min-h-8 max-sm:leading-8">
                     {t.name}
                   </a>
                 ) : (
@@ -183,6 +186,25 @@ function TopTracks({ artistId }: { artistId: number }) {
   );
 }
 
+// Every quality you hold it in; older responses only carried the best.
+function heldFormats(it: DiscographyItem): string[] {
+  if (it.owned_formats?.length) return it.owned_formats;
+  return it.owned_format ? [it.owned_format] : [];
+}
+
+// The second line of a phone row: the year, and what you have it as.
+function PhoneDetails({ it }: { it: DiscographyItem }) {
+  const d = it.release_date;
+  const parts = [
+    // A full date is cut to its year; a partial one says what is known.
+    !d ? "TBA" : d.length > 7 ? d.slice(0, 4) : formatDate(d),
+    ...heldFormats(it).map((f) => shortQuality(f)),
+    ...(it.owned_sources ?? []).map((src) => shortSource(src.label)),
+    ...(it.owned_covered ? ["covered"] : []),
+  ];
+  return <span className="text-xs text-muted-foreground">{parts.join(" · ")}</span>;
+}
+
 // Compact source label for the owned tags. The server reports which software
 // it runs, so the label is already its real name ("Navidrome"); this only
 // trims a still-generic "Subsonic / Navidrome" down to one word.
@@ -194,7 +216,8 @@ const grayBadge = "bg-muted text-muted-foreground";
 // The service marks in the header: greyed back until the pointer is on them,
 // matching the row of links on an album page.
 const SERVICE_ICON =
-  "grayscale opacity-45 transition hover:grayscale-0 hover:opacity-100";
+  "grayscale opacity-45 transition group-hover:grayscale-0 group-hover:opacity-100";
+const SERVICE_LINK = "group inline-flex size-6 items-center justify-center max-sm:size-8";
 
 const CATS: [keyof DiscographyResponse["groups"], string][] = [
   ["album", "Albums"],
@@ -209,23 +232,122 @@ const dcol = createColumnHelper<DiscoRow>();
 // How many similar-artist chips to show before the "show more".
 const SIMILAR_SHOWN = 10;
 
+// The most albums one bulk request takes.
+const BULK_MAX = 1000;
+
+const rowKey = (it: DiscographyItem) => it.mbid || it.title;
+
+// Below Tailwind's `sm`: the discography table drops to title and ownership.
+const WIDE = "(min-width: 40rem)";
+function usePhone() {
+  const [phone, setPhone] = useState(() => window.matchMedia?.(WIDE).matches === false);
+  useEffect(() => {
+    const query = window.matchMedia?.(WIDE);
+    if (!query) return;
+    const update = () => setPhone(!query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return phone;
+}
+
+// The server keeps UTC times as "2026-11-14 21:05:01".
+function CheckedAt({ at }: { at: string }) {
+  const date = new Date(at.replace(" ", "T") + "Z");
+  if (isNaN(date.getTime())) return <>checked {at}</>;
+  return (
+    <>
+      checked{" "}
+      <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+        {timeAgo(date.getTime() / 1000)}
+      </time>
+    </>
+  );
+}
+
+// Four lines of biography, so it doesn't push the albums off the screen.
+function Bio({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, open]);
+  return (
+    <div className="my-4 text-muted-foreground">
+      <div ref={box} id="artist-bio" className={"whitespace-pre-line" + (open ? "" : " line-clamp-4")}>
+        {text}
+      </div>
+      {(cut || open) && (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="mt-1 max-sm:h-8"
+          aria-expanded={open}
+          aria-controls="artist-bio"
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? "Show less" : "Read more"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// The shape of the header, with the picture's space held.
+const headerSkeleton = (
+  <div className="flex flex-wrap items-start gap-4" aria-hidden>
+    <Skeleton className="size-[120px]" />
+    <div className="flex flex-col gap-2">
+      <Skeleton className="h-8 w-56" />
+      <Skeleton className="h-4 w-40" />
+      <Skeleton className="h-6 w-24" />
+    </div>
+  </div>
+);
+
+const notFound = { title: "Artist not found", message: "There is no artist at this address.", backTo: "/artists", backLabel: "All artists" };
+
 export default function ArtistDetail() {
-  const { id: idParam } = useParams();
-  const id = Number(idParam);
-  const qc = useQueryClient();
-  // Back to the page you came from (Discover, an album, the artist list),
-  // where you left it; the artist list when you arrived from outside.
-  const back = useBackLink("/artists", "All artists", true);
+  const { id: idParam = "" } = useParams();
+  const id = /^\d+$/.test(idParam) ? Number(idParam) : null;
 
   // An artist created by clicking their name is at the front of the refresh
   // queue, so poll until that pass stamps last_checked: the page fills itself
   // in (MusicBrainz id, releases, counts) instead of needing a reload.
-  const { data: artist } = useQuery({
+  const query = useQuery({
     queryKey: ["artist", id],
-    queryFn: () => api.artist(id),
+    meta: { quietErrors: true }, // PageState shows it
+    queryFn: () => api.artist(id!),
+    enabled: id !== null,
     refetchInterval: (q) => (q.state.data && !q.state.data.last_checked ? 3000 : false),
   });
-  usePageTitle(artist?.name ?? "Artist");
+  const missing = id === null || (!query.data && (query.error as { status?: number } | null)?.status === 404);
+  usePageTitle(missing ? "Artist not found" : (query.data?.name ?? "Artist"));
+
+  if (id === null) return <NotFound {...notFound} />;
+  return (
+    <PageState query={query} empty={null} notFound={notFound} skeleton={headerSkeleton} errorTitle="Couldn't load this artist.">
+      {/* Keyed: nothing chosen on one artist carries over to the next. */}
+      {(artist) => <ArtistView key={id} id={id} artist={artist} />}
+    </PageState>
+  );
+}
+
+function ArtistView({ id, artist }: { id: number; artist: ArtistDetailT }) {
+  const qc = useQueryClient();
+  const phone = usePhone();
+  // Back to the page you came from (Discover, an album, the artist list),
+  // where you left it; the artist list when you arrived from outside.
+  const back = useBackLink("/artists", "All artists", true);
+
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: () => api.settings(),
@@ -235,9 +357,9 @@ export default function ArtistDetail() {
   });
   // Similar-artist suggestions, from every source in the user's order.
   const { data: similar } = useQuery({
-    queryKey: ["similarArtists", artist?.name],
-    queryFn: () => api.similarArtists(artist!.name),
-    enabled: !!artist?.name,
+    queryKey: ["similarArtists", artist.name],
+    queryFn: () => api.similarArtists(artist.name),
+    enabled: !!artist.name,
     staleTime: 10 * 60_000,
   });
 
@@ -245,18 +367,20 @@ export default function ArtistDetail() {
   const genreTags = useMemo(() => {
     const seen = new Set<string>();
     const out: string[] = [];
-    for (const raw of (artist?.genres || "").split(",")) {
+    for (const raw of (artist.genres || "").split(",")) {
       const t = raw.trim();
       if (!t || seen.has(t.toLowerCase())) continue;
       seen.add(t.toLowerCase());
       out.push(t);
     }
     return out;
-  }, [artist?.genres]);
+  }, [artist.genres]);
 
   const {
     data: discoData,
     isError: discoError,
+    error: discoFailure,
+    isFetching: discoFetching,
     refetch: refetchDisco,
   } = useQuery({
     queryKey: ["discography", id],
@@ -272,7 +396,7 @@ export default function ArtistDetail() {
   const { data: exclusives } = useQuery({
     queryKey: ["exclusives", id],
     queryFn: () => api.artistExclusives(id),
-    enabled: !!artist?.mbid && showUnique,
+    enabled: !!artist.mbid && showUnique,
     refetchInterval: (q) => (q.state.data?.running ? 4000 : false),
     staleTime: 60 * 60_000,
   });
@@ -286,7 +410,7 @@ export default function ArtistDetail() {
   }
 
   const [hiddenCats, setHiddenCats] = useState<Set<string>>(new Set());
-  const [sub, setSub] = useState<Subscription>("none");
+  const [subBusy, setSubBusy] = useState(false);
   const [mtypes, setMtypes] = useState<Set<string>>(new Set());
   const [mtypeResult, setMtypeResult] = useState("");
   const [refreshLabel, setRefreshLabel] = useState("Refresh now");
@@ -312,13 +436,11 @@ export default function ArtistDetail() {
   // artist, or one MusicBrainz was down for) should fill the discography in.
   const discoMbid = discoData?.mbid;
   useEffect(() => {
-    if (artist?.mbid && !discoMbid) refetchDisco();
-  }, [artist?.mbid, discoMbid, refetchDisco]);
+    if (artist.mbid && !discoMbid) refetchDisco();
+  }, [artist.mbid, discoMbid, refetchDisco]);
 
   // Seed editable local state from the fetched artist / settings.
   useEffect(() => {
-    if (!artist) return;
-    setSub(artist.subscription);
     setMtypes(new Set((artist.monitor_types ?? "album,ep").split(",").filter(Boolean)));
   }, [artist]);
   useEffect(() => {
@@ -328,12 +450,10 @@ export default function ArtistDetail() {
 
   // Derive discography display state from the query result.
   const disco: DiscographyResponse | null = discoData && discoData.mbid ? discoData : null;
-  const discoSource = disco ? (disco.error ? "(MusicBrainz error)" : "(from MusicBrainz)") : "";
-  const discoMsg = discoError
-    ? "Failed to load discography."
-    : !discoData
-      ? "Loading from MusicBrainz..."
-      : "No MusicBrainz match for this artist yet. Use Tools above to match a MusicBrainz URL.";
+  const discoSource = disco ? "(from MusicBrainz)" : "";
+  const discoMsg = !discoData
+    ? "Loading from MusicBrainz..."
+    : "No MusicBrainz match for this artist yet. Use Tools above to match a MusicBrainz URL.";
 
   // Flatten the grouped discography into typed rows.
   const tagged: DiscoRow[] = disco
@@ -345,10 +465,9 @@ export default function ArtistDetail() {
   const totalCount = monitored.length;
   const ownedCount = monitored.filter((t) => t.it.owned).length;
 
-  const rowKey = (it: DiscographyItem) => it.mbid || it.title;
   const { isWanted, setWanted } = useWanted();
   const wantRef = (it: DiscographyItem) => ({
-    artist: artist?.name || "",
+    artist: artist.name,
     album: it.title,
     mbid: it.mbid,
     release_date: it.release_date,
@@ -373,15 +492,66 @@ export default function ArtistDetail() {
   const selCount = Object.keys(rowSelection).length;
 
   function albumHref(it: DiscographyItem) {
-    const qs = new URLSearchParams({ artist: artist?.name || "", title: it.title, from: "artist", artist_id: String(id) });
+    const qs = new URLSearchParams({ artist: artist.name, title: it.title, from: "artist", artist_id: String(id) });
     if (it.mbid) qs.set("mbid", it.mbid);
     if (it.release_date) qs.set("date", it.release_date);
     if (it.image_url) qs.set("img", it.image_url);
     return "/album?" + qs.toString();
   }
+  // Flags are flipped in the cached discography first, then saved.
+  function patchItems(keys: Set<string>, patch: Partial<DiscographyItem>) {
+    void qc.cancelQueries({ queryKey: ["discography", id] });
+    qc.setQueryData<DiscographyResponse>(["discography", id], (prev) => {
+      if (!prev) return prev;
+      const groups = { ...prev.groups };
+      (Object.keys(groups) as (keyof typeof groups)[]).forEach((k) => {
+        groups[k] = groups[k].map((it) => (keys.has(rowKey(it)) ? { ...it, ...patch } : it));
+      });
+      return { ...prev, groups };
+    });
+  }
+
+  // The Artists list and Missing read cached counts, and the server may see
+  // ownership differently (a library copy can't be unmarked): ask again.
+  function ownershipChanged() {
+    for (const queryKey of [["discography", id], ["artists"], ["libraryGaps"], ["wishlist"]]) {
+      void qc.invalidateQueries({ queryKey });
+    }
+  }
+
+  function saveOwned(items: DiscographyItem[], owned: boolean, error: string) {
+    const keys = new Set(items.map(rowKey));
+    return optimistic({
+      apply: () => {
+        patchItems(keys, { owned });
+        return () => patchItems(keys, { owned: !owned });
+      },
+      request: async () => {
+        if (items.length === 1) return api.setAlbumOwned(id, items[0]!.title, owned, items[0]!.mbid);
+        for (let i = 0; i < items.length; i += BULK_MAX) {
+          const part = items.slice(i, i + BULK_MAX).map((it) => ({ title: it.title, mbid: it.mbid }));
+          await api.setAlbumsOwned(id, part, owned);
+        }
+      },
+      error,
+    }).then((ok) => {
+      ownershipChanged();
+      return ok;
+    });
+  }
+
   function bulkOwned(owned: boolean) {
-    tagged.filter((t) => rowSelection[rowKey(t.it)]).forEach((t) => toggleOwned(t.it, owned));
+    // Only what changes, so that Undo puts back exactly that.
+    const items = tagged.map((t) => t.it).filter((it) => rowSelection[rowKey(it)] && !!it.owned !== owned);
     setRowSelection({});
+    if (!items.length) return;
+    const what = items.length === 1 ? items[0]!.title : `${items.length.toLocaleString()} releases`;
+    void saveOwned(items, owned, `Couldn't change ${what}`).then((ok) => {
+      if (!ok) return;
+      toast.success(`Marked ${what} ${owned ? "owned" : "not owned"}`, {
+        action: { label: "Undo", onClick: () => void saveOwned(items, !owned, `Couldn't undo ${what}`) },
+      });
+    });
   }
   function bulkWant() {
     tagged
@@ -417,41 +587,45 @@ export default function ArtistDetail() {
           <div className={"flex min-w-0 items-center gap-2" + (it.not_interested ? " opacity-50" : "")}>
             <AlbumArt
               src={it.image_url}
-              boxSize="100px"
-              resolve={{ artist: artist?.name || "", title: it.title, mbid: it.mbid }}
+              boxSize={phone ? "48px" : "100px"}
+              resolve={{ artist: artist.name, title: it.title, mbid: it.mbid }}
             />
-            <RouterLink to={albumHref(it)} className="hover:underline">{it.title}</RouterLink>
-            {it.not_interested && (
-              <Badge variant="outline" className="whitespace-nowrap text-muted-foreground">
-                Not interested
-              </Badge>
-            )}
-            {!it.owned && isWanted(wantRef(it)) && (
-              <Badge variant="outline" className="gap-1 whitespace-nowrap border-brand/40 text-brand">
-                <LuBookmarkCheck aria-hidden /> Wanted
-              </Badge>
-            )}
-            {/* EPs and singles: how much of this record the library hasn't
-                got. Nothing missing earns no tag -- the absence is the
-                answer. */}
-            {row.original.type !== "album" && (uniqueCount(it)?.unique ?? 0) > 0 && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Badge variant="outline" className="gap-1 whitespace-nowrap">
-                    <UniqueSparkle />
-                    {uniqueCount(it)!.unique}
-                  </Badge>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {uniqueCount(it)!.unique} of {uniqueCount(it)!.total}{" "}
-                  {uniqueCount(it)!.total === 1 ? "song" : "songs"} here{" "}
-                  {uniqueCount(it)!.unique === 1 ? "isn't" : "aren't"} in your library
-                </TooltipContent>
-              </Tooltip>
-            )}
+            <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
+              <RouterLink to={albumHref(it)} className="inline-flex min-h-6 items-center break-words hover:underline max-sm:min-h-8">{it.title}</RouterLink>
+              {it.not_interested && (
+                <Badge variant="outline" className="whitespace-nowrap text-muted-foreground">
+                  Not interested
+                </Badge>
+              )}
+              {!it.owned && isWanted(wantRef(it)) && (
+                <Badge variant="outline" className="gap-1 whitespace-nowrap border-brand/40 text-brand">
+                  <LuBookmarkCheck aria-hidden /> Wanted
+                </Badge>
+              )}
+              {/* EPs and singles: how much of this record the library hasn't
+                  got. Nothing missing earns no tag -- the absence is the
+                  answer. */}
+              {row.original.type !== "album" && (uniqueCount(it)?.unique ?? 0) > 0 && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge variant="outline" className="gap-1 whitespace-nowrap">
+                      <UniqueSparkle />
+                      {uniqueCount(it)!.unique}
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {uniqueCount(it)!.unique} of {uniqueCount(it)!.total}{" "}
+                    {uniqueCount(it)!.total === 1 ? "song" : "songs"} here{" "}
+                    {uniqueCount(it)!.unique === 1 ? "isn't" : "aren't"} in your library
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              {phone && <PhoneDetails it={it} />}
+            </div>
           </div>
         );
       },
+      meta: { cellClass: "max-sm:w-full max-sm:whitespace-normal" },
     }),
     dcol.accessor((r) => r.it.release_date, {
       id: "released",
@@ -469,12 +643,7 @@ export default function ArtistDetail() {
       cell: ({ row }) => {
         const it = row.original.it;
         const sources = it.owned_sources ?? [];
-        // Every quality you hold it in; older responses only carried the best.
-        const held = it.owned_formats?.length
-          ? it.owned_formats
-          : it.owned_format
-            ? [it.owned_format]
-            : [];
+        const held = heldFormats(it);
         return (
           <div className="flex flex-col items-center gap-1">
             <BoxCheck
@@ -482,7 +651,7 @@ export default function ArtistDetail() {
               onChange={(v) => toggleOwned(it, v)}
               label={it.owned ? `Mark ${it.title} not owned` : `Mark ${it.title} owned`}
             />
-            {it.owned_covered && (
+            {!phone && it.owned_covered && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Badge variant="outline" className="px-1 py-0 text-xs leading-4 text-muted-foreground">
@@ -492,7 +661,7 @@ export default function ArtistDetail() {
                 <TooltipContent>Every song on it is in your library</TooltipContent>
               </Tooltip>
             )}
-            {(sources.length > 0 || held.length > 0) && (
+            {!phone && (sources.length > 0 || held.length > 0) && (
               <div className="flex flex-wrap justify-center gap-1">
                 {/* What you've got, in shorthand: FLAC24, 320... */}
                 {held.map((fmt) => (
@@ -519,7 +688,7 @@ export default function ArtistDetail() {
           </div>
         );
       },
-      meta: { width: "10.5rem", align: "center" as const },
+      meta: { width: phone ? "2.5rem" : "10.5rem", align: "center" as const },
     }),
     dcol.display({
       id: "more",
@@ -532,7 +701,7 @@ export default function ArtistDetail() {
               <Button
                 size="icon-xs"
                 variant="ghost"
-                className="text-muted-foreground pointer-coarse:size-9"
+                className="text-muted-foreground max-sm:size-8 pointer-coarse:size-9"
                 aria-label={`More actions for ${it.title}`}
               >
                 <LuEllipsis />
@@ -561,12 +730,16 @@ export default function ArtistDetail() {
     }),
   ];
 
+  // A phone has no room for the date column: it goes under the title.
+  const columns = phone ? discoColumns.filter((c) => c.id !== "released") : discoColumns;
+
   function renderTable(rows: DiscoRow[]) {
     return (
       <div className="mt-2">
         <DataTable
           data={rows}
-          columns={discoColumns}
+          columns={columns}
+          compactPhone
           getRowId={(r) => rowKey(r.it)}
           enableRowSelection
           rowSelection={rowSelection}
@@ -580,54 +753,46 @@ export default function ArtistDetail() {
   }
 
   function changeSub(state: Subscription) {
-    const previous = sub;
+    const set = (subscription: Subscription) =>
+      qc.setQueryData<ArtistDetailT>(["artist", id], (prev) => prev && { ...prev, subscription });
+    const previous = artist.subscription;
+    setSubBusy(true);
     void optimistic({
-      apply: () => { setSub(state); return () => setSub(previous); },
+      apply: () => {
+        void qc.cancelQueries({ queryKey: ["artist", id] });
+        set(state);
+        return () => set(previous);
+      },
       request: () => api.setSubscription(id, state),
       error: "Couldn't change following",
+    }).then((ok) => {
+      setSubBusy(false);
+      if (!ok) return;
+      for (const queryKey of [["artists"], ["subscriptions"], ["stats"], ["upcoming"]]) {
+        void qc.invalidateQueries({ queryKey });
+      }
     });
   }
 
-  const following = sub === "subscribed" || sub === "notify";
-  const notifyOn = sub === "notify";
+  const following = artist.subscription === "subscribed" || artist.subscription === "notify";
+  const notifyOn = artist.subscription === "notify";
 
   function setNotInterested(item: DiscographyItem, on: boolean) {
-    if (!item.mbid) return;
-    qc.setQueryData<DiscographyResponse>(["discography", id], (prev) => {
-      if (!prev) return prev;
-      const groups = { ...prev.groups };
-      (Object.keys(groups) as (keyof typeof groups)[]).forEach((k) => {
-        groups[k] = groups[k].map((it) => (it.mbid === item.mbid ? { ...it, not_interested: on } : it));
-      });
-      return { ...prev, groups };
-    });
-    api
-      .setNotInterested(item.mbid, on)
-      .then(() => {
-        // The Artists list and Missing read cached counts: refresh them.
-        qc.invalidateQueries({ queryKey: ["artists"] });
-        qc.invalidateQueries({ queryKey: ["libraryGaps"] });
-      })
-      .catch((err) => {
-        toastError(err, `Couldn't change ${item.title}`);
-        qc.invalidateQueries({ queryKey: ["discography", id] });
-      });
+    const mbid = item.mbid;
+    if (!mbid) return;
+    const keys = new Set([rowKey(item)]);
+    void optimistic({
+      apply: () => {
+        patchItems(keys, { not_interested: on });
+        return () => patchItems(keys, { not_interested: !on });
+      },
+      request: () => api.setNotInterested(mbid, on),
+      error: `Couldn't change ${item.title}`,
+    }).then(ownershipChanged);
   }
 
   function toggleOwned(item: DiscographyItem, owned: boolean) {
-    // Optimistically flip the flag in the cached discography, then persist.
-    qc.setQueryData<DiscographyResponse>(["discography", id], (prev) => {
-      if (!prev) return prev;
-      const groups = { ...prev.groups };
-      (Object.keys(groups) as (keyof typeof groups)[]).forEach((k) => {
-        groups[k] = groups[k].map((it) => (it === item ? { ...it, owned } : it));
-      });
-      return { ...prev, groups };
-    });
-    api.setAlbumOwned(id, item.title, owned, item.mbid).catch((err) => {
-      toastError(err, `Couldn't change ${item.title}`);
-      qc.invalidateQueries({ queryKey: ["discography", id] });
-    });
+    void saveOwned([item], owned, `Couldn't change ${item.title}`);
   }
 
   // Rescan only this artist's folders (fast), then refresh owned flags. The scan
@@ -649,24 +814,32 @@ export default function ArtistDetail() {
   }
 
   function toggleMtype(value: string, checked: boolean) {
+    const previous = mtypes;
     const next = new Set(mtypes);
     if (checked) next.add(value); else next.delete(value);
-    setMtypes(next);
+    let kept = Array.from(next);
     setMtypeResult("Saving...");
-    api
-      .setMonitorTypes(id, Array.from(next))
-      .then((r: any) => {
-        const kept: string[] = r.monitor_types || Array.from(next);
-        setMtypes(new Set(kept));
-        // Keep the cached artist in sync so navigating back doesn't re-seed the
-        // old monitor types (which would revert the headline count).
-        qc.setQueryData<ArtistDetailT>(["artist", id], (prev) =>
-          prev ? { ...prev, monitor_types: kept.join(",") } : prev,
-        );
-        setMtypeResult(kept.length ? `Saved (${kept.join(", ")})` : "Saved");
-        setTimeout(() => setMtypeResult(""), 2500);
-      })
-      .catch((err) => setMtypeResult(`Failed. ${reason(err)}`));
+    void optimistic({
+      apply: () => {
+        setMtypes(next);
+        return () => setMtypes(previous);
+      },
+      request: async () => {
+        const r = (await api.setMonitorTypes(id, kept)) as { monitor_types?: string[] };
+        kept = r.monitor_types || kept;
+      },
+      error: "Couldn't change what is monitored",
+    }).then((ok) => {
+      if (!ok) return setMtypeResult("");
+      setMtypes(new Set(kept));
+      // Keep the cached artist in sync so navigating back doesn't re-seed the
+      // old monitor types (which would revert the headline count).
+      qc.setQueryData<ArtistDetailT>(["artist", id], (prev) =>
+        prev ? { ...prev, monitor_types: kept.join(",") } : prev,
+      );
+      setMtypeResult(kept.length ? `Saved (${kept.join(", ")})` : "Saved");
+      setTimeout(() => setMtypeResult(""), 2500);
+    });
   }
 
   function refresh() {
@@ -679,14 +852,12 @@ export default function ArtistDetail() {
       });
   }
 
-  if (!artist) return <p className="text-muted-foreground">Loading...</p>;
-
   const lastfmHref = artist.lastfm_url || "https://www.last.fm/music/" + encodeURIComponent(artist.name);
 
   return (
     <div>
       <div className="mb-3 flex items-start justify-between gap-3">
-        <RouterLink to={back.to} onClick={back.onClick} className="inline-flex items-center gap-1.5 hover:underline">
+        <RouterLink to={back.to} onClick={back.onClick} className="inline-flex min-h-6 items-center gap-1.5 hover:underline max-sm:min-h-8">
           <LuArrowLeft aria-hidden />
           {back.label}
         </RouterLink>
@@ -764,7 +935,7 @@ export default function ArtistDetail() {
             {artist.mbid && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <a href={`https://musicbrainz.org/artist/${artist.mbid}`} target="_blank" rel="noopener noreferrer">
+                  <a aria-label="MusicBrainz" className={SERVICE_LINK} href={`https://musicbrainz.org/artist/${artist.mbid}`} target="_blank" rel="noopener noreferrer">
                     <ServiceIcon name="musicbrainz" size={22} className={SERVICE_ICON} />
                   </a>
                 </TooltipTrigger>
@@ -773,7 +944,7 @@ export default function ArtistDetail() {
             )}
             <Tooltip>
               <TooltipTrigger asChild>
-                <a href={lastfmHref} target="_blank" rel="noopener noreferrer">
+                <a aria-label="Last.fm" className={SERVICE_LINK} href={lastfmHref} target="_blank" rel="noopener noreferrer">
                   <ServiceIcon name="last-fm" size={22} className={SERVICE_ICON} />
                 </a>
               </TooltipTrigger>
@@ -781,7 +952,7 @@ export default function ArtistDetail() {
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
-                <a href={`https://music.youtube.com/search?q=${encodeURIComponent(artist.name)}`} target="_blank" rel="noopener noreferrer">
+                <a aria-label="YouTube Music" className={SERVICE_LINK} href={`https://music.youtube.com/search?q=${encodeURIComponent(artist.name)}`} target="_blank" rel="noopener noreferrer">
                   <ServiceIcon name="youtube" size={22} className={SERVICE_ICON} />
                 </a>
               </TooltipTrigger>
@@ -790,7 +961,7 @@ export default function ArtistDetail() {
           </div>
           <p className="text-muted-foreground">
             {artist.track_count} tracks in library
-            {artist.last_checked && <> <span className="mx-1">/</span> checked {artist.last_checked}</>}
+            {artist.last_checked && <> <span className="mx-1">/</span> <CheckedAt at={artist.last_checked} /></>}
           </p>
           {genreTags.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1.5">
@@ -801,37 +972,17 @@ export default function ArtistDetail() {
               ))}
             </div>
           )}
-          <div className="my-2 flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant={following ? "outline" : "default"}
-              onClick={() => changeSub(following ? "none" : "subscribed")}
-            >
-              {following ? "Following" : "Follow"}
-            </Button>
-            {following && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    aria-label={notifyOn ? "Notifications on for this artist" : "Notify me about this artist"}
-                    aria-pressed={notifyOn}
-                    size="sm"
-                    variant={notifyOn ? "default" : "outline"}
-                    onClick={() => changeSub(notifyOn ? "subscribed" : "notify")}
-                  >
-                    {notifyOn ? <LuBellRing /> : <LuBell />}
-                    {notifyOn ? "Notifying" : "Notify"}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {notifyOn
-                    ? "You'll be notified when this artist releases something. Click to stop."
-                    : "Get notified when this artist releases something."}
-                </TooltipContent>
-              </Tooltip>
-            )}
-          </div>
-          {mtypeResult && <p className="text-muted-foreground">{mtypeResult}</p>}
+          <FollowControl
+            className="my-2"
+            name={artist.name}
+            following={following}
+            notifying={notifyOn}
+            busy={subBusy}
+            notifyBusy={subBusy}
+            onToggleFollow={() => changeSub(following ? "none" : "subscribed")}
+            onToggleNotify={() => changeSub(notifyOn ? "subscribed" : "notify")}
+          />
+          <p role="status" className="text-muted-foreground">{mtypeResult}</p>
         </div>
       </div>
 
@@ -843,9 +994,7 @@ export default function ArtistDetail() {
         </p>
       ) : null}
 
-      {artist.bio && (
-        <div className="my-4 whitespace-pre-line text-muted-foreground">{artist.bio}</div>
-      )}
+      {artist.bio && <Bio text={artist.bio} />}
 
       {similarArtists.length > 0 && (
         <div className="my-4 flex flex-wrap items-center gap-2">
@@ -858,7 +1007,7 @@ export default function ArtistDetail() {
             <SimilarChip key={s.name} s={s} busy={openingSimilar === s.name} onOpen={openSimilar} />
           ))}
           {similarArtists.length > SIMILAR_SHOWN && (
-            <Button size="xs" variant="ghost" onClick={() => setShowAllSimilar((v) => !v)}>
+            <Button size="xs" variant="ghost" className="max-sm:h-8" onClick={() => setShowAllSimilar((v) => !v)}>
               {showAllSimilar
                 ? "Show fewer"
                 : `Show ${similarArtists.length - SIMILAR_SHOWN} more`}
@@ -870,11 +1019,14 @@ export default function ArtistDetail() {
       {/* Both tools are modals now, opened from the menu above. */}
       <MergeTools
         artistId={id}
+        name={artist.name}
         mbid={artist.mbid}
         open={toolsOpen}
         onOpenChange={setToolsOpen}
-        onMerged={() => window.location.reload()}
-        onMatched={() => refetchDisco()}
+        onMatched={() => {
+          void qc.invalidateQueries({ queryKey: ["artist", id] });
+          void refetchDisco();
+        }}
       />
       <AlbumLinks
         artistId={id}
@@ -907,24 +1059,37 @@ export default function ArtistDetail() {
           <span className="text-sm font-normal text-muted-foreground">{scanResult}</span>
         )}
       </div>
+      {discoError && (
+        <div role="alert" className="mb-3 flex flex-col items-start gap-2">
+          <p className="text-muted-foreground">
+            {disco ? "Couldn't refresh the discography." : "Couldn't load the discography."} {reason(discoFailure)}
+          </p>
+          <Button size="sm" variant="outline" disabled={discoFetching} onClick={() => void refetchDisco()}>
+            Try again
+          </Button>
+        </div>
+      )}
       {!disco ? (
-        <p className="text-muted-foreground">{discoMsg}</p>
+        !discoError && <p className="text-muted-foreground" aria-busy={!discoData}>{discoMsg}</p>
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <Input
               className="h-8 min-w-[14rem] flex-1"
               type="search"
+              aria-label="Filter albums"
               placeholder="Filter albums..."
               value={discoSearch}
               onChange={(e) => setDiscoSearch(e.target.value)}
             />
-            <ButtonGroup>
+            <ButtonGroup aria-label="Show releases">
               {(["all", "owned", "unowned"] as const).map((f) => (
                 <Button
                   key={f}
                   size="xs"
                   variant={ownedFilter === f ? "secondary" : "outline"}
+                  className="max-sm:h-8"
+                  aria-pressed={ownedFilter === f}
                   onClick={() => setOwnedFilter(f)}
                 >
                   {f === "all" ? "All" : f === "owned" ? "Owned" : "Not owned"}
@@ -968,19 +1133,21 @@ export default function ArtistDetail() {
 
 function MergeTools({
   artistId,
+  name,
   mbid,
   open,
   onOpenChange,
   onMatched,
-  onMerged,
 }: {
   artistId: number;
+  name: string;
   mbid: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onMatched: () => void;
-  onMerged: () => void;
 }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   const [matchLink, setMatchLink] = useState(mbid ? `https://musicbrainz.org/artist/${mbid}` : "");
   const [matchResult, setMatchResult] = useState("");
   const [mergeSearch, setMergeSearch] = useState("");
@@ -988,7 +1155,13 @@ function MergeTools({
   const [compare, setCompare] = useState<{ target: ArtistDetailT; source: ArtistDetailT } | null>(null);
   const [keepName, setKeepName] = useState<"target" | "source">("target");
   const [mergeResult, setMergeResult] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [merging, setMerging] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  // Only the answer to the latest search, and the latest chosen artist, counts.
+  const searchAsked = useRef(0);
+  const compareAsked = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   function doMatch() {
     const link = matchLink.trim();
@@ -1002,29 +1175,58 @@ function MergeTools({
 
   function onSearch(q: string) {
     setMergeSearch(q);
-    setCompare(null);
+    cancelCompare();
+    setMergeResult("");
     clearTimeout(timer.current);
+    const asked = ++searchAsked.current;
     if (q.trim().length < 2) { setMatches([]); return; }
     timer.current = setTimeout(() => {
-      api.artists({ ignored: "all", q: q.trim() }).then((d) => setMatches(d.artists.filter((a) => a.id !== artistId).slice(0, 20)));
+      api.artists({ ignored: "all", q: q.trim() }).then((d) => {
+        if (asked === searchAsked.current) setMatches(d.artists.filter((a) => a.id !== artistId).slice(0, 20));
+      }).catch((err) => {
+        if (asked === searchAsked.current) setMergeResult(reason(err));
+      });
     }, 250);
   }
 
+  function cancelCompare() {
+    compareAsked.current++;
+    setCompare(null);
+  }
+
   function showCompare(sourceId: number) {
+    cancelCompare();
+    const asked = compareAsked.current;
     Promise.all([api.artist(artistId), api.artist(sourceId)]).then(([target, source]) => {
+      if (asked !== compareAsked.current) return;
       setCompare({ target, source });
       setKeepName("target");
+    }).catch((err) => {
+      if (asked === compareAsked.current) setMergeResult(reason(err));
     });
   }
 
+  const keptName = compare ? (keepName === "source" ? compare.source.name : compare.target.name) : name;
+
   function confirmMerge() {
     if (!compare) return;
-    const name = keepName === "source" ? compare.source.name : compare.target.name;
+    setMerging(true);
     setMergeResult("Merging...");
-    api.merge(artistId, [compare.source.id], name).then((r: any) => {
-      setMergeResult(`Merged into "${r.name}". Reloading...`);
-      setTimeout(onMerged, 800);
-    }).catch((err) => setMergeResult(reason(err)));
+    api.merge(artistId, [compare.source.id], keptName).then(() => {
+      toast.success(`Merged ${compare.source.name} into ${keptName}`);
+      onOpenChange(false);
+      setMergeSearch("");
+      setMatches([]);
+      setCompare(null);
+      setMergeResult("");
+      // A merge moves records everywhere: ask again for all of it, without
+      // reloading the page, which would stop the music.
+      void qc.invalidateQueries();
+      navigate(`/artist/${artistId}`, { replace: true });
+    }).catch((err) => {
+      setMergeResult("");
+      toastError(err, `Couldn't merge ${compare.source.name}`);
+    }).finally(() => setMerging(false));
   }
 
   return (
@@ -1041,9 +1243,9 @@ function MergeTools({
       <div className="mt-1">
         <p className="mb-1 font-semibold">Match to a MusicBrainz artist URL or ID</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Input className="min-w-[18rem] flex-1" value={matchLink} onChange={(e) => setMatchLink(e.target.value)} placeholder="https://musicbrainz.org/artist/..." />
+          <Input className="min-w-0 flex-1 basis-64" aria-label="MusicBrainz artist URL or ID" value={matchLink} onChange={(e) => setMatchLink(e.target.value)} placeholder="https://musicbrainz.org/artist/..." />
           <Button variant="outline" onClick={doMatch}>Match</Button>
-          <span className="text-muted-foreground">{matchResult}</span>
+          <span role="status" className="text-muted-foreground">{matchResult}</span>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">Sets the MusicBrainz id used to fetch this artist's releases.</p>
       </div>
@@ -1051,8 +1253,8 @@ function MergeTools({
       <div className="mt-4">
         <p className="mb-1 font-semibold">Merge another artist into this one</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Input className="min-w-[18rem] flex-1" type="search" value={mergeSearch} onChange={(e) => onSearch(e.target.value)} placeholder="Search your library..." />
-          <span className="text-muted-foreground">{mergeResult}</span>
+          <Input className="min-w-0 flex-1 basis-64" aria-label="Search your library for an artist to merge" type="search" value={mergeSearch} onChange={(e) => onSearch(e.target.value)} placeholder="Search your library..." />
+          <span role="status" className="text-muted-foreground">{mergeResult}</span>
         </div>
         {matches.length > 0 && (
           <div className="mt-2 flex flex-col gap-1">
@@ -1083,12 +1285,31 @@ function MergeTools({
               )}
             </RadioGroup>
             <div className="flex gap-2">
-              <Button onClick={confirmMerge}>Merge these</Button>
-              <Button variant="outline" onClick={() => setCompare(null)}>Cancel</Button>
+              <Button disabled={merging} onClick={() => setConfirming(true)}>Merge these</Button>
+              <Button variant="outline" onClick={cancelCompare}>Cancel</Button>
             </div>
           </div>
         )}
         <p className="mt-2 text-sm text-muted-foreground">The other artist's tracks and releases move here; it is then removed.</p>
+        {compare && (
+          <AlertDialog open={confirming} onOpenChange={setConfirming}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Merge {compare.source.name} into {compare.target.name}?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  The tracks, releases and owned albums of {compare.source.name} move to {compare.target.name},
+                  and {compare.source.name} is removed. The artist is then named {keptName}. This cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={confirmMerge}>
+                  Merge artists
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
       </div>
         </div>
         <AlertDialogFooter>

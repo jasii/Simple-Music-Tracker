@@ -239,6 +239,8 @@ export const api = {
   },
   setAlbumOwned: (id: number, title: string, owned: boolean, mbid?: string | null) =>
     postJSON<{ title: string; owned: boolean }>(`/api/artists/${id}/albums/owned`, { title, owned, mbid }),
+  setAlbumsOwned: (id: number, items: { title: string; mbid?: string | null }[], owned: boolean) =>
+    postJSON<{ count: number; owned: boolean }>(`/api/artists/${id}/albums/owned/bulk`, { items, owned }),
   scanArtist: (id: number) =>
     postJSON<{
       artist_id: number;

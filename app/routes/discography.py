@@ -314,13 +314,45 @@ def api_set_album_owned(artist_id):
     owned = bool(payload.get("owned"))
     rg_mbid = (payload.get("mbid") or "").strip() or None
     db.set_owned(artist_id, title, owned, rg_mbid)
+    _owned_changed(artist_id, owned)
+    return jsonify({"title": title, "owned": owned})
+
+
+def _owned_changed(artist_id, owned):
     db.invalidate_joint_credits()
     album_detail.recount(artist_id)
     gaps.invalidate()
     # Marked owned by hand: off the Wanted list too.
     if owned:
         wishlist.prune_owned()
-    return jsonify({"title": title, "owned": owned})
+
+
+_BULK_OWNED_MAX = 1000
+
+
+@bp.route("/api/artists/<int:artist_id>/albums/owned/bulk", methods=["POST"])
+def api_set_albums_owned(artist_id):
+    """Manually mark/unmark several albums at once, all or none.
+
+    Body: {"items": [{"title": "...", "mbid": "<release-group id>"?}, ...],
+    "owned": true/false}. At most 1,000 items.
+    """
+    payload = request.get_json(silent=True) or {}
+    items = payload.get("items")
+    if not isinstance(items, list) or not items:
+        return jsonify({"error": "items required"}), 400
+    if len(items) > _BULK_OWNED_MAX:
+        return jsonify({"error": f"at most {_BULK_OWNED_MAX} items at a time"}), 400
+    albums = []
+    for item in items:
+        title = item.get("title") if isinstance(item, dict) else None
+        if not isinstance(title, str) or not title.strip():
+            return jsonify({"error": "every item needs a title"}), 400
+        albums.append((title.strip(), str(item.get("mbid") or "").strip() or None))
+    owned = bool(payload.get("owned"))
+    db.set_owned_many(artist_id, albums, owned)
+    _owned_changed(artist_id, owned)
+    return jsonify({"count": len(albums), "owned": owned})
 
 
 @bp.route("/api/artists/track-by-name", methods=["POST"])
