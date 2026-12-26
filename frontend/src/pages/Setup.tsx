@@ -48,7 +48,7 @@ function Progress({ steps, current }: { steps: string[]; current: string }) {
       {steps.map((s, i) => (
         <li key={s} className="flex items-center gap-2" aria-current={i === at ? "step" : undefined}>
           {i > 0 && <span aria-hidden className="h-px w-4 bg-border" />}
-          <span className={i === at ? "font-semibold text-foreground" : i < at ? "text-muted-foreground" : "text-muted-foreground/70"}>
+          <span className={i === at ? "font-semibold text-foreground" : "text-muted-foreground"}>
             {i < at && <LuCheck className="mr-1 inline size-3.5 text-success" aria-hidden />}
             {STEP_LABELS[s] ?? s}
           </span>

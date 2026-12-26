@@ -76,7 +76,7 @@ import { optimistic } from "../lib/optimistic";
 import { reason, toastError } from "../lib/toastError";
 import { usePageTitle } from "../lib/usePageTitle";
 
-const greenBadge = "bg-success/15 text-success";
+const greenBadge = "bg-success/10 text-success";
 
 // One suggested artist. Clicking it opens their page whether or not they're in
 // the library yet: an artist we've never seen is created on the way there and
@@ -584,7 +584,7 @@ function ArtistView({ id, artist }: { id: number; artist: ArtistDetailT }) {
       cell: ({ row }) => {
         const it = row.original.it;
         return (
-          <div className={"flex min-w-0 items-center gap-2" + (it.not_interested ? " opacity-50" : "")}>
+          <div className={"flex min-w-0 items-center gap-2" + (it.not_interested ? " text-muted-foreground *:first:opacity-50" : "")}>
             <AlbumArt
               src={it.image_url}
               boxSize={phone ? "48px" : "100px"}

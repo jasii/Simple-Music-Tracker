@@ -16,7 +16,9 @@ import { formatDate, relativeDays, useReleaseLinks } from "../../lib/format";
 import { releaseDate, datePrecision } from "../../lib/dates";
 import { GENRES_SHOWN, albumHref, genreKey, genreLabel, itemSources, scoreClass, srcDot } from "../../lib/discover";
 import { queuedSimilarInfo } from "./SimilarArtists";
+import { scrollBehavior } from "../../lib/scrollRoot";
 import { useSeen } from "./hooks";
+import { cn } from "../../lib/utils";
 
 export function AgendaRow({
   r,
@@ -60,7 +62,7 @@ export function AgendaRow({
   const wasActive = useRef(active);
   useEffect(() => {
     if (active && !wasActive.current) {
-      rowRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      rowRef.current?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
     }
     wasActive.current = active;
   }, [active, rowRef]);
@@ -152,7 +154,7 @@ export function AgendaRow({
           </Tooltip>
         )}
       </div>
-      <div className={"min-w-0 flex-1" + (r.heard && !active ? " opacity-75" : "")}>
+      <div className={"min-w-0 flex-1" + (r.heard && !active ? " opacity-90" : "")}>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
           {href ? (
             <RouterLink to={href} className="inline-block hover:underline pointer-coarse:py-1">{r.album}</RouterLink>
@@ -161,8 +163,9 @@ export function AgendaRow({
           ) : (
             r.album
           )}
+          {/* On the playing row's blue tint the badge needs a plain fill to stay readable. */}
           {isNew && (
-            <Badge className="bg-brand-muted font-medium text-brand">New</Badge>
+            <Badge className={(active ? "bg-background" : "bg-brand-muted") + " font-medium text-brand"}>New</Badge>
           )}
           {r.heard && (
             <Tooltip>
@@ -238,7 +241,7 @@ export function AgendaRow({
         )}
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {r.score != null && (
-            <Badge asChild variant="secondary" className={"min-h-6 pointer-coarse:min-h-8 " + scoreClass(r.score)}>
+            <Badge asChild variant="secondary" className={cn("min-h-6 pointer-coarse:min-h-8", scoreClass(r.score), active && "bg-background")}>
               <a href={r.score_url || undefined} target="_blank" rel="noopener noreferrer" title="Metacritic critic score" aria-label={`Metascore ${r.score} out of 100`}>
                 Metascore {r.score}
               </a>

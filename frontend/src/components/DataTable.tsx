@@ -12,7 +12,6 @@ import {
   LuChevronsRight,
 } from "react-icons/lu";
 import {
-  flexRender,
   getCoreRowModel,
   getPaginationRowModel,
   getSortedRowModel,
@@ -50,6 +49,14 @@ const stickyFirst = "max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-backgroun
 const alignCls = (a?: "start" | "center" | "end") =>
   a === "center" ? "text-center" : a === "end" ? "text-right" : "";
 const phoneCls = (hidden?: boolean) => (hidden ? " max-md:hidden" : "");
+
+// Calls a column's cell or header as a function, not as a component the way
+// flexRender does: callers build their columns on every render, and a new
+// component type would remount the cell, dropping keyboard focus. So cells
+// must not use hooks.
+function render<C extends object>(def: ReactNode | ((context: C) => unknown), context: C): ReactNode {
+  return typeof def === "function" ? (def(context) as ReactNode) : def;
+}
 
 export interface PageSizeOption {
   label: string;
@@ -210,7 +217,7 @@ export function DataTable<T>({
                 const sortDir = header.column.getIsSorted();
                 const content = header.isPlaceholder
                   ? null
-                  : flexRender(header.column.columnDef.header, header.getContext());
+                  : render(header.column.columnDef.header, header.getContext());
                 const inner = (
                   <>
                     {content}
@@ -272,7 +279,7 @@ export function DataTable<T>({
                   const meta = cell.column.columnDef.meta;
                   return (
                     <TableCell key={cell.id} className={(ci === 0 ? stickyFirst + " " : "") + alignCls(meta?.align) + phoneCls(meta?.phoneHidden) + pad + " " + (meta?.cellClass ?? "")}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      {render(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   );
                 })}

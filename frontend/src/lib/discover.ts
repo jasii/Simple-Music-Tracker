@@ -167,7 +167,7 @@ export function itemGenreKeys(r: DiscoverItem): Set<string> {
 export function scoreClass(score: number): string {
   if (score >= 75) return "bg-primary/15 text-primary";
   if (score >= 50) return "bg-muted text-muted-foreground";
-  return "bg-destructive/15 text-destructive";
+  return "bg-destructive/10 text-destructive";
 }
 
 export type SortMode = "date" | "foryou" | "score";

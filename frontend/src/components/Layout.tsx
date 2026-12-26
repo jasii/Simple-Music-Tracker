@@ -149,7 +149,8 @@ export default function Layout() {
         </ErrorBoundary>
       </main>
 
-      <footer className="mx-auto mt-8 w-full max-w-[60rem] border-t px-4 pt-4 pb-[calc(3rem+var(--tabbar-h)+var(--player-h,0px))] sm:pb-[calc(3rem+env(safe-area-inset-bottom))]">
+      {/* The bottom padding keeps the last rows clear of the docked player. */}
+      <footer className="mx-auto mt-8 w-full max-w-[60rem] border-t px-4 pt-4 pb-[calc(3rem+var(--tabbar-h)+var(--player-h,0px))] sm:pb-[calc(3rem+env(safe-area-inset-bottom)+var(--player-h,0px))]">
         <p className="text-sm text-muted-foreground">
           <a href="#top" onClick={(e) => { e.preventDefault(); scrollToY(0); }} className="hover:underline">Back to top</a>
         </p>

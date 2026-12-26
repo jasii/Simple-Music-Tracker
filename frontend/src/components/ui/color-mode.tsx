@@ -5,6 +5,21 @@ import { Button } from "./button";
 
 export type ColorMode = "light" | "dark";
 
+// Keeps the browser's toolbar colour the page's own. Watches the class rather
+// than the theme state: next-themes sets it after its children's effects run.
+export function useThemeColor() {
+  React.useEffect(() => {
+    const update = () => {
+      const color = getComputedStyle(document.body).backgroundColor;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
+}
+
 export function useColorMode() {
   const { resolvedTheme, setTheme } = useTheme();
   const toggleColorMode = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");

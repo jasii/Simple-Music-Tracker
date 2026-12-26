@@ -25,6 +25,11 @@ export function scrollRoom(): number {
   return document.documentElement.scrollHeight - window.innerHeight;
 }
 
+/** Smooth, unless the system asks for less motion (CSS can't reach a JS scroll). */
+export function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
+
 export function scrollToY(y: number, behavior: ScrollBehavior = "auto") {
   const el = inner();
   if (el) el.scrollTo({ top: y, behavior });

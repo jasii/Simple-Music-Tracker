@@ -124,3 +124,21 @@ test("a failed follow is rolled back", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Follow Alpha Band" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Follow Alpha Band" })).not.toBeNull());
 });
+
+test("a refused follow no longer exempts the artist from Hide followed", async () => {
+  localStorage.setItem("discoverHideFollowed", "true");
+  const answer = fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+    String(url).startsWith("/api/artists/track-by-name")
+      ? new Response("{}", { status: 500 })
+      : answer(url, init),
+  );
+  const { client } = show();
+  await userEvent.click(await screen.findByRole("button", { name: "Follow Alpha Band" }));
+  await screen.findByRole("button", { name: "Follow Alpha Band" });
+  // Followed some other way since: the filter must hide it on the next load.
+  feed = { ...feed, items: [{ ...feed.items[0], following: true } as never, feed.items[1]] };
+  await act(() => client.invalidateQueries({ queryKey: ["discover"] }));
+  await waitFor(() => expect(screen.queryByText("Alpha")).toBeNull());
+  expect(screen.getByText("Beta")).toBeTruthy();
+});

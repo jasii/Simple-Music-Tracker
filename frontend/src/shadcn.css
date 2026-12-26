@@ -53,18 +53,18 @@
   --muted-foreground: oklch(0.50 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.52 0.21 27.325);
   --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
+  --input: oklch(0.66 0 0);
   --ring: oklch(0.62 0.12 235);
   /* The one accent: the vinyl label's blue. Used for the logo, the current
      page, the unseen count, focus and selection -- never for big fills. */
-  --brand: oklch(0.52 0.14 240);
+  --brand: oklch(0.51 0.14 240);
   --brand-foreground: oklch(0.985 0 0);
-  --brand-muted: oklch(0.52 0.14 240 / 12%);
+  --brand-muted: oklch(0.51 0.14 240 / 12%);
   /* Partial / incomplete counts. Text-safe on the light canvas. */
-  --warning: oklch(0.55 0.13 60);
-  --success: oklch(0.52 0.12 155);
+  --warning: oklch(0.53 0.13 60);
+  --success: oklch(0.5 0.12 155);
 }
 
 /* AMOLED dark: pure-black canvas, slightly elevated card/popover for depth. */
@@ -85,7 +85,7 @@
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 15%);
+  --input: oklch(1 0 0 / 38%);
   --ring: oklch(0.6 0.11 235);
   --brand: oklch(0.78 0.11 230);
   --brand-foreground: oklch(0.16 0.03 240);

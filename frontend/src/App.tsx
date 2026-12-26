@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import Layout from "./components/Layout";
+import { useThemeColor } from "./components/ui/color-mode";
 import { NavProvider, useNav, useNavLoaded } from "./nav";
 import { loginPath, useAuth } from "./lib/auth";
 import { usePageTitle, useRouteTitle } from "./lib/usePageTitle";
@@ -60,6 +61,7 @@ function SignedIn() {
 
 export default function App() {
   useRouteTitle(useLocation().pathname);
+  useThemeColor();
   return (
     <Routes>
       <Route path="/login" element={<Login />} />

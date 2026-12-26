@@ -169,8 +169,19 @@ export default function Discover() {
     return optimistic({
       apply: () => {
         // Exempt from the hide-followed filter until the next feed load.
-        setJustFollowed((prev) => new Set(prev).add(artist.toLowerCase()));
-        return changeRows(byArtist(artist), { following: true });
+        const key = artist.toLowerCase();
+        const exempt = justFollowed.has(key);
+        setJustFollowed((prev) => new Set(prev).add(key));
+        const restore = changeRows(byArtist(artist), { following: true });
+        return () => {
+          restore();
+          if (!exempt)
+            setJustFollowed((prev) => {
+              const next = new Set(prev);
+              next.delete(key);
+              return next;
+            });
+        };
       },
       request: () => api.trackByName(artist, "subscribed"),
       error: `Couldn't follow ${artist}`,

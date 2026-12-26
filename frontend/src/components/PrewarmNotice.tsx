@@ -46,7 +46,7 @@ export function PrewarmButton() {
           align="end"
           sideOffset={6}
           collisionPadding={12}
-          className="z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-lg border bg-popover p-4 text-sm text-popover-foreground shadow-md"
+          className="z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-lg border bg-popover p-4 text-sm text-popover-foreground"
         >
           <div className="mb-1 flex items-start justify-between gap-3">
             <p className="font-medium">

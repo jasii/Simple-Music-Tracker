@@ -780,8 +780,6 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
   return (
     <PlayerContext.Provider value={state}>
       {children}
-      {/* Keeps the page's last rows clear of the docked bar. */}
-      {current && <div aria-hidden className="h-[var(--player-h,0px)]" />}
       {/* Always present: a live region added with its text is not read. */}
       <p aria-live="polite" className="sr-only">{announcement}</p>
       {current && (
