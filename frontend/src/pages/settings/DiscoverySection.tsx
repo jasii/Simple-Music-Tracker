@@ -24,6 +24,7 @@ import {
 } from "./shared";
 import type { SettingsProps } from "./shared";
 import { PreloadAudio } from "./PreloadAudio";
+import { toastError } from "../../lib/toastError";
 
 // Discover sources are listed by what they are, in this order.
 const DISCOVERY_GROUP_ORDER = ["Release calendars", "Radio and blogs", "Critics and reviews"];
@@ -54,9 +55,9 @@ function SimilarScanSection() {
     refetchInterval: (query) => (query.state.data?.running ? 2000 : false),
   });
   function toggle() {
-    (scan?.running ? api.similarScanStop() : api.similarScanStart()).then(() =>
-      qc.invalidateQueries({ queryKey: ["similarScan"] }),
-    );
+    (scan?.running ? api.similarScanStop() : api.similarScanStart())
+      .then(() => qc.invalidateQueries({ queryKey: ["similarScan"] }))
+      .catch((err) => toastError(err, "Couldn't change the scan"));
   }
   return (
     <Section>
@@ -102,7 +103,9 @@ function DiscoverySources({ get, set, flush }: SettingsProps) {
   const plugins = data?.plugins ?? [];
 
   function refresh(kind: string, key: string) {
-    api.pluginRefresh(kind, key).finally(() => refetch());
+    api.pluginRefresh(kind, key)
+      .catch((err) => toastError(err, "Couldn't refresh that source"))
+      .finally(() => refetch());
   }
 
   return (

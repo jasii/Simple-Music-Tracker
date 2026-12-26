@@ -17,6 +17,7 @@ import { Switch } from "../../components/ui/switch";
 import { useDrawnRows } from "../../lib/useDrawnRows";
 import { queuedSimilarInfo } from "./SimilarArtists";
 import { useSeen } from "./hooks";
+import { toastError } from "../../lib/toastError";
 
 const PERIODS: [string, string][] = [
   ["overall", "All time"],
@@ -111,18 +112,18 @@ export function Scrobbles() {
                     });
                     qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
                     qc.invalidateQueries({ queryKey: ["lastfmTop"] });
-                  }),
+                  }).catch((err) => toastError(err, `Couldn't restore ${name}`)),
               }
             : undefined,
         });
       })
-      .catch(() => {
+      .catch((err) => {
         setJustIgnored((prev) => {
           const next = new Set(prev);
           next.delete(key);
           return next;
         });
-        toast.error(`Couldn't ignore ${name}.`);
+        toastError(err, `Couldn't ignore ${name}`);
       });
   }
   return (
@@ -266,7 +267,8 @@ function ScrobbleRow({
     setBusy(true);
     api
       .trackByName(a.name, following ? "none" : "subscribed")
-      .then((r: any) => { if (!r.error) setFollowing((f) => !f); })
+      .then(() => setFollowing((f) => !f))
+      .catch((err) => toastError(err, `Couldn't ${following ? "unfollow" : "follow"} ${a.name}`))
       .finally(() => setBusy(false));
   }
   return (

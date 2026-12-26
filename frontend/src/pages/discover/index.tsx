@@ -21,6 +21,7 @@ import { DiscoverToolbar } from "./Filters";
 import { useDiscoverPrefs } from "./prefs";
 import { Scrobbles } from "./LastfmTab";
 import { SimilarRankings } from "./SimilarArtists";
+import { toastError } from "../../lib/toastError";
 
 export default function Discover() {
   const nav = useNav();
@@ -137,16 +138,16 @@ export default function Discover() {
     );
   }
   function follow(artist: string) {
-    return api.trackByName(artist, "subscribed").then((r: any) => {
-      if (!r.error) {
-        setFollowing(artist, true);
-        // Exempt from the hide-followed filter until the next feed load.
-        setJustFollowed((prev) => new Set(prev).add(artist.toLowerCase()));
-      }
-    });
+    return api.trackByName(artist, "subscribed").then(() => {
+      setFollowing(artist, true);
+      // Exempt from the hide-followed filter until the next feed load.
+      setJustFollowed((prev) => new Set(prev).add(artist.toLowerCase()));
+    }).catch((err) => toastError(err, `Couldn't follow ${artist}`));
   }
   function unfollow(artist: string) {
-    return api.trackByName(artist, "none").then((r: any) => { if (!r.error) setFollowing(artist, false); });
+    return api.trackByName(artist, "none")
+      .then(() => setFollowing(artist, false))
+      .catch((err) => toastError(err, `Couldn't unfollow ${artist}`));
   }
   function setNotify(artist: string, on: boolean) {
     return api.trackByName(artist, on ? "notify" : "subscribed").then(() => {});
@@ -165,7 +166,7 @@ export default function Discover() {
         }),
       );
       qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
-    });
+    }).catch((err) => toastError(err, `Couldn't ignore ${album || artist}`));
   }
   // Save for later, or take it off the list again.
   function toggleSaved(r: DiscoverItem) {
@@ -181,7 +182,7 @@ export default function Discover() {
         qc.invalidateQueries({ queryKey: ["wishlist"] });
         if (!r.saved) toast.success(`Saved "${album}" for later`);
       })
-      .catch(() => toast.error("Could not update the saved list."));
+      .catch((err) => toastError(err, "Could not update the saved list"));
   }
   function unheard(r: DiscoverItem) {
     if (!r.artist) return;
@@ -189,7 +190,7 @@ export default function Discover() {
     api.markHeard(artist, r.album, false).then(() => {
       heardReleases.delete(heardKey(artist, r.album));
       setItems((prev) => prev.map((it) => (sameRelease(it, artist, r.album ?? "") ? { ...it, heard: false } : it)));
-    });
+    }).catch((err) => toastError(err, "Couldn't mark it unheard"));
   }
 
   const configuredAny = sources.some((s) => s.configured);
@@ -293,7 +294,7 @@ export default function Discover() {
         qc.setQueryData(["similarEnrich"], state);
         if (!state.started && !state.running) toast.info("Every artist here already has genre tags.");
       })
-      .catch(() => toast.error("Could not start the genre lookup."));
+      .catch((err) => toastError(err, "Could not start the genre lookup"));
   }
 
   const noSources = loaded && !configuredAny;

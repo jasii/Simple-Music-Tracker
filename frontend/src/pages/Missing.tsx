@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Switch } from "../components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import { toastError } from "../lib/toastError";
 
 const PAGE = 50;
 const TYPES = [
@@ -261,14 +262,10 @@ function GapRow({
         owned_format: r.owned_format,
       })
       .then((res) => {
-        if (res.error) {
-          toast.error(res.error);
-          return;
-        }
         setDone(true);
         toast.success(`${r.artist} - ${r.title}: ${res.message ?? "sent"}`);
       })
-      .catch(() => toast.error("Couldn't fetch the missing tracks."))
+      .catch((err) => toastError(err, "Couldn't fetch the missing tracks"))
       .finally(() => setBusy(false));
   }
 
@@ -277,14 +274,10 @@ function GapRow({
     api
       .grab(r.artist, r.title)
       .then((res) => {
-        if (res.error) {
-          toast.error(res.error);
-          return;
-        }
         setDone(true);
         toast.success(`${r.artist} - ${r.title}: ${res.message ?? "sent"} (${res.client})`);
       })
-      .catch(() => toast.error("Grab failed."))
+      .catch((err) => toastError(err, "Grab failed"))
       .finally(() => setBusy(false));
   }
 

@@ -8,6 +8,7 @@ import { timeAgo } from "../lib/format";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Progress } from "./ui/progress";
+import { toastError } from "../lib/toastError";
 
 // What each job status reads as, and how loud its badge is.
 const STATUS: Record<string, { label: string; tone: string }> = {
@@ -56,7 +57,7 @@ export function DownloadsPanel() {
     api.downloadsClear().then((r) => {
       toast.success(`Cleared ${r.removed} finished download${r.removed === 1 ? "" : "s"}.`);
       qc.invalidateQueries({ queryKey: ["downloads"] });
-    });
+    }).catch((err) => toastError(err, "Couldn't clear the finished downloads"));
   }
 
   return (
@@ -100,16 +101,20 @@ function JobRow({ job }: { job: DownloadJob }) {
     api
       .downloadAction(job.id, action)
       .then((r) => {
-        if (r.error) toast.error(r.error);
-        else if (r.message) toast.success(`${job.title}: ${r.message}`);
+        if (r.message) toast.success(`${job.title}: ${r.message}`);
         qc.invalidateQueries({ queryKey: ["downloads"] });
       })
-      .catch(() => toast.error("That didn't go through."))
+      .catch((err) => {
+        toastError(err, "That didn't go through");
+        qc.invalidateQueries({ queryKey: ["downloads"] });
+      })
       .finally(() => setBusy(null));
   }
 
   function dismiss() {
-    api.downloadDelete(job.id).then(() => qc.invalidateQueries({ queryKey: ["downloads"] }));
+    api.downloadDelete(job.id)
+      .then(() => qc.invalidateQueries({ queryKey: ["downloads"] }))
+      .catch((err) => toastError(err, `Couldn't remove ${job.title}`));
   }
 
   return (

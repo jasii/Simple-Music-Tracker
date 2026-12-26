@@ -1,6 +1,6 @@
 // Single sign-on (app/oidc.py): the provider's details, a test, and
 // connecting this account to it.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { LuCopy } from "react-icons/lu";
@@ -9,6 +9,7 @@ import { Input } from "../../components/ui/input";
 import { AUTH_KEY, authCall } from "../../lib/auth";
 import type { AuthState } from "../../lib/auth";
 import { Hint, Label, Legend, Secret, Section } from "./shared";
+import { copyWithToast } from "../../lib/copy";
 
 export interface OidcConfig {
   issuer: string;
@@ -42,13 +43,14 @@ export function ProviderFields({ value, onChange, redirectUri, secretSaved }: {
   redirectUri: string;
   secretSaved?: boolean;
 }) {
+  const uriRef = useRef<HTMLElement>(null);
   return (
     <>
       <Label>Redirect URI to give the provider</Label>
       <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1.5 font-mono text-xs">{redirectUri}</code>
+        <code ref={uriRef} className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1.5 font-mono text-xs">{redirectUri}</code>
         <Button type="button" size="icon-sm" variant="outline" aria-label="Copy redirect URI"
-          onClick={() => void navigator.clipboard?.writeText(redirectUri)}>
+          onClick={() => void copyWithToast(redirectUri, uriRef.current)}>
           <LuCopy />
         </Button>
       </div>

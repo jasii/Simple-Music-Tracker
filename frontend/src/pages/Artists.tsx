@@ -40,6 +40,8 @@ import {
   Zap,
 } from "lucide-react";
 import { LuEllipsis, LuEyeOff, LuLoaderCircle, LuPlus } from "react-icons/lu";
+import { ApiError } from "../lib/apiError";
+import { reason, toastError } from "../lib/toastError";
 
 const PAGE_SIZES: PageSizeOption[] = [
   { label: "25", value: "25" },
@@ -136,7 +138,11 @@ export default function Artists() {
   }, []);
 
   async function setSubscription(id: number, state: Subscription) {
-    await api.setSubscription(id, state);
+    try {
+      await api.setSubscription(id, state);
+    } catch (err) {
+      return toastError(err, "Couldn't change following");
+    }
     qc.setQueryData<ArtistsPage>(artistsKey, (prev) =>
       prev && { ...prev, artists: prev.artists.map((a) => (a.id === id ? { ...a, subscription: state } : a)) },
     );
@@ -218,7 +224,7 @@ export default function Artists() {
           },
         });
       }
-    });
+    }).catch((err) => toastError(err, "Couldn't change following"));
   }
   function bulkIgnore() {
     const ids = selectedIds;
@@ -248,6 +254,7 @@ export default function Artists() {
         setRefreshing(true);
         setTimeout(pollRefresh, 800);
       })
+      .catch((err) => toastError(err, "Couldn't queue the refresh"))
       .finally(() => setBulkBusy(""));
   }
   function rescanSelected() {
@@ -262,6 +269,10 @@ export default function Artists() {
         reloadArtists();
         reloadStats();
         setTimeout(() => setProgress(null), 4000);
+      })
+      .catch((err) => {
+        setProgress(null);
+        toastError(err, "Couldn't rescan");
       })
       .finally(() => setBulkBusy(""));
   }
@@ -311,12 +322,6 @@ export default function Artists() {
 
   function startScan(quick: boolean) {
     api.scan(quick).then((r: any) => {
-      if (r.error) {
-        setProgress(r.error);
-        // Already queued or running elsewhere: follow that one instead.
-        if (r.state) { setScanning(true); setTimeout(pollScan, 800); }
-        return;
-      }
       setScanning(true);
       setProgress(
         r.state === "queued"
@@ -324,17 +329,24 @@ export default function Artists() {
           : `${quick ? "Quick" : "Full"} scan started...`,
       );
       setTimeout(pollScan, 800);
+    }).catch((err) => {
+      setProgress(reason(err));
+      // Already queued or running elsewhere: follow that one instead.
+      if (err instanceof ApiError && err.body?.state) { setScanning(true); setTimeout(pollScan, 800); }
     });
   }
   function cancelScan() {
     setProgress("Cancelling scan...");
-    api.scanCancel().finally(() => setTimeout(pollScan, 500));
+    api.scanCancel()
+      .catch((err) => toastError(err, "Couldn't cancel the scan"))
+      .finally(() => setTimeout(pollScan, 500));
   }
   function startRefresh() {
-    api.refreshAll().then((r: any) => {
-      setProgress(r.error ? r.error : "Refresh started...");
-      if (!r.error) { setRefreshing(true); setTimeout(pollRefresh, 800); }
-    });
+    api.refreshAll().then(() => {
+      setProgress("Refresh started...");
+      setRefreshing(true);
+      setTimeout(pollRefresh, 800);
+    }).catch((err) => setProgress(reason(err)));
   }
 
   function addByLink() {
@@ -345,16 +357,12 @@ export default function Artists() {
     api
       .addByLink(link, mbState)
       .then((r) => {
-        if (r.error) {
-          setMbResult(r.error);
-        } else {
-          setMbResult(`${r.created ? "Added " : "Now following "}${r.name}. Fetching releases...`);
-          setMbLink("");
-          reloadArtists();
-          reloadStats();
-        }
+        setMbResult(`${r.created ? "Added " : "Now following "}${r.name}. Fetching releases...`);
+        setMbLink("");
+        reloadArtists();
+        reloadStats();
       })
-      .catch(() => setMbResult("Failed to add artist."))
+      .catch((err) => setMbResult(reason(err)))
       .finally(() => setMbBusy(false));
   }
 

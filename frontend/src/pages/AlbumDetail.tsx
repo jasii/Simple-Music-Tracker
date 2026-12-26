@@ -18,6 +18,7 @@ import { Badge } from "../components/ui/badge";
 import { Progress } from "../components/ui/progress";
 import { statusBadge } from "../lib/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
+import { toastError } from "../lib/toastError";
 
 // How a Soulseek download's status reads next to the album.
 const DOWNLOAD_STATUS: Record<string, string> = {
@@ -96,7 +97,8 @@ export default function AlbumDetail() {
     setBusy(true);
     api
       .trackByName(artist, state)
-      .then((r: any) => { if (!r.error) setFollowing(state !== "none"); })
+      .then(() => setFollowing(state !== "none"))
+      .catch((err) => toastError(err, `Couldn't ${state === "none" ? "unfollow" : "follow"} ${artist}`))
       .finally(() => setBusy(false));
   }
 
@@ -163,11 +165,13 @@ export default function AlbumDetail() {
         owned_format: ownedFormats[0],
       })
       .then((r) => {
-        if (r.error) toast.error(r.error);
-        else toast.success(`${r.client}: ${r.message}`);
+        toast.success(`${r.client}: ${r.message}`);
         refetch();
       })
-      .catch(() => toast.error("Could not reach the server."))
+      .catch((err) => {
+        toastError(err, "Couldn't fetch the missing tracks");
+        refetch();
+      })
       .finally(() => setFetchingMissing(false));
   }
   const [grabbing, setGrabbing] = useState(false);
@@ -176,11 +180,13 @@ export default function AlbumDetail() {
     api
       .grab(artist, title)
       .then((r) => {
-        if (r.error) toast.error(r.error);
-        else toast.success(`${r.client}: ${r.message}`);
+        toast.success(`${r.client}: ${r.message}`);
         refetch();
       })
-      .catch(() => toast.error("Could not reach the server."))
+      .catch((err) => {
+        toastError(err, "Couldn't grab this album");
+        refetch();
+      })
       .finally(() => setGrabbing(false));
   }
   const job = data?.download;

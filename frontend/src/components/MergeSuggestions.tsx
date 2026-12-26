@@ -15,6 +15,7 @@ import { Card, CardContent } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Collapsible, CollapsibleContent } from "./ui/collapsible";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
+import { toastError } from "../lib/toastError";
 
 function describe(m: DuplicateMember): string {
   const bits = [
@@ -81,7 +82,7 @@ export function MergeSuggestions({ onMerged, shown, onClose }: {
                     api.restoreDuplicates().then(() => {
                       qc.invalidateQueries({ queryKey: ["duplicates"] });
                       setOpen(true);
-                    })
+                    }).catch((err) => toastError(err, "Couldn't bring them back"))
                   }
                 >
                   Review the ones I set aside
@@ -124,7 +125,7 @@ function GroupRow({ group, onMerged }: { group: DuplicateGroup; onMerged: () => 
         qc.invalidateQueries({ queryKey: ["duplicates"] });
         onMerged();
       })
-      .catch(() => toast.error("Merge failed."))
+      .catch((err) => toastError(err, "Merge failed"))
       .finally(() => setBusy(false));
   }
 
@@ -133,6 +134,7 @@ function GroupRow({ group, onMerged }: { group: DuplicateGroup; onMerged: () => 
     api
       .dismissDuplicate(group.key, group.signature)
       .then(() => qc.invalidateQueries({ queryKey: ["duplicates"] }))
+      .catch((err) => toastError(err, "Couldn't set it aside"))
       .finally(() => setBusy(false));
   }
 

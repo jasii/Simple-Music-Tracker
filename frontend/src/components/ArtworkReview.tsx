@@ -23,6 +23,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Separator } from "./ui/separator";
+import { toastError } from "../lib/toastError";
 
 // One artist's row: whatever the sources offer, and a way to skip them.
 function ArtistRow({
@@ -53,6 +54,8 @@ function ArtistRow({
       qc.invalidateQueries({ queryKey: ["artists"] });
       qc.invalidateQueries({ queryKey: ["artist", artist.id] });
       onDone();
+    } catch (err) {
+      toastError(err, `Couldn't set artwork for ${artist.name}`);
     } finally {
       setBusy(false);
     }
@@ -63,6 +66,8 @@ function ArtistRow({
     try {
       await api.artworkReviewDismiss(artist.id);
       onDone();
+    } catch (err) {
+      toastError(err, `Couldn't set ${artist.name} aside`);
     } finally {
       setBusy(false);
     }
@@ -214,8 +219,12 @@ export function ArtworkReviewDialog({
               size="sm"
               variant="outline"
               onClick={async () => {
-                await api.artworkReviewRestore();
-                reload();
+                try {
+                  await api.artworkReviewRestore();
+                  reload();
+                } catch (err) {
+                  toastError(err, "Couldn't bring them back");
+                }
               }}
             >
               Bring back {data!.dismissed} set aside

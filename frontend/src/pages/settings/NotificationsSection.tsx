@@ -21,6 +21,7 @@ import {
   usePluginTest,
 } from "./shared";
 import type { SettingsProps } from "./shared";
+import { reason } from "../../lib/toastError";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -149,7 +150,7 @@ export function NotificationsSection({ get, set, flush }: SettingsProps) {
     flush()
       .then(() => api.testWebhook())
       .then((r) => setWebhookResult(r.ok ? `OK (${r.message})` : `Failed: ${r.message}`))
-      .catch(() => setWebhookResult("Failed."));
+      .catch((err) => setWebhookResult(`Failed: ${reason(err)}`));
   }
 
   const beforeRelease = get("webhook_trigger") === "before_release";

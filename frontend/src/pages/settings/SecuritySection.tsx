@@ -1,6 +1,6 @@
 // Settings > Security: the account, how people sign in, the browsers that
 // are signed in, API tokens for scripts, and the address the app is reached at.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LuCopy, LuTrash2 } from "react-icons/lu";
 import { useConfirmPassword } from "../../components/ConfirmPassword";
@@ -12,6 +12,7 @@ import type { AuthState } from "../../lib/auth";
 import { fmtAgo, Hint, Label, Legend, Section } from "./shared";
 import type { SettingsProps } from "./shared";
 import { SsoCard } from "./SsoCard";
+import { copyWithToast } from "../../lib/copy";
 
 function ErrorLine({ text }: { text: string }) {
   return text ? <p role="alert" className="mt-2 text-sm text-destructive">{text}</p> : null;
@@ -274,6 +275,7 @@ function ApiTokens() {
   });
   const [name, setName] = useState("");
   const [made, setMade] = useState<string | null>(null);
+  const madeRef = useRef<HTMLElement>(null);
   const [error, setError] = useState("");
   const { guard, dialog } = useConfirmPassword();
   const refresh = () => qc.invalidateQueries({ queryKey: ["auth", "tokens"] });
@@ -303,9 +305,9 @@ function ApiTokens() {
         <div className="mb-3 rounded-md border bg-muted/40 p-3 text-sm">
           <p className="mb-2">Copy this now; it won't be shown again.</p>
           <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1 font-mono text-xs">{made}</code>
+            <code ref={madeRef} className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1 font-mono text-xs">{made}</code>
             <Button size="icon-sm" variant="outline" aria-label="Copy token"
-              onClick={() => void navigator.clipboard?.writeText(made)}>
+              onClick={() => void copyWithToast(made, madeRef.current)}>
               <LuCopy />
             </Button>
           </div>

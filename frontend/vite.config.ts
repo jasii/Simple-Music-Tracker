@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -13,6 +14,16 @@ export default defineConfig(({ command }) => ({
   // Dev server runs at root so BrowserRouter (no basename) matches; the
   // production build keeps the /static/spa/ base for Flask's static handler.
   base: command === "serve" ? "/" : "/static/spa/",
+  test: {
+    // Plain logic runs in node; component tests (*.test.tsx) need a DOM.
+    projects: [
+      { extends: true, test: { name: "unit", include: ["src/**/*.test.ts"], environment: "node" } },
+      {
+        extends: true,
+        test: { name: "dom", include: ["src/**/*.test.tsx"], environment: "jsdom", setupFiles: ["src/test/setup.ts"] },
+      },
+    ],
+  },
   build: {
     outDir: "../app/static/spa",
     emptyOutDir: true,

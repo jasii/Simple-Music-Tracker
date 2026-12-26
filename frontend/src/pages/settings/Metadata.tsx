@@ -27,6 +27,7 @@ import {
   usePluginTest,
 } from "./shared";
 import type { SettingsProps } from "./shared";
+import { reason, toastError } from "../../lib/toastError";
 
 // What the library is missing, and a button that goes and gets it. Browsing
 // fills this in as a side effect, so the gaps are whatever was never opened --
@@ -58,8 +59,10 @@ function MetadataGaps() {
     setBusy(true);
     try {
       await api.metadataFill();
-      await qc.invalidateQueries({ queryKey: ["metadataFill"] });
+    } catch (err) {
+      toastError(err, "Couldn't start filling");
     } finally {
+      await qc.invalidateQueries({ queryKey: ["metadataFill"] });
       setBusy(false);
     }
   }
@@ -138,7 +141,7 @@ function MetadataGaps() {
           {running ? "Filling..." : "Fill what's missing"}
         </Button>
         {running && (
-          <Button size="sm" variant="outline" onClick={() => api.metadataFillCancel()}>
+          <Button size="sm" variant="outline" onClick={() => void api.metadataFillCancel().catch((err) => toastError(err, "Couldn't stop filling"))}>
             Stop
           </Button>
         )}
@@ -205,6 +208,8 @@ function MetadataOrder() {
     try {
       await api.setMetadataOrder(capability, next);
       await qc.invalidateQueries({ queryKey: ["metadataOrder"] });
+    } catch (err) {
+      toastError(err, "Couldn't save the order");
     } finally {
       setBusy("");
     }
@@ -331,21 +336,21 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
     flush()
       .then(() => api.healthLastfmKey())
       .then((r) => setKeyResult((r.ok ? "OK - " : "Failed - ") + (r.message || "")))
-      .catch(() => setKeyResult("Check failed."));
+      .catch((err) => setKeyResult(`Check failed. ${reason(err)}`));
   }
   function testListenbrainzUser() {
     setLbResult("Checking...");
     flush()
       .then(() => api.healthListenbrainzUser())
       .then((r) => setLbResult((r.ok ? "OK - " : "Failed - ") + (r.message || "")))
-      .catch(() => setLbResult("Check failed."));
+      .catch((err) => setLbResult(`Check failed. ${reason(err)}`));
   }
   function testLastfmUser() {
     setUserResult("Checking...");
     flush()
       .then(() => api.healthLastfmUser())
       .then((r) => setUserResult((r.ok ? "OK - " : "Failed - ") + (r.message || "")))
-      .catch(() => setUserResult("Check failed."));
+      .catch((err) => setUserResult(`Check failed. ${reason(err)}`));
   }
 
   return (

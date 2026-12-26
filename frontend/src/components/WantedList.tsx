@@ -11,6 +11,7 @@ import { useRowPlayer, type PlayRow } from "../lib/listPlay";
 import { Button } from "./ui/button";
 import { formatDate, relativeDays } from "../lib/format";
 import { albumHref, playKey } from "../lib/discover";
+import { toastError } from "../lib/toastError";
 
 // The saved-for-later list: soonest first, each announced on its release day
 // (and grabbed then, when that's switched on).
@@ -53,6 +54,7 @@ export function SavedReleases({ items, autograb }: { items?: WishlistItem[]; aut
         qc.invalidateQueries({ queryKey: ["wishlist"] });
         qc.invalidateQueries({ queryKey: ["discover"] });
       })
+      .catch((err) => toastError(err, `Couldn't remove ${it.album}`))
       .finally(() => setBusy(null));
   }
   function grab(it: WishlistItem) {
@@ -60,10 +62,9 @@ export function SavedReleases({ items, autograb }: { items?: WishlistItem[]; aut
     api
       .grab(it.artist, it.album)
       .then((r) => {
-        if (r.error) toast.error(r.error);
-        else toast.success(`${r.client}: ${r.message}`);
+        toast.success(`${r.client}: ${r.message}`);
       })
-      .catch(() => toast.error("Could not reach the server."))
+      .catch((err) => toastError(err, `Couldn't grab ${it.album}`))
       .finally(() => setBusy(null));
   }
   return (

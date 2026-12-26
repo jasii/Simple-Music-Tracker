@@ -25,6 +25,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { Separator } from "../../components/ui/separator";
 import { Badge } from "../../components/ui/badge";
 import { ServiceIcon } from "../../components/ServiceIcon";
+import { reason } from "../../lib/toastError";
 
 // What every settings pane receives from the shell: read a value, write a
 // value (queued and saved a moment later), and write anything still queued
@@ -51,7 +52,7 @@ export function usePluginTest(flush: () => Promise<void>) {
     flush()
       .then(() => api.pluginTest(kind, key))
       .then((r) => setResults((p) => ({ ...p, [key]: (r.ok ? "OK - " : "Failed - ") + (r.message || "") })))
-      .catch(() => setResults((p) => ({ ...p, [key]: "Check failed." })));
+      .catch((err) => setResults((p) => ({ ...p, [key]: `Check failed. ${reason(err)}` })));
   }
   return { results, test };
 }

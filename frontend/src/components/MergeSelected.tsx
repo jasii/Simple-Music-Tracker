@@ -88,7 +88,6 @@ export function MergeSelectedDialog({ open, onOpenChange, ids, onMerged }: {
     api
       .merge(kept.id, sources, name !== kept.name ? name : undefined)
       .then((r: any) => {
-        if (r?.error) throw new Error(r.error);
         toast.success(`Merged ${sources.length + 1} artists into ${r?.name ?? name}.`);
         onOpenChange(false);
         onMerged(kept.id);

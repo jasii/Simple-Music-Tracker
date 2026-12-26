@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "../api";
 import { cn } from "../lib/utils";
 import type { DiscoverItem } from "../types";
+import { toastError } from "../lib/toastError";
 
 type DiscoverCache = { sources: unknown[]; items: DiscoverItem[] };
 
@@ -53,7 +54,7 @@ export function useOpenArtist() {
           qc.invalidateQueries({ queryKey: ["similarRankings"] });
           navigate(`/artist/${r.id}`);
         })
-        .catch(() => toast.error(`Could not open ${clean}.`))
+        .catch((err) => toastError(err, `Could not open ${clean}`))
         .finally(() => setOpening(null));
     },
     [navigate, qc],

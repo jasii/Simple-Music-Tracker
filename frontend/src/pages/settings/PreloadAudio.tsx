@@ -8,6 +8,7 @@ import { Slider } from "../../components/ui/slider";
 import { timeAgo } from "../../lib/format";
 import { fmtBytes, Hint, Label, Legend, Section, Toggle } from "./shared";
 import type { SettingsProps } from "./shared";
+import { toastError } from "../../lib/toastError";
 
 // The slider's far end: every song on the release (stored as 0).
 const PER_RELEASE_ALL = 11;
@@ -26,6 +27,7 @@ export function PreloadAudio({ get, set }: Pick<SettingsProps, "get" | "set">) {
     setBusy(true);
     (data?.running ? api.prewarmStop() : api.prewarmStart())
       .then((state) => qc.setQueryData(["prewarm"], state))
+      .catch((err) => toastError(err, "Couldn't change the pre-load"))
       .finally(() => setBusy(false));
   }
   const last = data?.last;

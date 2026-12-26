@@ -8,6 +8,7 @@ import { LuBookmark, LuBookmarkCheck } from "react-icons/lu";
 import { toast } from "sonner";
 import { api } from "../api";
 import { Button } from "./ui/button";
+import { toastError } from "../lib/toastError";
 
 export type WantedRef = {
   artist: string;
@@ -55,7 +56,7 @@ export function useWanted() {
           });
         }
       })
-      .catch(() => toast.error("Couldn't update the Wanted list."));
+      .catch((err) => toastError(err, "Couldn't update the Wanted list"));
   }
 
   return { isWanted, setWanted, loaded: !!data };

@@ -16,6 +16,7 @@ import { formatDate, relativeDays, useReleaseLinks } from "../../lib/format";
 import { GENRES_SHOWN, albumHref, genreKey, genreLabel, itemSources, scoreClass, srcDot } from "../../lib/discover";
 import { queuedSimilarInfo } from "./SimilarArtists";
 import { useSeen } from "./hooks";
+import { toastError } from "../../lib/toastError";
 
 export function AgendaRow({
   r,
@@ -110,7 +111,10 @@ export function AgendaRow({
     if (!r.artist) return;
     const next = !notifyOn;
     setBellBusy(true);
-    onNotify(r.artist, next).then(() => setNotifyOn(next)).finally(() => setBellBusy(false));
+    onNotify(r.artist, next)
+      .then(() => setNotifyOn(next))
+      .catch((err) => toastError(err, "Couldn't change notifications"))
+      .finally(() => setBellBusy(false));
   }
   function runIgnore(album?: string) {
     if (!r.artist) return;

@@ -48,25 +48,49 @@ import type {
   Artist,
   DownloadJob,
 } from "./types";
+import { ApiError } from "./lib/apiError";
 
-async function getJSON<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
-  if (!res.ok) throw new Error("request failed: " + res.status);
-  return res.json() as Promise<T>;
+/** Every request goes through here: a refusal or no answer throws ApiError. */
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch {
+    throw new ApiError("Can't reach the server.", 0);
+  }
+  // Not always JSON: a proxy in front of the app answers with its own page.
+  const body = await res.json().catch(() => undefined);
+  if (!res.ok) {
+    throw new ApiError(
+      body?.error || body?.message || `The server could not do that (${res.status}).`,
+      res.status,
+      body,
+    );
+  }
+  if (body === undefined) {
+    throw new ApiError("The server sent an answer the app can't read.", res.status);
+  }
+  return body as T;
 }
 
-async function postJSON<T = unknown>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
+function getJSON<T>(url: string): Promise<T> {
+  return request<T>(url, { headers: { Accept: "application/json" } });
+}
+
+function sendJSON<T>(method: "POST" | "DELETE", url: string, body: unknown): Promise<T> {
+  return request<T>(url, {
+    method,
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
   });
-  return res.json() as Promise<T>;
 }
 
-async function delJSON<T = unknown>(url: string): Promise<T> {
-  const res = await fetch(url, { method: "DELETE", headers: { Accept: "application/json" } });
-  return res.json() as Promise<T>;
+function postJSON<T = unknown>(url: string, body?: unknown): Promise<T> {
+  return sendJSON<T>("POST", url, body || {});
+}
+
+function delJSON<T = unknown>(url: string): Promise<T> {
+  return request<T>(url, { method: "DELETE", headers: { Accept: "application/json" } });
 }
 
 export const api = {
@@ -416,11 +440,7 @@ export const api = {
   searchLinks: () => getJSON<{ links: SearchLink[] }>("/api/search-links"),
   // Heard: a release listened to in the player (or not, to undo it).
   markHeard: (artist: string, album: string | null | undefined, heard = true) =>
-    fetch("/api/heard", {
-      method: heard ? "POST" : "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ artist, album: album || "" }),
-    }).then((r) => r.json()),
+    sendJSON<{ heard: boolean }>(heard ? "POST" : "DELETE", "/api/heard", { artist, album: album || "" }),
   // The Wanted list (wishlist).
   wishlist: () => getJSON<{ items: WishlistItem[]; autograb: boolean }>("/api/wishlist"),
   wishlistAdd: (item: {
@@ -431,11 +451,7 @@ export const api = {
     image?: string | null;
   }) => postJSON<{ item?: WishlistItem; error?: string }>("/api/wishlist", item),
   wishlistRemove: (artist: string, album: string) =>
-    fetch("/api/wishlist", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ artist, album }),
-    }).then((r) => r.json() as Promise<{ removed: boolean }>),
+    sendJSON<{ removed: boolean }>("DELETE", "/api/wishlist", { artist, album }),
   // Discover visits: "new since last visit", and the nav's count of them.
   discoverVisit: () => postJSON<{ last_visit: number | null }>("/api/discover/visit"),
   discoverUnseen: () => getJSON<{ count: number }>("/api/discover/unseen"),

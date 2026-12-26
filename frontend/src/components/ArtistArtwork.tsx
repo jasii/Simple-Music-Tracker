@@ -11,6 +11,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { cn } from "../lib/utils";
+import { toastError } from "../lib/toastError";
 
 // Initials for the stand-in tile: "Black Moth Super Rainbow" -> BM.
 function initials(name: string): string {
@@ -85,7 +86,7 @@ export function ArtistArtwork({
       qc.invalidateQueries({ queryKey: ["artists"] });
       qc.invalidateQueries({ queryKey: ["artistArtwork", artistId] });
     },
-    onError: () => toast.error("Could not save that artwork"),
+    onError: (err) => toastError(err, "Could not save that artwork"),
   });
 
   const showImage = !!imageUrl && !broken;

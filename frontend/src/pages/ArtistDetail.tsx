@@ -69,6 +69,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { useBackLink } from "../components/ScrollMemory";
 import { statusBadge } from "../lib/status";
 import { titleKey } from "@/lib/titleKey";
+import { optimistic } from "../lib/optimistic";
+import { reason, toastError } from "../lib/toastError";
 
 const greenBadge = "bg-success/15 text-success";
 
@@ -576,8 +578,12 @@ export default function ArtistDetail() {
   }
 
   function changeSub(state: Subscription) {
-    setSub(state);
-    api.setSubscription(id, state);
+    const previous = sub;
+    void optimistic({
+      apply: () => { setSub(state); return () => setSub(previous); },
+      request: () => api.setSubscription(id, state),
+      error: "Couldn't change following",
+    });
   }
 
   const following = sub === "subscribed" || sub === "notify";
@@ -600,7 +606,10 @@ export default function ArtistDetail() {
         qc.invalidateQueries({ queryKey: ["artists"] });
         qc.invalidateQueries({ queryKey: ["libraryGaps"] });
       })
-      .catch(() => qc.invalidateQueries({ queryKey: ["discography", id] }));
+      .catch((err) => {
+        toastError(err, `Couldn't change ${item.title}`);
+        qc.invalidateQueries({ queryKey: ["discography", id] });
+      });
   }
 
   function toggleOwned(item: DiscographyItem, owned: boolean) {
@@ -613,9 +622,10 @@ export default function ArtistDetail() {
       });
       return { ...prev, groups };
     });
-    api.setAlbumOwned(id, item.title, owned, item.mbid).catch(() =>
-      qc.invalidateQueries({ queryKey: ["discography", id] }),
-    );
+    api.setAlbumOwned(id, item.title, owned, item.mbid).catch((err) => {
+      toastError(err, `Couldn't change ${item.title}`);
+      qc.invalidateQueries({ queryKey: ["discography", id] });
+    });
   }
 
   // Rescan only this artist's folders (fast), then refresh owned flags. The scan
@@ -632,7 +642,7 @@ export default function ArtistDetail() {
         return qc.invalidateQueries({ queryKey: ["artist", id] });
       })
       .then(() => refetchDisco())
-      .catch(() => setScanResult("Scan failed."))
+      .catch((err) => setScanResult(`Scan failed. ${reason(err)}`))
       .finally(() => setScanBusy(false));
   }
 
@@ -654,12 +664,17 @@ export default function ArtistDetail() {
         setMtypeResult(kept.length ? `Saved (${kept.join(", ")})` : "Saved");
         setTimeout(() => setMtypeResult(""), 2500);
       })
-      .catch(() => setMtypeResult("Failed."));
+      .catch((err) => setMtypeResult(`Failed. ${reason(err)}`));
   }
 
   function refresh() {
     setRefreshLabel("Refreshing...");
-    api.refreshArtist(id).then(() => setTimeout(() => setRefreshLabel("Refresh now"), 3000));
+    api.refreshArtist(id)
+      .then(() => setTimeout(() => setRefreshLabel("Refresh now"), 3000))
+      .catch((err) => {
+        setRefreshLabel("Refresh now");
+        toastError(err, "Couldn't refresh this artist");
+      });
   }
 
   if (!artist) return <p className="text-muted-foreground">Loading...</p>;
@@ -978,10 +993,9 @@ function MergeTools({
     if (!link) return;
     setMatchResult("Matching...");
     api.setMbid(artistId, link).then((r: any) => {
-      if (r.error) { setMatchResult(r.error); return; }
       setMatchResult("Matched: " + r.matched_name);
       onMatched();
-    }).catch(() => setMatchResult("Failed."));
+    }).catch((err) => setMatchResult(reason(err)));
   }
 
   function onSearch(q: string) {
@@ -1006,10 +1020,9 @@ function MergeTools({
     const name = keepName === "source" ? compare.source.name : compare.target.name;
     setMergeResult("Merging...");
     api.merge(artistId, [compare.source.id], name).then((r: any) => {
-      if (r.error) { setMergeResult(r.error); return; }
       setMergeResult(`Merged into "${r.name}". Reloading...`);
       setTimeout(onMerged, 800);
-    }).catch(() => setMergeResult("Failed."));
+    }).catch((err) => setMergeResult(reason(err)));
   }
 
   return (

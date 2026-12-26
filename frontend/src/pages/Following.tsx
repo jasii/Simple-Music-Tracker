@@ -12,6 +12,7 @@ import type { Artist, UpcomingRelease } from "../types";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { toastError } from "../lib/toastError";
 
 const PAGE_SIZES: PageSizeOption[] = [
   { label: "25", value: "25" },
@@ -51,12 +52,14 @@ export default function Following() {
   });
 
   function unfollow(id: number) {
-    api.setSubscription(id, "none").then(() => qc.invalidateQueries({ queryKey: ["subscriptions"] }));
+    api.setSubscription(id, "none")
+      .then(() => qc.invalidateQueries({ queryKey: ["subscriptions"] }))
+      .catch((err) => toastError(err, "Couldn't unfollow this artist"));
   }
   function setNotify(id: number, on: boolean) {
-    api.setSubscription(id, on ? "notify" : "subscribed").then(() =>
-      qc.invalidateQueries({ queryKey: ["subscriptions"] }),
-    );
+    api.setSubscription(id, on ? "notify" : "subscribed")
+      .then(() => qc.invalidateQueries({ queryKey: ["subscriptions"] }))
+      .catch((err) => toastError(err, "Couldn't change notifications"));
   }
 
   // Soonest upcoming release per artist.

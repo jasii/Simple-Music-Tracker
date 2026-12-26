@@ -38,6 +38,7 @@ import {
 import { emit } from "../lib/events";
 import { continueOn, heardKey, heardReleases } from "../lib/playPrefs";
 import { cn } from "../lib/utils";
+import { toastError } from "../lib/toastError";
 
 /** The record a track was played for: what thumbs up/down and "heard" act on. */
 export type ReleaseRef = {
@@ -479,22 +480,20 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
     api
       .wishlistAdd({ artist: rel.artist, album: rel.album, mbid: rel.mbid,
                      release_date: rel.date, image: rel.image })
-      .then((r) => {
-        if (r.error) throw new Error(r.error);
+      .then(() => {
         toast.success(`Saved "${rel.album}" for later`);
         emit("saved", { artist: rel.artist, album: rel.album, saved: true });
       })
-      .catch(() => toast.error("Could not save it."));
+      .catch((err) => toastError(err, "Could not save it"));
   }
   function followArtist(rel: ReleaseRef) {
     api
       .trackByName(rel.artist, "subscribed")
-      .then((r: any) => {
-        if (r?.error) throw new Error(r.error);
+      .then(() => {
         toast.success(`Following ${rel.artist}`);
         emit("followed", { artist: rel.artist, album: rel.album, following: true });
       })
-      .catch(() => toast.error(`Could not follow ${rel.artist}.`));
+      .catch((err) => toastError(err, `Could not follow ${rel.artist}`));
   }
   // Thumbs down: never show this release on Discover again, and move on.
   function dislike(rel: ReleaseRef) {
@@ -514,9 +513,9 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
             ? {
                 label: "Undo",
                 onClick: () => {
-                  api.removeDiscoverIgnore(rule.id).then(() =>
-                    emit("unignored", { artist: rel.artist, album }),
-                  );
+                  api.removeDiscoverIgnore(rule.id)
+                    .then(() => emit("unignored", { artist: rel.artist, album }))
+                    .catch((err) => toastError(err, `Couldn't restore "${album}"`));
                 },
               }
             : undefined,
@@ -524,7 +523,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
         if (nextQueue.current) advance(true);
         else ref.current?.audio?.current?.pause();
       })
-      .catch(() => toast.error("Could not ignore it."));
+      .catch((err) => toastError(err, "Could not ignore it"));
   }
 
   // The lock screen, the headphones' buttons, the media keys.

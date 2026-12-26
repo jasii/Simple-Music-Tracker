@@ -7,6 +7,7 @@ import { AlbumArt } from "../components/AlbumArt";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { toastError } from "../lib/toastError";
 
 export default function Ignored() {
   const qc = useQueryClient();
@@ -30,26 +31,28 @@ export default function Ignored() {
   function unignore(id: number) {
     api.setIgnore(id, false).then(() =>
       qc.setQueryData<Artist[]>(["ignored"], (prev) => (prev ? prev.filter((a) => a.id !== id) : prev)),
-    );
+    ).catch((err) => toastError(err, "Couldn't unignore this artist"));
   }
   // Following an artist takes them off this page: the backend un-ignores on
   // subscribe, so the row goes with it.
   function follow(id: number) {
     api.setSubscription(id, "subscribed").then(() =>
       qc.setQueryData<Artist[]>(["ignored"], (prev) => (prev ? prev.filter((a) => a.id !== id) : prev)),
-    );
+    ).catch((err) => toastError(err, "Couldn't follow this artist"));
   }
   function removeDiscoverIgnore(id: number) {
     api.removeDiscoverIgnore(id).then(() =>
       qc.setQueryData<DiscoverIgnore[]>(["discoverIgnores"], (prev) =>
         prev ? prev.filter((r) => r.id !== id) : prev,
       ),
-    );
+    ).catch((err) => toastError(err, "Couldn't remove that rule"));
   }
   function unignoreAllShown() {
     const ids = shown.map((a) => a.id);
     if (!ids.length) return;
-    api.bulkIgnore(ids, false).then(() => qc.invalidateQueries({ queryKey: ["ignored"] }));
+    api.bulkIgnore(ids, false)
+      .then(() => qc.invalidateQueries({ queryKey: ["ignored"] }))
+      .catch((err) => toastError(err, "Couldn't unignore them"));
   }
 
   return (

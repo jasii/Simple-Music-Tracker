@@ -30,6 +30,7 @@ import { Label } from "../components/ui/label";
 import { Switch } from "../components/ui/switch";
 import { useRowPlayer, type PlayRow, type Starting } from "../lib/listPlay";
 import { continueOn, setContinueOn } from "../lib/playPrefs";
+import { toastError } from "../lib/toastError";
 
 const TYPES = [
   { value: "Album", label: "Albums" },
@@ -67,7 +68,11 @@ function HypeButtons() {
   // The choices stick: the menu shows what the weekly rebuild will use, so
   // changing one here changes both rather than being forgotten on close.
   async function choose(key: string, value: string) {
-    await api.saveSettings({ [key]: value });
+    try {
+      await api.saveSettings({ [key]: value });
+    } catch (err) {
+      return toastError(err, "Couldn't save that choice");
+    }
     qc.invalidateQueries({ queryKey: ["hypePlaylist"] });
     qc.invalidateQueries({ queryKey: ["settings"] });
   }
@@ -76,17 +81,15 @@ function HypeButtons() {
     setBusy(true);
     try {
       const r = await api.buildHypePlaylist();
-      if (r.error) {
-        toast.error(r.error);
-      } else if (r.playlist) {
+      if (r.playlist) {
         toast.success(r.message);
         qc.invalidateQueries({ queryKey: ["hypePlaylist"] });
       } else {
         // Nothing to put in it: say why rather than claiming success.
         toast.info(r.message);
       }
-    } catch {
-      toast.error(`Could not build the ${state.name} playlist.`);
+    } catch (err) {
+      toastError(err, `Could not build the ${state.name} playlist`);
     } finally {
       setBusy(false);
     }

@@ -10,6 +10,8 @@ import type { SettingsProps } from "./shared";
 import { About } from "./About";
 import { useConfirmPassword } from "../../components/ConfirmPassword";
 import { authCall } from "../../lib/auth";
+import { copyWithToast } from "../../lib/copy";
+import { reason, toastError } from "../../lib/toastError";
 
 // Artist pictures are served from disk; anything not yet fetched is downloaded
 // while a page waits for it, so this reports the gap and fills it.
@@ -22,10 +24,10 @@ function ArtworkSection() {
   const [busy, setBusy] = useState(false);
   function warm(force: boolean) {
     setBusy(true);
-    api.artworkWarm(force).finally(() => { setBusy(false); refetch(); });
+    api.artworkWarm(force).catch((err) => toastError(err, "Couldn't fetch the artwork")).finally(() => { setBusy(false); refetch(); });
   }
   function stop() {
-    api.artworkWarmStop().finally(() => refetch());
+    api.artworkWarmStop().catch((err) => toastError(err, "Couldn't stop the fetch")).finally(() => refetch());
   }
   return (
     <Section>
@@ -131,6 +133,7 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
   const [compactResult, setCompactResult] = useState("");
   const [calendarUrl, setCalendarUrl] = useState("");
   const [calendarResult, setCalendarResult] = useState("");
+  const calendarRef = useRef<HTMLInputElement>(null);
   const [backupSections, setBackupSections] = useState(new Set(["settings", "artists", "lists", "artwork"]));
   const [importSections, setImportSections] = useState(new Set(["settings", "artists", "lists", "artwork"]));
   const [importResult, setImportResult] = useState("");
@@ -162,23 +165,16 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
     api.cachePurge().then((r: any) => {
       setPurgeResult(`Freed ${fmtBytes(r.freed_bytes)} (${r.art_files_removed} images, ${r.json_entries_removed} records).`);
       loadCacheStats();
-    }).catch(() => setPurgeResult("Purge failed."));
+    }).catch((err) => setPurgeResult(`Purge failed. ${reason(err)}`));
   }
 
-  function copyCalendar() {
-    navigator.clipboard
-      .writeText(calendarUrl)
-      .then(() => setCalendarResult("Copied."))
-      .catch(() => setCalendarResult("Copy failed - select the text instead."));
-    setTimeout(() => setCalendarResult(""), 3000);
-  }
   function resetCalendar() {
     if (!window.confirm("Issue a new calendar link? Existing subscriptions will stop updating.")) return;
     api.calendarReset().then((r) => {
       setCalendarUrl(r.url);
       setCalendarResult("New link issued.");
       setTimeout(() => setCalendarResult(""), 4000);
-    });
+    }).catch((err) => toastError(err, "Couldn't reset the link"));
   }
 
   function compactDb() {
@@ -192,7 +188,7 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
             : `Nothing to reclaim; database is ${fmtBytes(r.size_bytes)}.`,
         ),
       )
-      .catch(() => setCompactResult("Compacting failed."));
+      .catch((err) => setCompactResult(`Compacting failed. ${reason(err)}`));
   }
 
   function downloadBackup() {
@@ -381,9 +377,9 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
           it leaks.
         </Hint>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Input readOnly value={calendarUrl} onFocus={(e) => e.currentTarget.select()}
+          <Input ref={calendarRef} readOnly value={calendarUrl} onFocus={(e) => e.currentTarget.select()}
                  className="min-w-[18rem] flex-1 font-mono text-xs" />
-          <Button variant="outline" onClick={copyCalendar}>Copy</Button>
+          <Button variant="outline" onClick={() => void copyWithToast(calendarUrl, calendarRef.current)}>Copy</Button>
           <Button variant="outline" onClick={resetCalendar}>Reset link</Button>
           <span className="text-muted-foreground">{calendarResult}</span>
         </div>

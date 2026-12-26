@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { ServiceIcon } from "../../components/ServiceIcon";
 import { Hint, Legend, Nested, PluginFields, Section, Toggle, fmtAgo, pluginOn, usePluginTest } from "./shared";
 import type { SettingsProps } from "./shared";
+import { reason, toastError } from "../../lib/toastError";
 
 // "· next in 4h" for a library on a schedule, nothing for one that only scans
 // when asked.
@@ -34,9 +35,7 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
     flush()
       .then(() => api.libraryScan(key, quick))
       .then((r) => {
-        const message = r.error
-          ? r.error
-          : r.state === "queued"
+        const message = r.state === "queued"
             ? `Queued behind ${r.position} scan${r.position === 1 ? "" : "s"}.`
             : r.state === "duplicate"
               ? "Already running or queued."
@@ -45,7 +44,7 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
         qc.invalidateQueries({ queryKey: ["scanQueue"] });
         qc.invalidateQueries({ queryKey: ["plugins", "library"] });
       })
-      .catch(() => setScanResults((p) => ({ ...p, [key]: "Scan failed to start." })));
+      .catch((err) => setScanResults((p) => ({ ...p, [key]: `Scan failed to start. ${reason(err)}` })));
   }
 
   // Library metadata + live scan state via TanStack Query; poll while scanning.
@@ -67,13 +66,13 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
       query.state.data?.running || query.state.data?.queue.length ? 2000 : false,
   });
   function cancelScan(key: string) {
-    api.libraryScanCancel(key).finally(() => {
+    api.libraryScanCancel(key).catch((err) => toastError(err, "Couldn't cancel the scan")).finally(() => {
       qc.invalidateQueries({ queryKey: ["scanQueue"] });
       qc.invalidateQueries({ queryKey: ["plugins", "library"] });
     });
   }
   function cancelEverything() {
-    api.scanQueueCancel().finally(() => {
+    api.scanQueueCancel().catch((err) => toastError(err, "Couldn't cancel the scans")).finally(() => {
       qc.invalidateQueries({ queryKey: ["scanQueue"] });
       qc.invalidateQueries({ queryKey: ["plugins", "library"] });
     });

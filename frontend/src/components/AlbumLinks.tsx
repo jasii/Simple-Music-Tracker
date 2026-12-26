@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "./ui/select";
 import { shortQuality } from "../lib/format";
+import { toastError } from "../lib/toastError";
 
 // Connecting a library album to a MusicBrainz release group by hand, for the
 // pairs no title rule will agree on. Matching by name already handles most of
@@ -55,7 +56,7 @@ export function AlbumLinks({
         onChange();
         toast.success(label);
       })
-      .catch(() => toast.error("Could not save that match."))
+      .catch((err) => toastError(err, "Could not save that match"))
       .finally(() => setBusy(null));
   }
 

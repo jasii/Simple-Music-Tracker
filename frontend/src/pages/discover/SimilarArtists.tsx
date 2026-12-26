@@ -14,6 +14,7 @@ import { Button } from "../../components/ui/button";
 import { Label } from "../../components/ui/label";
 import { Separator } from "../../components/ui/separator";
 import { Switch } from "../../components/ui/switch";
+import { toastError } from "../../lib/toastError";
 
 // Similar-artist ranking: artists suggested on many of your artists' pages but
 // not in your library -- the stronger the overlap, the more worth checking out.
@@ -113,6 +114,7 @@ export function SimilarRankings() {
     const call = enrich?.running ? api.similarEnrichStop() : api.similarEnrichStart();
     call
       .then((state) => qc.setQueryData(["similarEnrich"], state))
+      .catch((err) => toastError(err, "Couldn't change the genre lookup"))
       .finally(() => setEnrichBusy(false));
   }
 
@@ -281,7 +283,8 @@ function SimilarRow({
     setBusy(true);
     api
       .trackByName(s.name, following ? "none" : "subscribed")
-      .then((r: any) => { if (!r.error) setFollowing((f) => !f); })
+      .then(() => setFollowing((f) => !f))
+      .catch((err) => toastError(err, `Couldn't ${following ? "unfollow" : "follow"} ${s.name}`))
       .finally(() => setBusy(false));
   }
   const external = s.url || info?.lastfm_url;
