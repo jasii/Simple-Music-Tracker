@@ -1,6 +1,6 @@
 # Audit phase 2: backend reliability and speed
 
-Task id: 2026-12-23-audit-2-backend · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: qa
+Task id: 2026-12-23-audit-2-backend · Started: 2026-12-23 · Host: Joseph's Mac mini · Status: shipped
 
 ## Goal
 
@@ -8,21 +8,21 @@ Second of three tasks from the 2026-12-23 audit (see `2026-12-23-audit-1-stop-da
 
 ## Acceptance criteria
 
-- [ ] A setting written while another thread is loading settings is visible to the next read.
-- [ ] A release dated `2027-03` or `2027` is not reported as out, grabbed or sent as a release-day notification before the end of that month or year, and the API sends its `date_precision` (phase 3, step f7, shows it). (The "as soon as it is found" notification still fires at once, as it does for any future release, and names the month or year.)
-- [ ] An exception anywhere in one scheduler task does not stop the others from running on the next tick.
-- [ ] A notification or webhook that fails is retried later with growing delays, and is sent once when it works.
-- [ ] Two grab passes started together grab each release once.
-- [ ] After a restart in the middle of a search, a download job is retried or marked failed; it is never "searching" for ever.
-- [ ] Deleting an album folder removes it from the library at the next full scan. An unreadable or empty music folder removes nothing.
-- [ ] Merging artist B into A keeps B's album links, history, genres and image, and the next library scan does not recreate B.
-- [ ] Unfollowing an artist does not delete covers used by the library, Wanted or Discover.
-- [ ] Titles in Japanese and Cyrillic match themselves and not each other.
-- [ ] Opening Missing right after a change answers from stored data in under 100 ms while the rebuild runs in the background.
-- [ ] A page request never waits more than 20 seconds for an external service's rate limit.
-- [ ] Turning sign-in off, creating an API token, and downloading a backup that holds secrets ask for the password when one is set.
-- [ ] One "app address" setting is used by sign-in, notifications and calendars, and an existing value in either old setting survives the upgrade.
-- [ ] The full test suites, `ruff check app tests`, `npx tsc -b` and `npm run lint` pass.
+- [x] A setting written while another thread is loading settings is visible to the next read.
+- [x] A release dated `2027-03` or `2027` is not reported as out, grabbed or sent as a release-day notification before the end of that month or year, and the API sends its `date_precision` (phase 3, step f7, shows it). (The "as soon as it is found" notification still fires at once, as it does for any future release, and names the month or year.)
+- [x] An exception anywhere in one scheduler task does not stop the others from running on the next tick.
+- [x] A notification or webhook that fails is retried later with growing delays, and is sent once when it works.
+- [x] Two grab passes started together grab each release once.
+- [x] After a restart in the middle of a search, a download job is retried or marked failed; it is never "searching" for ever.
+- [x] Deleting an album folder removes it from the library at the next full scan. An unreadable or empty music folder removes nothing.
+- [x] Merging artist B into A keeps B's album links, history, genres and image, and the next library scan does not recreate B.
+- [x] Unfollowing an artist does not delete covers used by the library, Wanted or Discover.
+- [x] Titles in Japanese and Cyrillic match themselves and not each other.
+- [x] Opening Missing right after a change answers from stored data in under 100 ms while the rebuild runs in the background.
+- [x] A page request never waits more than 20 seconds for an external service's rate limit.
+- [x] Turning sign-in off, creating an API token, and downloading a backup that holds secrets ask for the password when one is set.
+- [x] One "app address" setting is used by sign-in, notifications and calendars, and an existing value in either old setting survives the upgrade.
+- [x] The full test suites, `ruff check app tests`, `npx tsc -b` and `npm run lint` pass.
 
 ## Steps
 
@@ -282,3 +282,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-25 15:55 b9, b11 built; checkers running
 - 2026-12-25 15:58 b9, b11 merged; QA next. Added while merging: a rate-limited source is not stored as a miss for suggested artists, and the add and set-MBID routes pass on the retry time. Known limit: db.match_key drops the Japanese voicing marks, so two titles that differ only by one share a key; changing it needs a migration of stored keys
 - 2026-12-25 16:05 QA: 12 of 15 pass. Fixed after QA: the 20 second limit now covers the whole page and not each call; match_key keeps Japanese voicing marks and the Cyrillic breve (its keys are stored only in library_gaps, which is rebuilt). Showing partial dates moved to phase 3. Accepted: only release and Wanted notifications are retried; the digest and the scan and download notices are sent once
+- 2026-12-25 16:18 QA pass 15/15 after fixes; the last one (waiting for another thread's lookup) measured at 20.0 s with QA's own script. Pushed
