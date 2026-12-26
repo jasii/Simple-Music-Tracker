@@ -1,7 +1,7 @@
 // What stands between the settings form and the fields that edit it: a
 // placeholder until the values arrive, saving on leaving a field, and the one
 // line that says whether the changes reached the server.
-import { Button } from "../../components/ui/button";
+import { PageState } from "../../components/PageState";
 import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 import { FieldErrors } from "./shared";
@@ -18,12 +18,8 @@ export function SettingsGate({ form, children }: { form: SettingsForm; children:
     );
   }
   if (form.status === "error") {
-    return (
-      <div role="alert" className="mb-4 flex flex-wrap items-center gap-3">
-        <p className="text-sm">Couldn't load the settings. {form.loadError}</p>
-        <Button size="sm" variant="outline" onClick={form.retry}>Try again</Button>
-      </div>
-    );
+    const failed = { data: undefined, isError: true, error: new Error(form.loadError), refetch: form.retry };
+    return <PageState query={failed} empty={null} errorTitle="Couldn't load the settings.">{null}</PageState>;
   }
   return (
     <FieldErrors.Provider value={form.save.errors}>

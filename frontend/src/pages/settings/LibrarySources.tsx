@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { LuCopy } from "react-icons/lu";
+import { useConfirm } from "../../components/ConfirmAction";
+import { copyWithToast } from "../../lib/copy";
 import { api } from "../../api";
 import type { PluginInfo } from "../../types";
 import { Button } from "../../components/ui/button";
@@ -22,6 +25,22 @@ function scheduleNote(p: PluginInfo): string {
   return ` · next in ${Math.round(left / 86400)}d`;
 }
 
+// A whole error, wrapping, with a way to copy it.
+function ErrorRow({ text, what }: { text: string; what: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  return (
+    <Alert variant="destructive" className="mt-2">
+      <AlertDescription className="flex items-start gap-2">
+        <span ref={ref} className="min-w-0 flex-1 [overflow-wrap:anywhere] whitespace-pre-wrap">{text}</span>
+        <Button type="button" size="icon-sm" variant="outline" aria-label={`Copy ${what}`}
+          onClick={() => void copyWithToast(text, ref.current)}>
+          <LuCopy />
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 // The libraries that tell the app which albums you already own.
 export function LibrarySources({ get, set, flush }: SettingsProps) {
   const qc = useQueryClient();
@@ -30,10 +49,10 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
 
   // Kick a scan for one library plugin. Persists config first (so the scan uses
   // values just typed), then the query below polls progress until done.
-  function onScan(key: string, quick: boolean) {
+  function onScan(key: string, quick: boolean, confirmRemovals = false) {
     setScanResults((p) => ({ ...p, [key]: "Starting..." }));
     flush()
-      .then(() => api.libraryScan(key, quick))
+      .then(() => api.libraryScan(key, quick, confirmRemovals))
       .then((r) => {
         const message = r.state === "queued"
             ? `Queued behind ${r.position} scan${r.position === 1 ? "" : "s"}.`
@@ -77,6 +96,15 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
       qc.invalidateQueries({ queryKey: ["plugins", "library"] });
     });
   }
+  const { confirm, confirmDialog } = useConfirm();
+  const removeAnyway = (p: PluginInfo) =>
+    confirm({
+      title: `Remove them from ${p.label}?`,
+      description: "A full scan runs again, and albums it no longer finds are removed from your library in this app. Your files are not touched.",
+      action: "Remove them",
+      destructive: true,
+      run: () => onScan(p.key, false, true),
+    });
   const libraries = data?.plugins ?? [];
   const isOn = (p: PluginInfo) => pluginOn(p, get);
   const anyOn = libraries.some(isOn);
@@ -134,19 +162,25 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
               : null,
           ].filter(Boolean).join(", ");
           const queued = p.state === "queued";
+          const busy = queued || !!p.scanning;
+          // A full scan that stopped short of removing most of the library.
+          const last = queue?.results?.[p.key];
+          const warning = !busy && last?.status === "warning" ? last.message : "";
+          const startError = scanResults[p.key]?.startsWith("Scan failed") ? scanResults[p.key]! : "";
+          const scanError = busy ? "" : startError || (p.error && !warning ? `Error: ${p.error}` : "");
+          const test = (p.has_test && testResult[p.key]) || "";
+          const testFailed = /^(Failed|Check failed)/.test(test);
           const statusText = queued
             ? `Queued behind ${p.position} scan${p.position === 1 ? "" : "s"}...`
             : p.scanning
               ? `Scanning... ${liveCounts || prog.message || ""}`
-              : p.error
-                ? `Error: ${p.error}`
-                : scanResults[p.key] ||
-                  (p.last_scanned
-                    ? `Last scanned: ${fmtAgo(p.last_scanned)} · ${p.artist_total ?? 0} artists · ${p.album_total ?? 0} albums${scheduleNote(p)}`
-                    : `Never scanned.${scheduleNote(p)}`);
+              : (!startError && scanResults[p.key]) ||
+                (p.last_scanned
+                  ? `Last scanned: ${fmtAgo(p.last_scanned)} · ${p.artist_total ?? 0} artists · ${p.album_total ?? 0} albums${scheduleNote(p)}`
+                  : `Never scanned.${scheduleNote(p)}`);
           return (
             <Section key={p.key}>
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                 <div>
                   <Legend>
                     <span className="flex items-center gap-2">
@@ -158,8 +192,8 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
                     <p className="mb-1 text-sm text-muted-foreground">{p.description}</p>
                   )}
                 </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className="flex min-w-0 flex-col gap-1 sm:shrink-0 sm:items-end">
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     {p.has_test && (
                       <Button size="xs" variant="outline" onClick={() => onTest(p.kind, p.key)}>
                         Test
@@ -192,18 +226,33 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
                       </Toggle>
                     )}
                   </div>
-                  {p.has_test && testResult[p.key] && (
-                    <p className="max-w-[22rem] truncate text-right text-sm text-muted-foreground" title={testResult[p.key]}>
-                      {testResult[p.key]}
+                  {test && !testFailed && (
+                    <p role="status" className="max-w-[22rem] text-sm [overflow-wrap:anywhere] text-muted-foreground sm:text-right">
+                      {test}
                     </p>
                   )}
                   {on && (
-                    <p className="max-w-[22rem] truncate text-right text-xs text-muted-foreground" title={statusText}>
+                    <p className="max-w-[22rem] text-xs [overflow-wrap:anywhere] text-muted-foreground sm:text-right">
                       {statusText}
                     </p>
                   )}
                 </div>
               </div>
+
+              {testFailed && <ErrorRow text={test} what="test error" />}
+              {on && scanError && <ErrorRow text={scanError} what="scan error" />}
+              {on && warning && (
+                <Alert className="mt-2">
+                  <AlertDescription>
+                    <p>{warning}</p>
+                    {p.key === "filesystem" && (
+                      <Button size="sm" variant="outline" className="mt-2" onClick={() => removeAnyway(p)}>
+                        Remove them anyway
+                      </Button>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
 
               {on && (
                 <>
@@ -226,6 +275,7 @@ export function LibrarySources({ get, set, flush }: SettingsProps) {
         })}
         </Nested>
       )}
+      {confirmDialog}
     </div>
   );
 }

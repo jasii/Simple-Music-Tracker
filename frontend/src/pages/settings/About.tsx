@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { PageState } from "../../components/PageState";
 import { Badge } from "../../components/ui/badge";
 import { Separator } from "../../components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
@@ -8,15 +9,21 @@ import { fmtAgo, fmtBytes, fmtEvery, fmtIn, Hint, Legend, Section } from "./shar
 // Version, paths and what the scheduler is about to do -- the things worth
 // having in front of you when something looks wrong.
 export function About() {
-  const { data, isError } = useQuery({
+  const system = useQuery({
     queryKey: ["system"],
     meta: { quietErrors: true }, // shows its own error
     queryFn: () => api.system(),
     refetchInterval: 30_000,
   });
 
-  if (isError) return <Section><p className="text-muted-foreground">Could not read system info.</p></Section>;
-  if (!data) return <Section><p className="text-muted-foreground">Loading...</p></Section>;
+  const { data } = system;
+  if (!data) {
+    return (
+      <Section>
+        <PageState query={system} empty={null} errorTitle="Couldn't read system info.">{null}</PageState>
+      </Section>
+    );
+  }
 
   const rows: [string, React.ReactNode][] = [
     ["Version", data.version],

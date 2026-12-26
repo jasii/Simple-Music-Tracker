@@ -39,6 +39,8 @@ export async function authCall<T = { ok: boolean }>(
     method,
     headers: { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
+  }).catch(() => {
+    throw new AuthError("Can't reach the server.", 0);
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new AuthError(data.error || `Request failed (${res.status}).`, res.status);

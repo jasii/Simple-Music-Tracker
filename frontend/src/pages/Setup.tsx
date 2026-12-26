@@ -12,6 +12,8 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
 import { Logo } from "../components/Logo";
+import { PageState } from "../components/PageState";
+import { SkipLink } from "../components/SkipLink";
 import { AUTH_KEY, authCall, useAuth } from "../lib/auth";
 import { SERVICE_STEPS } from "./setup/steps";
 import { ProviderFields } from "./settings/SsoCard";
@@ -59,16 +61,17 @@ function Progress({ steps, current }: { steps: string[]; current: string }) {
 export function SetupFrame({ steps, current, children }: { steps: string[]; current: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-[100svh] justify-center bg-background px-4 py-8 sm:items-center">
-      <div className="w-full max-w-xl">
+      <SkipLink />
+      <main id="content" tabIndex={-1} className="w-full min-w-0 max-w-xl focus:outline-none">
         <div className="mb-4 flex items-center gap-2 font-[family-name:var(--font-display)] text-lg font-semibold tracking-tight">
           <Logo className="size-7" />
           Simple Music Tracker
         </div>
-        <Progress steps={steps} current={current} />
+        {steps.length > 0 && <Progress steps={steps} current={current} />}
         <Card>
           <CardContent>{children}</CardContent>
         </Card>
-      </div>
+      </main>
     </div>
   );
 }
@@ -135,7 +138,7 @@ function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void 
         <p className="text-sm text-muted-foreground">
           This app isn't set up yet. To prove it's yours, enter the setup code it printed when it started. Find it with{" "}
           <code className="rounded bg-muted px-1">docker logs &lt;container&gt;</code>
-          {state.code_file ? <> or in <code className="rounded bg-muted px-1 whitespace-nowrap">{state.code_file}</code></> : null}.
+          {state.code_file ? <> or in <code className="rounded bg-muted px-1 break-all">{state.code_file}</code></> : null}.
         </p>
         <div className="grid gap-1.5">
           <Label htmlFor="setup-code">Setup code</Label>
@@ -220,17 +223,26 @@ function AccountStep({ state, onDone }: { state: SetupState; onDone: () => void 
 
 export default function Setup() {
   const qc = useQueryClient();
-  const { data: auth, isPending: authPending } = useAuth();
-  const { data: state, isPending, refetch } = useQuery({
+  const authQuery = useAuth();
+  const auth = authQuery.data;
+  const stateQuery = useQuery({
     queryKey: SETUP_KEY,
     queryFn: () => authCall<SetupState>("/api/setup/state", "GET"),
     enabled: !!auth && (auth.needs_setup || auth.signed_in),
     meta: { quietErrors: true },
   });
 
-  if (authPending) return null;
-  if (auth && !auth.needs_setup && !auth.signed_in) return <Navigate to="/login?next=%2Fsetup" replace />;
-  if (isPending || !state) return null;
+  const { data: state, refetch } = stateQuery;
+
+  const waiting = (query: typeof authQuery | typeof stateQuery) => (
+    <SetupFrame steps={[]} current="">
+      <h1 className="mb-3 text-xl font-semibold">Setup</h1>
+      <PageState<unknown> query={query} empty={null} errorTitle="Couldn't load the setup.">{null}</PageState>
+    </SetupFrame>
+  );
+  if (!auth) return waiting(authQuery);
+  if (!auth.needs_setup && !auth.signed_in) return <Navigate to="/login?next=%2Fsetup" replace />;
+  if (!state) return waiting(stateQuery);
   if (!state.pending) return <Navigate to="/" replace />;
 
   const steps = ["account", ...state.steps];

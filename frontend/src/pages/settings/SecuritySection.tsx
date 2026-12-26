@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LuCopy, LuTrash2 } from "react-icons/lu";
+import { useConfirm } from "../../components/ConfirmAction";
 import { useConfirmPassword } from "../../components/ConfirmPassword";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -13,6 +14,7 @@ import { fmtAgo, Hint, Label, Legend, Section, FieldError, useFieldError } from 
 import type { SettingsProps } from "./shared";
 import { SsoCard } from "./SsoCard";
 import { copyWithToast } from "../../lib/copy";
+import { toastError } from "../../lib/toastError";
 
 function ErrorLine({ text }: { text: string }) {
   return text ? <p role="alert" className="mt-2 text-sm text-destructive">{text}</p> : null;
@@ -152,15 +154,28 @@ const MODES = [
 
 function SignInMode({ state }: { state: AuthState }) {
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const qc = useQueryClient();
+  const { confirm, confirmDialog } = useConfirm();
   const current = state.mode === "token" ? "" : state.mode;
   const ssoReady = state.oidc.configured && state.has_sso;
   const { guard, dialog } = useConfirmPassword();
 
-  async function choose(mode: string) {
+  function choose(mode: string) {
     if (mode === current) return;
-    if (mode === "none" && !window.confirm("Turn the login off? Anyone who can reach this app will be able to use it.")) return;
+    if (mode !== "none") return void change(mode);
+    confirm({
+      title: "Turn off sign-in?",
+      description: "Anyone who can reach this app will be able to use it and change its settings.",
+      action: "Turn off sign-in",
+      destructive: true,
+      run: () => change(mode),
+    });
+  }
+
+  async function change(mode: string) {
     setError("");
+    setBusy(true);
     try {
       await guard(async () => {
         await authCall("/api/auth/mode", "POST", { mode });
@@ -168,6 +183,9 @@ function SignInMode({ state }: { state: AuthState }) {
       });
     } catch (err) {
       setError(message(err));
+      toastError(err, "Couldn't change how people sign in");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -179,7 +197,7 @@ function SignInMode({ state }: { state: AuthState }) {
           Set by <code>SMT_AUTH_MODE</code> in the container's environment; change it there.
         </p>
       )}
-      <RadioGroup value={current} onValueChange={(v) => void choose(v)} disabled={state.mode_locked} className="gap-3">
+      <RadioGroup value={current} onValueChange={choose} disabled={state.mode_locked || busy} className="gap-3">
         {MODES.map((m) => {
           const off = state.mode_locked || (m.sso && !ssoReady) || (m.value.startsWith("local") && !state.has_password);
           return (
@@ -198,6 +216,7 @@ function SignInMode({ state }: { state: AuthState }) {
       )}
       <ErrorLine text={error} />
       {dialog}
+      {confirmDialog}
     </Section>
   );
 }
@@ -228,6 +247,19 @@ function Sessions() {
   });
   const rows = data?.sessions ?? [];
   const refresh = () => qc.invalidateQueries({ queryKey: ["auth", "sessions"] });
+  // Which request is running: a session id, or "others".
+  const [ending, setEnding] = useState<number | "others" | null>(null);
+
+  function end(which: number | "others") {
+    setEnding(which);
+    const request = which === "others"
+      ? authCall("/api/auth/sessions/others")
+      : authCall(`/api/auth/sessions/${which}`, "DELETE");
+    void request
+      .catch((err) => toastError(err, which === "others" ? "Couldn't sign the other devices out" : "Couldn't sign that device out"))
+      .then(refresh)
+      .finally(() => setEnding(null));
+  }
 
   return (
     <Section>
@@ -243,17 +275,16 @@ function Sessions() {
               </span>
             </span>
             {!s.current && (
-              <Button size="sm" variant="outline" onClick={() => void authCall(`/api/auth/sessions/${s.id}`, "DELETE").then(refresh)}>
-                Sign out
+              <Button size="sm" variant="outline" disabled={ending !== null} onClick={() => end(s.id)}>
+                {ending === s.id ? "Signing out..." : "Sign out"}
               </Button>
             )}
           </li>
         ))}
       </ul>
       {rows.length > 1 && (
-        <Button size="sm" variant="outline" className="mt-2"
-          onClick={() => void authCall("/api/auth/sessions/others").then(refresh)}>
-          Sign out everywhere else
+        <Button size="sm" variant="outline" className="mt-2" disabled={ending !== null} onClick={() => end("others")}>
+          {ending === "others" ? "Signing out..." : "Sign out everywhere else"}
         </Button>
       )}
     </Section>
@@ -276,13 +307,23 @@ function ApiTokens() {
   const [name, setName] = useState("");
   const [made, setMade] = useState<string | null>(null);
   const madeRef = useRef<HTMLElement>(null);
-  const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<number | null>(null);
   const { guard, dialog } = useConfirmPassword();
+  const { confirm, confirmDialog } = useConfirm();
   const refresh = () => qc.invalidateQueries({ queryKey: ["auth", "tokens"] });
+
+  function remove(t: TokenRow) {
+    setDeleting(t.id);
+    void authCall(`/api/auth/tokens/${t.id}`, "DELETE")
+      .catch((err) => toastError(err, "Couldn't delete the token"))
+      .then(refresh)
+      .finally(() => setDeleting(null));
+  }
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
+    setCreating(true);
     try {
       await guard(async () => {
         const r = await authCall<{ token: string }>("/api/auth/tokens", "POST", { name });
@@ -291,7 +332,9 @@ function ApiTokens() {
         void refresh();
       });
     } catch (err) {
-      setError(message(err));
+      toastError(err, "Couldn't create the token");
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -322,8 +365,14 @@ function ApiTokens() {
                 made {fmtAgo(t.created_at)} · last used {fmtAgo(t.last_used_at)}
               </span>
             </span>
-            <Button size="icon-sm" variant="ghost" aria-label={`Delete ${t.name}`}
-              onClick={() => { if (window.confirm(`Delete "${t.name}"? Anything using it stops working.`)) void authCall(`/api/auth/tokens/${t.id}`, "DELETE").then(refresh); }}>
+            <Button size="icon-sm" variant="ghost" aria-label={`Delete ${t.name}`} disabled={deleting === t.id}
+              onClick={() => confirm({
+                title: `Delete "${t.name}"?`,
+                description: `Anything using the token "${t.name}" stops working.`,
+                action: "Delete token",
+                destructive: true,
+                run: () => remove(t),
+              })}>
               <LuTrash2 />
             </Button>
           </li>
@@ -334,10 +383,10 @@ function ApiTokens() {
       </ul>
       <form onSubmit={create} className="mt-3 flex max-w-sm gap-2">
         <Input aria-label="Token name" placeholder="Name, e.g. Home Assistant" value={name} onChange={(e) => setName(e.target.value)} />
-        <Button type="submit" variant="outline">Create</Button>
+        <Button type="submit" variant="outline" disabled={creating}>{creating ? "Creating..." : "Create"}</Button>
       </form>
-      <ErrorLine text={error} />
       {dialog}
+      {confirmDialog}
     </Section>
   );
 }

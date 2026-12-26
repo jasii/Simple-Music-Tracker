@@ -3,8 +3,9 @@
 // do there.
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { LuCheck, LuCircleDashed } from "react-icons/lu";
+import { LuCheck, LuCircleDashed, LuLoaderCircle } from "react-icons/lu";
 import { api } from "../../api";
+import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { LibrarySources } from "../settings/LibrarySources";
 import { LastfmFields } from "../settings/Metadata";
@@ -12,7 +13,7 @@ import { PluginList, usePluginTest } from "../settings/shared";
 import type { SettingsProps } from "../settings/shared";
 import { useSettingsForm } from "../settings/useSettingsForm";
 import { SaveStatus, SettingsGate } from "../settings/SettingsGate";
-import { reason } from "../../lib/toastError";
+import { reason, toastError } from "../../lib/toastError";
 
 export interface StepProps {
   next: () => Promise<void>;
@@ -21,23 +22,27 @@ export interface StepProps {
 }
 
 function Nav({ next, back, nextLabel = "Continue", skip }: StepProps & { nextLabel?: string; skip?: boolean }) {
-  const [busy, setBusy] = useState(false);
+  // Which button's request is running.
+  const [running, setRunning] = useState("");
+  const busy = !!running;
   const [error, setError] = useState("");
-  const run = (fn: () => Promise<void>) => {
-    setBusy(true);
+  const run = (which: string, fn: () => Promise<void>) => {
+    setRunning(which);
     setError("");
     fn()
       .catch((err) => setError(reason(err)))
-      .finally(() => setBusy(false));
+      .finally(() => setRunning(""));
   };
+  const spinner = (which: string) =>
+    running === which && <LuLoaderCircle className="animate-spin" aria-hidden />;
   return (
     <>
     {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
     <div className="mt-6 flex flex-wrap items-center gap-2 border-t pt-4">
-      {back && <Button variant="ghost" disabled={busy} onClick={() => run(back)}>Back</Button>}
+      {back && <Button variant="ghost" disabled={busy} onClick={() => run("back", back)}>{spinner("back")}Back</Button>}
       <div className="flex-1" />
-      {skip && <Button variant="outline" disabled={busy} onClick={() => run(next)}>Skip for now</Button>}
-      <Button disabled={busy} onClick={() => run(next)}>{nextLabel}</Button>
+      {skip && <Button variant="outline" disabled={busy} onClick={() => run("skip", next)}>{spinner("skip")}Skip for now</Button>}
+      <Button disabled={busy} onClick={() => run("next", next)}>{spinner("next")}{nextLabel}</Button>
     </div>
     </>
   );
@@ -61,11 +66,14 @@ function Restore({ onRestored }: { onRestored: (summary: string) => void }) {
   const file = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
+  // Set once a restore worked but left something to act on.
+  const [warned, setWarned] = useState<{ summary: string; warnings: string[] } | null>(null);
 
   async function restore() {
     const chosen = file.current?.files?.[0];
     if (!chosen) return setResult("Choose a backup file first.");
     setBusy(true);
+    setWarned(null);
     setResult("Restoring...");
     const fd = new FormData();
     fd.append("file", chosen);
@@ -74,9 +82,14 @@ function Restore({ onRestored }: { onRestored: (summary: string) => void }) {
       const r = await res.json();
       if (!res.ok || r.error) throw new Error(r.error || `Restore failed (${res.status}).`);
       const c = r.imported || {};
+      const summary = `Restored ${c.artists ?? 0} artists and ${c.settings ?? 0} settings.`;
       // Setup moves on at once, so anything to act on has to stop here.
-      if (r.warnings?.length) window.alert(r.warnings.join("\n"));
-      onRestored(`Restored ${c.artists ?? 0} artists and ${c.settings ?? 0} settings.`);
+      if (r.warnings?.length) {
+        setResult("");
+        setWarned({ summary, warnings: r.warnings });
+      } else {
+        onRestored(summary);
+      }
     } catch (err) {
       setResult(err instanceof Error ? err.message : "Restore failed.");
     } finally {
@@ -97,6 +110,15 @@ function Restore({ onRestored }: { onRestored: (summary: string) => void }) {
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void restore()}>Restore</Button>
       </div>
       {result && <p role="status" className="mt-2 text-muted-foreground">{result}</p>}
+      {warned && (
+        <Alert className="mt-2">
+          <AlertDescription>
+            <p>{warned.summary}</p>
+            {warned.warnings.map((w) => <p key={w}>{w}</p>)}
+            <Button size="sm" className="mt-2" onClick={() => onRestored(warned.summary)}>Finish setup</Button>
+          </AlertDescription>
+        </Alert>
+      )}
     </details>
   );
 }
@@ -110,7 +132,7 @@ function Library(props: StepProps) {
         fill in its details, press <strong>Test</strong>, then <strong>Scan now</strong>. The scan carries on in the
         background while you continue.
       </Heading>
-      <Restore onRestored={() => void props.finish()} />
+      <Restore onRestored={() => void props.finish().catch((err) => toastError(err, "Restored, but couldn't finish setup"))} />
       <SettingsGate form={form}>
         <LibrarySources get={form.get} set={form.set} flush={form.flush} />
       </SettingsGate>

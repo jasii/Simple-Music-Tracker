@@ -8,10 +8,11 @@ import { Progress } from "../../components/ui/progress";
 import { Check, fmtAgo, fmtBytes, GroupHeading, Hint, Label, Legend, Nested, Section, SubHeading, Toggle } from "./shared";
 import type { SettingsProps } from "./shared";
 import { About } from "./About";
+import { useConfirm } from "../../components/ConfirmAction";
 import { useConfirmPassword } from "../../components/ConfirmPassword";
 import { authCall } from "../../lib/auth";
 import { copyWithToast } from "../../lib/copy";
-import { reason, toastError } from "../../lib/toastError";
+import { toastError } from "../../lib/toastError";
 
 // Artist pictures are served from disk; anything not yet fetched is downloaded
 // while a page waits for it, so this reports the gap and fills it.
@@ -84,6 +85,17 @@ function ArtworkSection() {
   );
 }
 
+// What a restore does with the ticked sections (app/routes/backup.py): artists
+// and settings are replaced, lists and artwork are added to.
+function importWarning(sections: Set<string>): string {
+  const replaced = ["artists", "settings"].filter((v) => sections.has(v));
+  return [
+    replaced.length ? `This replaces your ${replaced.join(" and ")}.` : "",
+    sections.has("artwork") ? "The backup's artwork is added to yours." : "",
+    sections.has("lists") ? "The backup's Wanted list and other lists are added to yours." : "Your Wanted list stays.",
+  ].filter(Boolean).join(" ");
+}
+
 // The last database check, repair and snapshot.
 function DatabaseHealthLine() {
   // Same query as the About pane, so the page asks once.
@@ -141,6 +153,15 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
   const [backupError, setBackupError] = useState("");
   const { guard, dialog } = useConfirmPassword();
   const fileRef = useRef<HTMLInputElement>(null);
+  const { confirm, confirmDialog } = useConfirm();
+  // Which of the slow requests is running.
+  const [running, setRunning] = useState(new Set<string>());
+  const mark = (name: string, on: boolean) =>
+    setRunning((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(name); else next.delete(name);
+      return next;
+    });
 
   function loadCacheStats() {
     api
@@ -160,25 +181,57 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
   }, []);
 
   function purge() {
-    if (!window.confirm("Delete stored data for artists you no longer follow? Everything for artists you follow or have ignored is kept.")) return;
-    setPurgeResult("Purging...");
-    api.cachePurge().then((r: any) => {
-      setPurgeResult(`Freed ${fmtBytes(r.freed_bytes)} (${r.art_files_removed} images, ${r.json_entries_removed} records).`);
-      loadCacheStats();
-    }).catch((err) => setPurgeResult(`Purge failed. ${reason(err)}`));
+    confirm({
+      title: "Delete unfollowed artists' data?",
+      description: "Stored data for artists you no longer follow is deleted. Everything for artists you follow or have ignored is kept.",
+      action: "Delete data",
+      destructive: true,
+      run: () => {
+        mark("purge", true);
+        setPurgeResult("Purging...");
+        return api.cachePurge().then((r: any) => {
+          setPurgeResult(`Freed ${fmtBytes(r.freed_bytes)} (${r.art_files_removed} images, ${r.json_entries_removed} records).`);
+          loadCacheStats();
+        }).catch((err) => {
+          setPurgeResult("");
+          toastError(err, "Couldn't delete the data");
+        }).finally(() => mark("purge", false));
+      },
+    });
   }
 
   function resetCalendar() {
-    if (!window.confirm("Issue a new calendar link? Existing subscriptions will stop updating.")) return;
-    api.calendarReset().then((r) => {
-      setCalendarUrl(r.url);
-      setCalendarResult("New link issued.");
-      setTimeout(() => setCalendarResult(""), 4000);
-    }).catch((err) => toastError(err, "Couldn't reset the link"));
+    confirm({
+      title: "Reset the calendar link?",
+      description: "A new calendar link is issued. Calendars subscribed to the current link stop updating.",
+      action: "Reset link",
+      destructive: true,
+      run: () => {
+        mark("calendar", true);
+        return api.calendarReset().then((r) => {
+          setCalendarUrl(r.url);
+          setCalendarResult("New link issued.");
+          setTimeout(() => setCalendarResult(""), 4000);
+        }).catch((err) => toastError(err, "Couldn't reset the link"))
+          .finally(() => mark("calendar", false));
+      },
+    });
+  }
+
+  function restartSetup() {
+    mark("setup", true);
+    authCall("/api/setup/restart").then(
+      () => window.location.assign("/setup"),
+      (err) => {
+        toastError(err, "Couldn't start the setup again");
+        mark("setup", false);
+      },
+    );
   }
 
   function compactDb() {
     setCompactResult("Compacting...");
+    mark("compact", true);
     api
       .dbCompact()
       .then((r) =>
@@ -188,7 +241,11 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
             : `Nothing to reclaim; database is ${fmtBytes(r.size_bytes)}.`,
         ),
       )
-      .catch((err) => setCompactResult(`Compacting failed. ${reason(err)}`));
+      .catch((err) => {
+        setCompactResult("");
+        toastError(err, "Couldn't compact the database");
+      })
+      .finally(() => mark("compact", false));
   }
 
   function downloadBackup() {
@@ -206,17 +263,32 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
   function doImport() {
     const file = fileRef.current?.files?.[0];
     if (!file) { setImportResult("Choose a backup file first."); return; }
-    if (!window.confirm("Importing replaces ALL current settings and data with this backup. Continue?")) return;
     const sections = Array.from(importSections);
     if (!sections.length) { setImportResult("Pick at least one section."); return; }
+    setImportResult("");
+    const replaces = sections.includes("artists") || sections.includes("settings");
+    confirm({
+      title: `Import ${file.name}?`,
+      description: importWarning(importSections),
+      action: replaces ? "Import and replace" : "Import",
+      destructive: replaces,
+      run: () => runImport(file, sections),
+    });
+  }
+
+  function runImport(file: File, sections: string[]) {
+    mark("import", true);
     setImportResult("Importing...");
     const fd = new FormData();
     fd.append("file", file);
     fd.append("sections", sections.join(","));
-    fetch("/api/import", { method: "POST", body: fd })
-      .then((res) => res.json())
+    return fetch("/api/import", { method: "POST", body: fd })
+      .then(async (res) => {
+        const r = await res.json().catch(() => ({}));
+        if (!res.ok || r.error) throw new Error(r.error || `The server could not do that (${res.status}).`);
+        return r;
+      })
       .then((r) => {
-        if (r.error) { setImportResult(r.error); return; }
         const c = r.imported || {};
         const parts: string[] = [];
         if ("settings" in c) parts.push(c.settings + " settings");
@@ -238,7 +310,11 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
         setImportResult(`${summary} Reloading...`);
         setTimeout(() => window.location.reload(), 1000);
       })
-      .catch(() => setImportResult("Import failed."));
+      .catch((err) => {
+        setImportResult("");
+        toastError(err, "Couldn't import the backup");
+      })
+      .finally(() => mark("import", false));
   }
 
   function toggleSet(setter: typeof setBackupSections, value: string, checked: boolean) {
@@ -345,11 +421,11 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
         </SubHeading>
         <p className="mt-2 mb-2 text-muted-foreground">{cacheStats}</p>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={purge} disabled={!staleBytes}>Delete unfollowed artists' data</Button>
+          <Button variant="outline" onClick={purge} disabled={!staleBytes || running.has("purge")}>Delete unfollowed artists' data</Button>
           <span className="text-muted-foreground">{purgeResult}</span>
         </div>
         <div className="mt-2 flex items-center gap-2">
-          <Button variant="outline" onClick={compactDb}>Compact database</Button>
+          <Button variant="outline" onClick={compactDb} disabled={running.has("compact")}>Compact database</Button>
           <span className="text-muted-foreground">{compactResult}</span>
         </div>
         <Hint>Rewrites the database file to give back space left by anything deleted.</Hint>
@@ -376,11 +452,13 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
           the artists you follow. Anyone with the link can read it, so reset it if
           it leaks.
         </Hint>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Input ref={calendarRef} readOnly value={calendarUrl} onFocus={(e) => e.currentTarget.select()}
-                 className="min-w-[18rem] flex-1 font-mono text-xs" />
-          <Button variant="outline" onClick={() => void copyWithToast(calendarUrl, calendarRef.current)}>Copy</Button>
-          <Button variant="outline" onClick={resetCalendar}>Reset link</Button>
+        <Label htmlFor="calendar_url">Calendar address</Label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input id="calendar_url" ref={calendarRef} readOnly value={calendarUrl} onFocus={(e) => e.currentTarget.select()}
+                 className="min-w-0 basis-72 flex-1 font-mono text-xs" />
+          <Button variant="outline" aria-label="Copy calendar address" disabled={!calendarUrl}
+            onClick={() => void copyWithToast(calendarUrl, calendarRef.current)}>Copy</Button>
+          <Button variant="outline" onClick={resetCalendar} disabled={running.has("calendar")}>Reset link</Button>
           <span className="text-muted-foreground">{calendarResult}</span>
         </div>
       </Section>
@@ -415,7 +493,7 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
           ))}
         </div>
         <div className="mt-3 flex items-center gap-2">
-          <Button variant="outline" onClick={doImport}>Import &amp; replace</Button>
+          <Button variant="outline" onClick={doImport} disabled={running.has("import")}>Import &amp; replace</Button>
           <span className="text-muted-foreground">{importResult}</span>
         </div>
         <Hint>Only the ticked sections that exist in the file are restored. Older JSON backups still work.</Hint>
@@ -424,12 +502,12 @@ export function SystemSection({ get, set }: Pick<SettingsProps, "get" | "set">) 
       <Section>
         <Legend>Setup</Legend>
         <Hint>Walk through the library, Last.fm and optional services again. Your account and data stay as they are.</Hint>
-        <Button variant="outline" onClick={() => {
-          void fetch("/api/setup/restart", { method: "POST" }).then(() => window.location.assign("/setup"));
-        }}>
-          Run setup again
+        <Button variant="outline" onClick={restartSetup} disabled={running.has("setup")}>
+          {running.has("setup") ? "Starting..." : "Run setup again"}
         </Button>
       </Section>
+
+      {confirmDialog}
 
       <GroupHeading>About</GroupHeading>
       <Nested>

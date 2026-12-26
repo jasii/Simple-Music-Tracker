@@ -28,7 +28,7 @@ const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 
 // The weekly Discover digest (app/digest.py): this week's top picks by the
 // For you ranking, sent to the notifiers that tick "Weekly Discover picks".
-function DigestSection({ get, set }: Pick<SettingsProps, "get" | "set">) {
+function DigestSection({ get, set, flush }: SettingsProps) {
   const { data: preview, refetch } = useQuery({
     queryKey: ["discoverDigest"],
     queryFn: () => api.discoverDigest(),
@@ -65,7 +65,8 @@ function DigestSection({ get, set }: Pick<SettingsProps, "get" | "set">) {
         checked={on}
         onChange={(c) => {
           set("discover_digest_enabled", c ? "true" : "false");
-          setTimeout(() => refetch(), 1500);
+          // The preview reads the saved settings. A failed save is announced by the form.
+          flush().then(() => refetch(), () => {});
         }}
       >
         Send the digest every week
@@ -201,7 +202,7 @@ export function NotificationsSection({ get, set, flush }: SettingsProps) {
         onTest={test}
       />
 
-      <DigestSection get={get} set={set} />
+      <DigestSection get={get} set={set} flush={flush} />
 
       {/* The generic escape hatch: anything without a plugin of its own --
           Home Assistant, n8n, a script -- takes a webhook. */}

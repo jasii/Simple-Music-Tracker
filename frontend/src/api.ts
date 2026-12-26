@@ -338,9 +338,9 @@ export const api = {
     postJSON<{ ok: boolean; message: string }>(`/api/plugins/${kind}/${key}/test`),
   pluginRefresh: (kind: string, key: string) =>
     postJSON<{ refreshing: boolean }>(`/api/plugins/${kind}/${key}/refresh`),
-  libraryScan: (key: string, quick = false) =>
+  libraryScan: (key: string, quick = false, confirmRemovals = false) =>
     postJSON<{ scanning?: boolean; error?: string; state?: string; position?: number | null }>(
-      `/api/plugins/library/${key}/scan` + (quick ? "?quick=1" : ""),
+      `/api/plugins/library/${key}/scan` + (quick ? "?quick=1" : confirmRemovals ? "?confirm_removals=1" : ""),
     ),
   // Stop one source's scan, or drop it from the queue.
   libraryScanCancel: (key: string) =>

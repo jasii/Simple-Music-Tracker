@@ -31,6 +31,7 @@ import { Logo } from "./Logo";
 import { AccountMenu, NoLoginBanner, useCanSignOut } from "./Account";
 import { PreviewPlayerProvider } from "./PreviewPlayer";
 import { ScrollMemory } from "./ScrollMemory";
+import { SkipLink } from "./SkipLink";
 import { PrewarmButton } from "./PrewarmNotice";
 import { useNav, useNavItems } from "../nav";
 import { Skeleton } from "./ui/skeleton";
@@ -92,16 +93,7 @@ export default function Layout() {
       id={SCROLL_ROOT_ID}
       className="flex min-h-[100svh] flex-col max-sm:h-dvh max-sm:min-h-0 max-sm:overflow-y-auto max-sm:overscroll-y-contain"
     >
-      <a
-        href="#content"
-        onClick={(e) => {
-          e.preventDefault();
-          main.current?.focus();
-        }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:border focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:outline-2 focus:outline-ring"
-      >
-        Skip to content
-      </a>
+      <SkipLink />
       <header className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
         <div className="mx-auto flex max-w-[60rem] items-center gap-3">
           <RouterLink to={nav.home_path} className="flex shrink-0 items-center gap-2 py-2 font-[family-name:var(--font-display)] text-[1.05rem] font-semibold tracking-tight text-foreground">

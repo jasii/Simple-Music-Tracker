@@ -9,6 +9,8 @@ import { Checkbox } from "../components/ui/checkbox";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Logo } from "../components/Logo";
+import { PageState } from "../components/PageState";
+import { SkipLink } from "../components/SkipLink";
 import { authCall, safeNext, useAuth } from "../lib/auth";
 
 // Messages the SSO callback sends back in ?error= (app/routes/oidc.py).
@@ -22,6 +24,8 @@ const SSO_ERRORS: Record<string, string> = {
 export function AuthPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-[100svh] items-center justify-center bg-background px-4 py-8">
+      <SkipLink />
+      <main id="content" tabIndex={-1} className="flex w-full justify-center focus:outline-none">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center justify-center gap-2 font-[family-name:var(--font-display)] text-lg font-semibold tracking-tight">
           <Logo className="size-7" />
@@ -34,12 +38,14 @@ export function AuthPage({ title, children }: { title: string; children: React.R
           </CardContent>
         </Card>
       </div>
+      </main>
     </div>
   );
 }
 
 export default function Login() {
-  const { data: state, isPending } = useAuth();
+  const auth = useAuth();
+  const state = auth.data;
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
   const [username, setUsername] = useState("");
@@ -49,13 +55,20 @@ export default function Login() {
   const [error, setError] = useState(() => SSO_ERRORS[params.get("error") ?? ""] ?? "");
   const [busy, setBusy] = useState(false);
 
-  if (isPending) return null;
-  if (state?.needs_setup) return <Navigate to="/setup" replace />;
-  if (state?.signed_in) return <Navigate to={next} replace />;
+  // Nothing about how to sign in is said until the server has said it.
+  if (!state) {
+    return (
+      <AuthPage title="Sign in">
+        <PageState query={auth} empty={null} errorTitle="Couldn't load the sign-in options.">{null}</PageState>
+      </AuthPage>
+    );
+  }
+  if (state.needs_setup) return <Navigate to="/setup" replace />;
+  if (state.signed_in) return <Navigate to={next} replace />;
 
-  const tokenMode = state?.mode === "token";
-  const passwords = state?.mode === "local" || state?.mode === "local+oidc";
-  const sso = !!state?.oidc.enabled;
+  const tokenMode = state.mode === "token";
+  const passwords = state.mode === "local" || state.mode === "local+oidc";
+  const sso = !!state.oidc.enabled;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -118,7 +131,7 @@ export default function Login() {
           )}
           {!passwords && !tokenMode && error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
           <Button asChild variant={passwords ? "outline" : "default"} className="w-full">
-            <a href={`/auth/oidc/start?next=${encodeURIComponent(next)}`}>{state?.oidc.label || "Sign in with SSO"}</a>
+            <a href={`/auth/oidc/start?next=${encodeURIComponent(next)}`}>{state.oidc.label || "Sign in with SSO"}</a>
           </Button>
         </>
       )}
