@@ -10,20 +10,20 @@ export function CalEvent({ r, hidden }: { r: DiscoverItem; hidden: Set<string> }
   const inApp = albumHref(r);
   const srcs = itemSources(r).filter((s) => !hidden.has(s.key as string));
   return (
-    <span className="flex min-w-0 items-center gap-2 text-sm">
+    // One running text, dots included, so a long name wraps like a sentence;
+    // the lines are far enough apart for the links to keep their full height.
+    <span className="min-w-0 text-sm/6 wrap-break-word max-sm:leading-8">
       {srcs.map((s) => (
-        <span key={s.key} aria-hidden className={"size-2 shrink-0 rounded-full " + srcDot(s.key as string)} />
+        <span key={s.key} aria-hidden className={"mr-2 inline-block size-2 rounded-full align-middle " + srcDot(s.key as string)} />
       ))}
-      <span className="min-w-0">
-        {r.artist && <ArtistLink name={r.artist} artistId={r.artist_id} className="tap" />}
-        {r.artist && r.album && " - "}
-        {r.album &&
-          (inApp ? (
-            <RouterLink to={inApp} className="tap hover:underline">{r.album}</RouterLink>
-          ) : (
-            r.album
-          ))}
-      </span>
+      {r.artist && <ArtistLink name={r.artist} artistId={r.artist_id} />}
+      {r.artist && r.album && " - "}
+      {r.album &&
+        (inApp ? (
+          <RouterLink to={inApp} className="hover:underline">{r.album}</RouterLink>
+        ) : (
+          r.album
+        ))}
     </span>
   );
 }

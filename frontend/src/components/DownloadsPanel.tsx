@@ -139,7 +139,7 @@ function JobRow({ job }: { job: DownloadJob }) {
           </p>
           <p className="text-sm text-muted-foreground">
             {job.artist_id ? (
-              <RouterLink to={`/artist/${job.artist_id}`} className="hover:underline">{job.artist}</RouterLink>
+              <RouterLink to={`/artist/${job.artist_id}`} className="tap hover:underline">{job.artist}</RouterLink>
             ) : (
               job.artist
             )}

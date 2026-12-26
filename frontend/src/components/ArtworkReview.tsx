@@ -79,7 +79,7 @@ function ArtistRow({
     <div className="flex flex-wrap items-start gap-3 border-t py-3 first:border-t-0">
       <div className="min-w-[12rem] flex-1">
         <p className="flex flex-wrap items-center gap-2">
-          <RouterLink to={`/artist/${artist.id}`} className="font-medium hover:underline">
+          <RouterLink to={`/artist/${artist.id}`} className="tap font-medium hover:underline">
             {artist.name}
           </RouterLink>
           {artist.followed && <Badge variant="secondary">Following</Badge>}

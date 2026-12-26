@@ -316,16 +316,16 @@ function CalEvent({ r }: { r: UpcomingRow }) {
   // Each artist and the record are their own links.
   const artists = [{ id: r.artist_id, name: r.artist_name }, ...(r.coArtists ?? [])];
   return (
-    <span className="flex items-center gap-1.5 text-sm">
-      <span className="min-w-0">
+    <span className="flex items-center gap-1.5 text-sm/6 max-sm:leading-8">
+      <span className="min-w-0 wrap-break-word">
         {artists.map((a, i) => (
           <span key={a.id}>
             {i > 0 && " × "}
-            <RouterLink to={`/artist/${a.id}`} className="tap hover:underline">{a.name}</RouterLink>
+            <RouterLink to={`/artist/${a.id}`} className="hover:underline">{a.name}</RouterLink>
           </span>
         ))}
         {" - "}
-        <RouterLink to={albumHref(r)} className="tap hover:underline">{r.title}</RouterLink>
+        <RouterLink to={albumHref(r)} className="hover:underline">{r.title}</RouterLink>
       </span>
       {/* Out and in the library: the same mark the agenda rows carry. */}
       {r.owned && (
