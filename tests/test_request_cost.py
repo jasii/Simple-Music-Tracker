@@ -173,3 +173,38 @@ def test_a_source_with_no_time_to_answer_is_not_remembered_as_a_miss(monkeypatch
     assert similar.artist_info("Throttled Act")["bio"] is None
     source.answer = {"bio": "Found later."}
     assert similar.artist_info("Throttled Act")["bio"] == "Found later."
+
+
+def test_a_page_does_not_add_up_the_waits_of_its_calls(monkeypatch):
+    """Two services that each ask for 12s are not a 24s page."""
+    ratelimit._buckets.clear()
+    now = [1000.0]
+    monkeypatch.setattr(ratelimit.time, "time", lambda: now[0])
+    monkeypatch.setattr(ratelimit.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    with main.app.test_request_context():
+        ratelimit.back_off("https://one.example/", 12)
+        ratelimit.acquire("https://one.example/")
+        assert now[0] == 1012
+        ratelimit.back_off("https://two.example/", 12)
+        with pytest.raises(ratelimit.Throttled):
+            ratelimit.acquire("https://two.example/")
+        # The threads it waits for share the same allowance.
+        with pytest.raises(ratelimit.Throttled):
+            ratelimit.carry(ratelimit.acquire)("https://two.example/")
+    with main.app.test_request_context():   # the next page starts afresh
+        ratelimit.acquire("https://two.example/")
+    ratelimit._buckets.clear()
+
+
+def test_a_discography_that_takes_too_long_goes_to_the_worker(client, make_artist, monkeypatch):
+    artist_id = make_artist("Johann", mbid="11111111-1111-1111-1111-111111111111")
+
+    def busy(*_a, **_k):
+        raise ratelimit.Throttled("musicbrainz.org", 30)
+
+    queued = []
+    monkeypatch.setattr("app.musicbrainz.fetch_discography", busy)
+    monkeypatch.setattr("app.tracker.enqueue_artist", lambda i, front=False: queued.append(i))
+    resp = client.get(f"/api/artists/{artist_id}/discography")
+    assert resp.status_code == 503 and "background" in resp.get_json()["error"]
+    assert queued == [artist_id]

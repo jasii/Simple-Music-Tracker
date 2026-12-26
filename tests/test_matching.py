@@ -1,5 +1,7 @@
 """Name matching, MusicBrainz lookups and what a refresh removes."""
 
+import unicodedata
+
 import pytest
 import requests
 
@@ -189,3 +191,20 @@ def test_merged_name_is_known(db, make_artist):
     conn.close()
     # Owned under its new name, so no longer a suggestion.
     assert db.similar_artist_rankings() == []
+
+
+@pytest.mark.parametrize("one, other", [
+    ("かき", "かぎ"), ("ハハ", "パパ"), ("ガール", "カール"), ("Мой", "Мои"),
+    ("ปลา", "ปลี"), ("की", "का"),
+])
+def test_marks_that_make_another_letter_keep_titles_apart(db, one, other):
+    assert db.match_key(one) != db.match_key(other)
+    assert db.match_key(one) == db.match_key(unicodedata.normalize("NFD", one))
+
+
+@pytest.mark.parametrize("one, other", [
+    ("Beyoncé", "Beyonce"), ("Всё", "Все"), ("Μάτια", "Ματια"), ("I ❤️ U", "I ❤ U"),
+    ("ｶﾞｰﾙ", "ガール"),
+])
+def test_optional_accents_still_match(db, one, other):
+    assert db.match_key(one) == db.match_key(other)

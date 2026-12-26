@@ -1814,10 +1814,29 @@ def is_non_artist(name):
     return match_key(name) in NON_ARTIST_KEYS
 
 
+def _telling_mark(ch, letter):
+    """Is this combining mark part of the spelling, not an optional accent?
+
+    Accents and the Cyrillic two dots (\u0451) are left out as often as written.
+    Japanese voicing marks, the breve of \u0439 and South-East Asian vowel signs
+    make another letter, so a title without them is another title.
+    """
+    if ch == "\u0306":
+        return "\u0400" <= letter <= "\u04ff"
+    return (ch in "\u3099\u309a" or "\u0900" <= ch <= "\u109f"
+            or "\u1780" <= ch <= "\u17d3")
+
+
 def match_key(text):
     """Aggressively normalized key for comparing artist or album names."""
-    folded = unicodedata.normalize("NFKD", (text or "").casefold())
-    return "".join(ch for ch in folded if ch.isalnum())
+    out, letter = [], ""
+    for ch in unicodedata.normalize("NFKD", (text or "").casefold()):
+        if ch.isalnum():
+            letter = ch
+            out.append(ch)
+        elif unicodedata.category(ch).startswith("M") and _telling_mark(ch, letter):
+            out.append(ch)
+    return "".join(out)
 
 
 def mark_owned(conn, artist_id, title, rg_mbid=None, source="filesystem",

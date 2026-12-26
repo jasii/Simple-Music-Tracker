@@ -18,6 +18,7 @@ from .. import (
     metadata,
     musicbrainz,
     plugins,
+    ratelimit,
     tracker,
     wishlist,
 )
@@ -98,6 +99,13 @@ def api_discography(artist_id):
                             "groups": {"album": [], "ep": [], "single": []}})
 
         items = musicbrainz.fetch_discography(mbid, force=request.args.get("refresh") == "1")
+    except ratelimit.Throttled:
+        # Longer than a page may wait (a busy service, or a composer with
+        # thousands of records): the worker has the time, and stores the list.
+        tracker.enqueue_artist(artist_id, front=True)
+        return jsonify({"error": "MusicBrainz needs more time for this artist. The list is "
+                                 "being fetched in the background: try again in a minute.",
+                        "mbid": mbid, "groups": {"album": [], "ep": [], "single": []}}), 503
     except Exception as exc:  # noqa: BLE001 - report fetch failures to the UI
         caught("report fetch failures to the UI")
         return jsonify({"error": str(exc), "mbid": mbid,

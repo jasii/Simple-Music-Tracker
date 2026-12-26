@@ -25,7 +25,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 import requests
-from flask import has_request_context
+from flask import g, has_request_context
 
 from . import db
 
@@ -96,7 +96,7 @@ _MAX_COOLDOWN = 600
 # serves nobody else.
 DEFAULT_MAX_WAIT = 120
 REQUEST_MAX_WAIT = 15      # the default inside a page request
-REQUEST_WAIT_CAP = 20      # ...and the most a caller may ask for there
+REQUEST_WAIT_CAP = 20      # ...and the most the whole page may wait, all calls together
 # Set on helper threads a request is waiting for (see carry).
 _local = threading.local()
 
@@ -143,8 +143,15 @@ def _bucket(name):
     return found
 
 
-def _in_request():
-    return has_request_context() or getattr(_local, "in_request", False)
+def _page():
+    """The page request this thread works for, or None in a background job.
+
+    A dict every thread of that request shares. "until" is when it stops
+    waiting: set by its first wait, so the calls can't add their waits up.
+    """
+    if has_request_context():
+        return g.setdefault("ratelimit_page", {})
+    return getattr(_local, "page", None)
 
 
 def carry(fn):
@@ -152,25 +159,30 @@ def carry(fn):
 
     For work a request hands to a pool and then waits for.
     """
-    if not _in_request():
+    page = _page()
+    if page is None:
         return fn
 
     def run(*args, **kwargs):
-        before = getattr(_local, "in_request", False)
-        _local.in_request = True
+        before = getattr(_local, "page", None)
+        _local.page = page
         try:
             return fn(*args, **kwargs)
         finally:
-            _local.in_request = before
+            _local.page = before
 
     return run
 
 
 def _limit(max_wait):
     """Seconds this caller may wait; *max_wait* None means the default."""
-    if not _in_request():
+    page = _page()
+    if page is None:
         return DEFAULT_MAX_WAIT if max_wait is None else max_wait
-    return REQUEST_MAX_WAIT if max_wait is None else min(max_wait, REQUEST_WAIT_CAP)
+    limit = REQUEST_MAX_WAIT if max_wait is None else min(max_wait, REQUEST_WAIT_CAP)
+    if "until" in page:
+        limit = min(limit, max(page["until"] - time.time(), 0))
+    return limit
 
 
 def acquire(url, max_wait=None):
@@ -197,6 +209,9 @@ def acquire(url, max_wait=None):
         bucket.sent.append(start)
     wait = start - time.time()
     if wait > 0:
+        page = _page()
+        if page is not None:
+            page.setdefault("until", time.time() + REQUEST_WAIT_CAP)
         time.sleep(wait)
 
 
