@@ -32,15 +32,15 @@ UI audit score today: 12 of 20 (accessibility 2, performance 3, theming 3, respo
 | id | step | files/areas | depends on | status | branch |
 |----|------|-------------|------------|--------|--------|
 | f1 | API errors, copy helper, test setup | `api.ts`, `lib/apiError.ts`, `lib/copy.ts` (new), `package.json`, `vite.config.ts` | - | merged | audit3-f1 |
-| f2 | Page states, titles, skip link, navigation | `components/PageState.tsx` (new), `lib/usePageTitle.ts` (new), `Layout.tsx`, `nav.tsx`, `App.tsx`, `Ignored.tsx` | f1 | building | audit3-f2 |
-| f3 | Settings form that cannot lose edits | `settings/useSettingsForm.ts`, `Settings.tsx`, `settings/shared.tsx`, `setup/steps.tsx` | f1 | building | audit3-f3 |
+| f2 | Page states, titles, skip link, navigation | `components/PageState.tsx` (new), `lib/usePageTitle.ts` (new), `Layout.tsx`, `nav.tsx`, `App.tsx`, `Ignored.tsx` | f1 | checking | audit3-f2 |
+| f3 | Settings form that cannot lose edits | `settings/useSettingsForm.ts`, `Settings.tsx`, `settings/shared.tsx`, `setup/steps.tsx` | f1 | checking | audit3-f3 |
 | f4 | Artists page | `Artists.tsx`, `DataTable.tsx`, `TableActionBar.tsx`, `BoxCheck.tsx`, `MergeSelected.tsx` | f2 | todo | |
 | f5 | Artist page | `ArtistDetail.tsx`, `ArtistArtwork.tsx`, `app/routes/discography.py` | f4 | todo | |
 | f6 | Album and Following pages | `AlbumDetail.tsx`, `Following.tsx`, `AlbumLinks.tsx` | f2 | todo | |
 | f7 | Upcoming and calendar | `Upcoming.tsx`, `RelView.tsx`, `lib/upcoming.ts` | f2 | todo | |
 | f8 | Missing, Wanted, downloads, artwork review | `Missing.tsx`, `WantedList.tsx`, `Wanted.tsx`, `DownloadsPanel.tsx`, `ArtworkReview.tsx` | f2 | todo | |
 | f9 | Discover | `pages/discover/*` | f2, f7 | todo | |
-| f10 | Player | `PreviewPlayer.tsx`, `lib/playPrefs.ts` | f1 | building | audit3-f10 |
+| f10 | Player | `PreviewPlayer.tsx`, `lib/playPrefs.ts` | f1 | checking | audit3-f10 |
 | f11 | Login, setup and settings sections | `Login.tsx`, `Setup.tsx`, `settings/{SecuritySection,SystemSection,NotificationsSection,LibrarySources,LibrarySection,SsoCard,About}.tsx` | f3 | todo | |
 | f12 | Tokens, surfaces and motion | `shadcn.css`, `global.css`, `color-mode.tsx`, `index.html`, `DESIGN.md` | f5, f6, f8, f9, f10, f11 | todo | |
 | f13 | Whole-app check at both sizes and themes | any frontend file, small fixes only | f12 | todo | |
@@ -263,3 +263,4 @@ Each has a default, so building can start without an answer.
 - 2026-12-23 planning: written from the audit of `cd634e2`, with screenshots of 8 pages at 1280 and 390 px, and 4 of them in light mode.
 - 2026-12-25 15:58 f1 building while phase 2 is in QA
 - 2026-12-25 16:05 f1 merged; f2, f3, f10 building
+- 2026-12-25 16:13 f2, f3, f10 built; checkers running
