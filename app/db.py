@@ -1823,6 +1823,8 @@ def _telling_mark(ch, letter):
     """
     if ch == "\u0306":
         return "\u0400" <= letter <= "\u04ff"
+    if ch == "\u0308":
+        return letter == "\u0456"  # Ukrainian \u0457
     return (ch in "\u3099\u309a" or "\u0900" <= ch <= "\u109f"
             or "\u1780" <= ch <= "\u17d3")
 

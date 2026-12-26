@@ -208,3 +208,14 @@ def test_a_discography_that_takes_too_long_goes_to_the_worker(client, make_artis
     resp = client.get(f"/api/artists/{artist_id}/discography")
     assert resp.status_code == 503 and "background" in resp.get_json()["error"]
     assert queued == [artist_id]
+
+
+def test_waiting_for_another_threads_lookup_counts_as_the_pages_wait(monkeypatch):
+    assert ratelimit.patience(25) == 25   # a background job
+    now = [1000.0]
+    monkeypatch.setattr(ratelimit.time, "time", lambda: now[0])
+    with main.app.test_request_context():
+        assert ratelimit.patience(25) == ratelimit.REQUEST_WAIT_CAP
+        now[0] += 18
+        assert ratelimit.patience(25) == 2
+        assert ratelimit._limit(None) == 2

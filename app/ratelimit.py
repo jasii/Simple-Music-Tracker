@@ -185,6 +185,19 @@ def _limit(max_wait):
     return limit
 
 
+def patience(seconds):
+    """How long to wait for another thread that may itself be waiting here.
+
+    In a page request that counts as the page's own wait.
+    """
+    page = _page()
+    if page is None:
+        return seconds
+    left = min(seconds, _limit(seconds))
+    page.setdefault("until", time.time() + REQUEST_WAIT_CAP)
+    return left
+
+
 def acquire(url, max_wait=None):
     """Wait for this request's turn. Raises Throttled if that's too far off.
 

@@ -287,7 +287,7 @@ def get_album_detail(artist, title, mbid=None, force=False, cached_only=False):
         if leader:
             flight = _detail_flights[key] = {"done": threading.Event(), "data": None}
     if not leader:
-        if flight["done"].wait(timeout=_FLIGHT_WAIT_S) and flight["data"] is not None:
+        if flight["done"].wait(timeout=ratelimit.patience(_FLIGHT_WAIT_S)) and flight["data"] is not None:
             return flight["data"]
         # The leader failed or is taking too long: ask for ourselves rather
         # than hand the page an empty tracklist.

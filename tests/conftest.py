@@ -7,6 +7,7 @@ vars must be set before anything under app/ is imported.
 import ipaddress
 import os
 import socket
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -57,7 +58,13 @@ def db(tmp_path, monkeypatch):
     """A fresh, initialised database for every test."""
     from app import db as dbmod
 
-    monkeypatch.setattr(dbmod, "DB_PATH", str(tmp_path / "tracker.db"))
+    path = str(tmp_path / "tracker.db")
+    # Switch to WAL before the app can see the file: the switch fails at once
+    # when a thread left over from the last test has it open.
+    fresh = sqlite3.connect(path)
+    fresh.execute("PRAGMA journal_mode = WAL")
+    fresh.close()
+    monkeypatch.setattr(dbmod, "DB_PATH", path)
     dbmod.invalidate_settings_cache()
     dbmod._joint_cache.update(at=0.0, map={})
     dbmod.init_db()

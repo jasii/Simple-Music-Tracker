@@ -195,6 +195,7 @@ def test_merged_name_is_known(db, make_artist):
 
 @pytest.mark.parametrize("one, other", [
     ("かき", "かぎ"), ("ハハ", "パパ"), ("ガール", "カール"), ("Мой", "Мои"),
+    ("Її", "Іі"),
     ("ปลา", "ปลี"), ("की", "का"),
 ])
 def test_marks_that_make_another_letter_keep_titles_apart(db, one, other):
