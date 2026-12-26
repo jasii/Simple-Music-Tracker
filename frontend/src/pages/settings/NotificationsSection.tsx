@@ -19,6 +19,7 @@ import {
   Section,
   Toggle,
   usePluginTest,
+  FieldError,
 } from "./shared";
 import type { SettingsProps } from "./shared";
 import { reason } from "../../lib/toastError";
@@ -215,9 +216,10 @@ export function NotificationsSection({ get, set, flush }: SettingsProps) {
           id="webhook_url"
           placeholder="https://..."
           value={get("webhook_url")}
-          onChange={(v) => set("webhook_url", v)}
+          onChange={(v) => set("webhook_url", v, { commit: "blur" })}
           saved={isSaved(get, "webhook_url")}
         />
+        <FieldError id="webhook_url" />
 
         <Label htmlFor="webhook_method">Method</Label>
         <Select value={get("webhook_method") || "POST"} onValueChange={(v) => set("webhook_method", v)}>
@@ -234,7 +236,7 @@ export function NotificationsSection({ get, set, flush }: SettingsProps) {
           id="webhook_headers"
           multiline
           value={get("webhook_headers")}
-          onChange={(v) => set("webhook_headers", v)}
+          onChange={(v) => set("webhook_headers", v, { commit: "blur" })}
           saved={isSaved(get, "webhook_headers")}
         />
 

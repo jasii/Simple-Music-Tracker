@@ -11,6 +11,8 @@ import { LastfmFields } from "../settings/Metadata";
 import { PluginList, usePluginTest } from "../settings/shared";
 import type { SettingsProps } from "../settings/shared";
 import { useSettingsForm } from "../settings/useSettingsForm";
+import { SaveStatus, SettingsGate } from "../settings/SettingsGate";
+import { reason } from "../../lib/toastError";
 
 export interface StepProps {
   next: () => Promise<void>;
@@ -20,17 +22,24 @@ export interface StepProps {
 
 function Nav({ next, back, nextLabel = "Continue", skip }: StepProps & { nextLabel?: string; skip?: boolean }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const run = (fn: () => Promise<void>) => {
     setBusy(true);
-    fn().finally(() => setBusy(false));
+    setError("");
+    fn()
+      .catch((err) => setError(reason(err)))
+      .finally(() => setBusy(false));
   };
   return (
+    <>
+    {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
     <div className="mt-6 flex flex-wrap items-center gap-2 border-t pt-4">
       {back && <Button variant="ghost" disabled={busy} onClick={() => run(back)}>Back</Button>}
       <div className="flex-1" />
       {skip && <Button variant="outline" disabled={busy} onClick={() => run(next)}>Skip for now</Button>}
       <Button disabled={busy} onClick={() => run(next)}>{nextLabel}</Button>
     </div>
+    </>
   );
 }
 
@@ -102,11 +111,14 @@ function Library(props: StepProps) {
         background while you continue.
       </Heading>
       <Restore onRestored={() => void props.finish()} />
-      <LibrarySources get={form.get} set={form.set} flush={form.flush} />
+      <SettingsGate form={form}>
+        <LibrarySources get={form.get} set={form.set} flush={form.flush} />
+      </SettingsGate>
       <p className="text-sm text-muted-foreground">
         A music folder has to be mounted into the container first, for example{" "}
         <code className="rounded bg-muted px-1">-v /path/to/music:/music:ro</code>.
       </p>
+      <SaveStatus form={form} className="mt-3" />
       <Nav {...props} next={saving(form, props.next)} skip />
     </>
   );
@@ -124,7 +136,10 @@ function Lastfm(props: StepProps) {
         </a>{" "}
         (any app name; the callback URL can stay blank).
       </Heading>
-      <LastfmFields get={form.get} set={form.set} flush={form.flush} />
+      <SettingsGate form={form}>
+        <LastfmFields get={form.get} set={form.set} flush={form.flush} />
+      </SettingsGate>
+      <SaveStatus form={form} className="mt-3" />
       <Nav {...props} next={saving(form, props.next)} skip />
     </>
   );
@@ -143,17 +158,20 @@ function Extras(props: StepProps) {
       <Heading title="Optional extras">
         None of these are needed. Open the ones you use; everything here is also in Settings later.
       </Heading>
-      {lists.map(([kind, title, note]) => (
-        <details key={kind} className="mb-3 rounded-md border px-3 py-2">
-          <summary className="cursor-pointer">
-            <span className="font-medium">{title}</span>
-            <span className="ml-2 text-sm text-muted-foreground">{note}</span>
-          </summary>
-          <div className="mt-2">
-            <PluginList kind={kind} get={form.get} set={form.set} testResult={results} onTest={test} />
-          </div>
-        </details>
-      ))}
+      <SettingsGate form={form}>
+        {lists.map(([kind, title, note]) => (
+          <details key={kind} className="mb-3 rounded-md border px-3 py-2">
+            <summary className="cursor-pointer">
+              <span className="font-medium">{title}</span>
+              <span className="ml-2 text-sm text-muted-foreground">{note}</span>
+            </summary>
+            <div className="mt-2">
+              <PluginList kind={kind} get={form.get} set={form.set} testResult={results} onTest={test} />
+            </div>
+          </details>
+        ))}
+      </SettingsGate>
+      <SaveStatus form={form} className="mt-3" />
       <Nav {...props} next={saving(form, props.next)} />
     </>
   );

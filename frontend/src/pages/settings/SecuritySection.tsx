@@ -9,7 +9,7 @@ import { Input } from "../../components/ui/input";
 import { RadioGroup, RadioGroupItem } from "../../components/ui/radio-group";
 import { AUTH_KEY, authCall, useAuth } from "../../lib/auth";
 import type { AuthState } from "../../lib/auth";
-import { fmtAgo, Hint, Label, Legend, Section } from "./shared";
+import { fmtAgo, Hint, Label, Legend, Section, FieldError, useFieldError } from "./shared";
 import type { SettingsProps } from "./shared";
 import { SsoCard } from "./SsoCard";
 import { copyWithToast } from "../../lib/copy";
@@ -343,12 +343,15 @@ function ApiTokens() {
 }
 
 function Address({ get, set }: SettingsProps) {
+  const { invalid } = useFieldError("base_url");
   return (
     <Section>
       <Legend>Address</Legend>
       <Label htmlFor="base_url">Address people use to reach the app</Label>
       <Input id="base_url" placeholder="https://music.example.com" value={get("base_url")}
-        onChange={(e) => set("base_url", e.target.value.trim())} />
+        {...invalid}
+        onChange={(e) => set("base_url", e.target.value.trim(), { commit: "blur" })} />
+      <FieldError id="base_url" />
       <Hint more={<>Behind a reverse proxy, also set <code>SMT_TRUSTED_PROXIES=1</code> (one proxy) so the app believes the address and visitor IP the proxy passes on. Without it those headers are ignored, because anyone could send them.</>}>
         Used for single sign-on, calendar links and links in notifications. Blank uses whatever address each visit came in on, and sends notifications without links.
       </Hint>

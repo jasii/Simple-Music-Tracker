@@ -5,7 +5,8 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { SearchLinkIcon, searchUrl, useSearchLinks } from "../../lib/format";
-import { Hint, Legend, Section } from "./shared";
+import { FieldError, Hint, Legend, Section, useFieldError } from "./shared";
+import { isSearchUrl } from "./saver";
 import type { SettingsProps } from "./shared";
 
 type SearchSite = { name: string; url: string; icon: string };
@@ -36,14 +37,20 @@ export function SearchLinksSection({ get, set }: Pick<SettingsProps, "get" | "se
     if (refresh.current) clearTimeout(refresh.current);
   }, []);
 
-  function save(next: SearchSite[]) {
-    set("search_custom_sites", JSON.stringify(next));
-    // The icons everywhere else follow once the change has been written.
+  const { message } = useFieldError("search_custom_sites");
+
+  // The icons everywhere else follow once the change has been written.
+  function refreshIcons() {
     if (refresh.current) clearTimeout(refresh.current);
     refresh.current = setTimeout(() => qc.invalidateQueries({ queryKey: ["searchLinks"] }), 2000);
   }
+  function save(next: SearchSite[]) {
+    set("search_custom_sites", JSON.stringify(next));
+    refreshIcons();
+  }
   function change(i: number, field: keyof SearchSite, value: string) {
-    save(sites.map((site, j) => (j === i ? { ...site, [field]: value } : site)));
+    const next = sites.map((site, j) => (j === i ? { ...site, [field]: value } : site));
+    set("search_custom_sites", JSON.stringify(next), { commit: "blur" });
   }
 
   return (
@@ -64,10 +71,11 @@ export function SearchLinksSection({ get, set }: Pick<SettingsProps, "get" | "se
         Your own search sites, shown as icons beside the Last.fm, MusicBrainz and
         YouTube Music links on every release.
       </Hint>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2" onBlur={refreshIcons}>
         {sites.map((site, i) => {
           const live = saved.find((l) => l.url === site.url.trim());
           const valid = /^https?:\/\//i.test(site.url.trim());
+          const wrong = !!message && !!site.url.trim() && !isSearchUrl(site.url);
           return (
             <div key={i} className="flex flex-wrap items-center gap-2">
               <span className="flex size-6 flex-none items-center justify-center">
@@ -84,6 +92,8 @@ export function SearchLinksSection({ get, set }: Pick<SettingsProps, "get" | "se
               />
               <Input
                 aria-label="Search URL"
+                aria-invalid={wrong || undefined}
+                aria-describedby={wrong ? "search_custom_sites-error" : undefined}
                 placeholder="https://example.com/search?q={query}"
                 value={site.url}
                 onChange={(e) => change(i, "url", e.target.value)}
@@ -132,6 +142,7 @@ export function SearchLinksSection({ get, set }: Pick<SettingsProps, "get" | "se
           );
         })}
       </div>
+      <FieldError id="search_custom_sites" />
       <Button
         className="mt-3"
         size="sm"

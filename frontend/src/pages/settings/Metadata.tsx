@@ -356,7 +356,7 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
   return (
     <>
       <Label htmlFor="listenbrainz_username">ListenBrainz username</Label>
-      <Input id="listenbrainz_username" value={get("listenbrainz_username")} onChange={(e) => set("listenbrainz_username", e.target.value)} />
+      <Input id="listenbrainz_username" value={get("listenbrainz_username")} onChange={(e) => set("listenbrainz_username", e.target.value, { commit: "blur" })} />
       <Hint>
         Adds a Discover tab of the artists you actually play, with the ones
         missing from your library called out. No key needed. Coming from
@@ -376,7 +376,7 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
       </Select>
 
       <Label htmlFor="lastfm_api_key">Last.fm API key</Label>
-      <Secret id="lastfm_api_key" value={get("lastfm_api_key")} onChange={(v) => set("lastfm_api_key", v)} saved={isSaved(get, "lastfm_api_key")} />
+      <Secret id="lastfm_api_key" value={get("lastfm_api_key")} onChange={(v) => set("lastfm_api_key", v, { commit: "blur" })} saved={isSaved(get, "lastfm_api_key")} />
       <Hint>
         Used for artist bios and images. Get one at last.fm/api.{" "}
         <Button size="xs" variant="outline" onClick={testApiKey}>Test key</Button>{" "}
@@ -390,7 +390,7 @@ export function LastfmFields({ get, set, flush }: SettingsProps) {
       )}
 
       <Label htmlFor="lastfm_username">Last.fm username</Label>
-      <Secret id="lastfm_username" value={get("lastfm_username")} onChange={(v) => set("lastfm_username", v)} />
+      <Secret id="lastfm_username" value={get("lastfm_username")} onChange={(v) => set("lastfm_username", v, { commit: "blur" })} />
       <Hint>
         Optional, and only used when Discover reads from Last.fm.{" "}
         <Button size="xs" variant="outline" onClick={testLastfmUser}>Test user</Button>{" "}
@@ -413,7 +413,7 @@ function Accounts({ get, set, flush }: SettingsProps) {
         MusicBrainz
       </SubHeading>
       <Label htmlFor="musicbrainz_contact">MusicBrainz contact (email or URL)</Label>
-      <Secret id="musicbrainz_contact" value={get("musicbrainz_contact")} onChange={(v) => set("musicbrainz_contact", v)} />
+      <Secret id="musicbrainz_contact" value={get("musicbrainz_contact")} onChange={(v) => set("musicbrainz_contact", v, { commit: "blur" })} />
       <Hint>Sent in the MusicBrainz User-Agent, as their API etiquette requests.</Hint>
 
       <Label htmlFor="musicbrainz_rate_limit_ms">MusicBrainz rate limit (ms between requests)</Label>

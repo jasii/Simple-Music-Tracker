@@ -77,8 +77,9 @@ function getJSON<T>(url: string): Promise<T> {
   return request<T>(url, { headers: { Accept: "application/json" } });
 }
 
-function sendJSON<T>(method: "POST" | "DELETE", url: string, body: unknown): Promise<T> {
+function sendJSON<T>(method: "POST" | "DELETE", url: string, body: unknown, init?: RequestInit): Promise<T> {
   return request<T>(url, {
+    ...init,
     method,
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(body),
@@ -504,8 +505,10 @@ export const api = {
   refreshStatus: () => getJSON<RefreshState>("/api/refresh/status"),
 
   settings: () => getJSON<Settings>("/api/settings"),
-  saveSettings: (values: Record<string, string>) =>
-    postJSON<{ updated: Record<string, string>; errors?: Record<string, string> }>("/api/settings", values),
+  // keepalive: the request is still sent if the page closes under it.
+  saveSettings: (values: Record<string, string>, { keepalive = false } = {}) =>
+    sendJSON<{ updated: Record<string, string>; errors?: Record<string, string> }>(
+      "POST", "/api/settings", values, { keepalive }),
   testWebhook: () => postJSON<{ ok: boolean; message: string }>("/api/webhook/test"),
   healthLastfmKey: () =>
     postJSON<{ ok: boolean; message: string }>("/api/health/lastfm-key"),

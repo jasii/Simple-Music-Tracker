@@ -19,6 +19,7 @@ import { NotificationsSection } from "./settings/NotificationsSection";
 import { SystemSection } from "./settings/SystemSection";
 import { SecuritySection } from "./settings/SecuritySection";
 import { useSettingsForm } from "./settings/useSettingsForm";
+import { SaveStatus, SettingsGate } from "./settings/SettingsGate";
 
 // The settings panes, in sidebar order: the ones changed most come first, the
 // ones set once and left alone last. Each is one screenful of related settings
@@ -54,7 +55,8 @@ function resolveSection(tab: string | null): string {
 }
 
 export default function Settings() {
-  const { get, set, flush: flushNow, queue: queueSave, saveResult } = useSettingsForm();
+  const form = useSettingsForm();
+  const { get, set, flush: flushNow, queue: queueSave } = form;
   // The open pane is reflected in the URL (?tab=discovery) so other pages can
   // deep-link straight to it.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -63,7 +65,8 @@ export default function Settings() {
   function changeSection(next: string) {
     // A pane that holds its own state reloads it from the server when it's
     // opened again, so write whatever is queued before leaving it.
-    void flushNow();
+    // A failure shows in the status line and is retried.
+    flushNow().catch(() => {});
     setSearchParams(next === DEFAULT_SECTION ? {} : { tab: next }, { replace: true });
   }
 
@@ -78,18 +81,15 @@ export default function Settings() {
           <LuSettings className="size-6 text-muted-foreground" />
           Settings
         </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Changes save themselves; this is the only thing that reports it. */}
-          <span className="text-sm text-muted-foreground">
-            {saveResult || "Changes save automatically"}
-          </span>
-        </div>
+        {/* Changes save themselves; this is the only thing that reports it.
+            A line of its own on a phone, so a longer message moves nothing. */}
+        <SaveStatus form={form} idle="Changes save automatically" className="basis-full sm:basis-auto" />
       </div>
 
       {/* Sidebar + pane, the shape a settings page this long wants: the
           sections stay visible instead of scrolling past as one column. */}
       <div className="flex flex-col gap-4 md:flex-row md:items-start">
-        <Card className="md:w-56 md:shrink-0">
+        <Card className="py-0 md:w-56 md:shrink-0 md:py-6">
           <CardContent className="p-2">
             <nav aria-label="Settings sections" className="flex flex-row flex-wrap gap-1 md:flex-col">
               {SECTIONS.map((s) => (
@@ -110,14 +110,16 @@ export default function Settings() {
         </Card>
 
         <div className="min-w-0 flex-1">
-          {section === "library" && <MonitoringSection {...props} />}
-          {section === "sources" && <SourcesSection {...props} />}
-          {section === "discovery" && <DiscoverySection {...props} />}
-          {section === "downloads" && <DownloadsSection {...props} />}
-          {section === "notifications" && <NotificationsSection {...props} />}
-          {section === "general" && <GeneralSection {...props} queue={queueSave} />}
-          {section === "security" && <SecuritySection {...props} />}
-          {section === "system" && <SystemSection get={get} set={set} />}
+          <SettingsGate form={form}>
+            {section === "library" && <MonitoringSection {...props} />}
+            {section === "sources" && <SourcesSection {...props} />}
+            {section === "discovery" && <DiscoverySection {...props} />}
+            {section === "downloads" && <DownloadsSection {...props} />}
+            {section === "notifications" && <NotificationsSection {...props} />}
+            {section === "general" && <GeneralSection {...props} queue={queueSave} />}
+            {section === "security" && <SecuritySection {...props} />}
+            {section === "system" && <SystemSection get={get} set={set} />}
+          </SettingsGate>
         </div>
       </div>
     </div>

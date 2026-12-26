@@ -26,14 +26,33 @@ import { Separator } from "../../components/ui/separator";
 import { Badge } from "../../components/ui/badge";
 import { ServiceIcon } from "../../components/ServiceIcon";
 import { reason } from "../../lib/toastError";
+import type { SetOptions } from "./useSettingsForm";
 
 // What every settings pane receives from the shell: read a value, write a
-// value (queued and saved a moment later), and write anything still queued
-// right now -- used before a test or a scan so it sees what was just typed.
+// value (saved by itself), and write anything still queued right now -- used
+// before a test or a scan so it sees what was just typed.
 export interface SettingsProps {
   get: (k: string) => string;
-  set: (k: string, v: string) => void;
+  set: (k: string, v: string, options?: SetOptions) => void;
   flush: () => Promise<void>;
+}
+
+// What is wrong with a field, by setting key, for the message under it.
+export const FieldErrors = createContext<Record<string, string>>({});
+
+export function useFieldError(key: string) {
+  const message = useContext(FieldErrors)[key];
+  return {
+    message,
+    // Spread onto the field itself.
+    invalid: message ? { "aria-invalid": true, "aria-describedby": `${key}-error` } : {},
+  };
+}
+
+export function FieldError({ id }: { id: string }) {
+  const { message } = useFieldError(id);
+  if (!message) return null;
+  return <p id={`${id}-error`} className="mt-1 text-sm text-destructive">{message}</p>;
 }
 
 // What a plugin card needs on top of that: the last test result per plugin
@@ -135,6 +154,7 @@ export function Secret({
   saved?: boolean;
 }) {
   const [shown, setShown] = useState(false);
+  const { invalid } = useFieldError(id);
   const clearing = raw === CLEAR_SECRET;
   const value = clearing ? "" : raw;
   if (clearing) placeholder = "Will be removed when saved";
@@ -143,6 +163,7 @@ export function Secret({
     <div className="flex items-start gap-2">
       {shown && multiline ? (
         <Textarea
+          {...invalid}
           id={id}
           rows={1}
           wrap="off"
@@ -154,6 +175,7 @@ export function Secret({
         />
       ) : (
         <Input
+          {...invalid}
           id={id}
           // A masked textarea isn't a thing, so a hidden multi-line secret
           // shows as one masked line; revealing it restores the textarea.
@@ -341,8 +363,13 @@ export function PluginFields({
 }: {
   fields: PluginConfigField[];
   get: (k: string) => string;
-  set: (k: string, v: string) => void;
+  set: SettingsProps["set"];
 }) {
+  const errors = useContext(FieldErrors);
+  // Addresses, paths, keys and passwords: not saved half typed.
+  const type = (k: string, v: string) => set(k, v, { commit: "blur" });
+  const invalid = (k: string) =>
+    errors[k] ? { "aria-invalid": true, "aria-describedby": `${k}-error` } : {};
   return (
     <>
       {fields.map((f) =>
@@ -371,7 +398,7 @@ export function PluginFields({
               <Secret
                 id={f.key}
                 value={get(f.key)}
-                onChange={(v) => set(f.key, v)}
+                onChange={(v) => type(f.key, v)}
                 placeholder={f.placeholder}
                 multiline={f.type === "textarea"}
                 saved={isSaved(get, f.key)}
@@ -384,7 +411,8 @@ export function PluginFields({
                 autoComplete="off"
                 placeholder={f.placeholder}
                 value={get(f.key)}
-                onChange={(e) => set(f.key, e.target.value)}
+                onChange={(e) => type(f.key, e.target.value)}
+                {...invalid(f.key)}
                 className="h-9 min-h-0 resize-none overflow-hidden field-sizing-fixed font-mono text-xs whitespace-nowrap"
               />
             ) : (
@@ -394,9 +422,11 @@ export function PluginFields({
                 autoComplete="off"
                 placeholder={f.placeholder}
                 value={get(f.key)}
-                onChange={(e) => set(f.key, e.target.value)}
+                onChange={(e) => type(f.key, e.target.value)}
+                {...invalid(f.key)}
               />
             )}
+            <FieldError id={f.key} />
             {f.help && <Hint>{f.help}</Hint>}
           </div>
         ),
@@ -428,7 +458,7 @@ export function PluginCard({
   p: PluginInfo;
   on: boolean;
   get: (k: string) => string;
-  set: (k: string, v: string) => void;
+  set: SettingsProps["set"];
 } & PluginTestProps) {
   return (
     <Section>
@@ -495,7 +525,7 @@ export function PluginList({
   hint?: React.ReactNode;
   more?: React.ReactNode;
   get: (k: string) => string;
-  set: (k: string, v: string) => void;
+  set: SettingsProps["set"];
 } & PluginTestProps) {
   const { data } = useQuery({
     queryKey: ["plugins", kind],
