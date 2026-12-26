@@ -14,6 +14,7 @@ import {
 import { MergeSuggestions, useDuplicateCount } from "../components/MergeSuggestions";
 import { MergeSelectedDialog, MERGE_MAX } from "../components/MergeSelected";
 import { FollowControl } from "../components/FollowControl";
+import { PageState } from "../components/PageState";
 import { TableActionBar } from "../components/TableActionBar";
 import type { Artist, ArtistsPage, Stats, Subscription } from "../types";
 import { type ArtistsQuery, artistsPageKey, fetchArtistsPage } from "../lib/artistsQuery";
@@ -31,27 +32,52 @@ import { Input } from "../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import {
+  Check,
   CircleStop,
   FolderSearch,
+  Info,
+  ListFilter,
   GitMerge,
   ImageOff,
   RefreshCw,
   Settings2,
+  TriangleAlert,
   Zap,
 } from "lucide-react";
 import { LuEllipsis, LuEyeOff, LuLoaderCircle, LuPlus } from "react-icons/lu";
 import { ApiError } from "../lib/apiError";
 import { reason, toastError } from "../lib/toastError";
+import { optimistic } from "../lib/optimistic";
+import { cn } from "../lib/utils";
 
 const PAGE_SIZES: PageSizeOption[] = [
   { label: "25", value: "25" },
   { label: "50", value: "50" },
   { label: "100", value: "100" },
   { label: "200", value: "200" },
-  { label: "All", value: "all" },
 ];
 
 const col = createColumnHelper<Artist>();
+
+const SCAN_KEY = ["scanStatus"];
+const REFRESH_KEY = ["refreshStatus"];
+
+/** What a status poll answers. *note* stands in until the first answer. */
+type JobStatus = { running?: boolean; note?: string; [k: string]: any };
+type Progress = { state: "running" | "done" | "error"; text: string };
+
+function scanText(s: JobStatus): string {
+  if (s.state === "queued") return `Waiting for the running scan to finish (${s.position} ahead)...`;
+  return (s.mode === "quick" ? "Quick scan" : "Full scan") +
+    `: ${s.files_seen} files seen, ${s.artists_found} artists. ${s.message || ""}`;
+}
+
+function refreshText(s: JobStatus): string {
+  const now = s.current
+    ? ` (on: ${s.current}${s.elapsed ? " " + s.elapsed + "s" : ""})`
+    : s.message ? ` (last: ${s.message})` : "";
+  return `Refreshing following: ${s.queued || 0} queued, ${s.processed || 0} done${now}`;
+}
 
 export default function Artists() {
   const qc = useQueryClient();
@@ -60,11 +86,10 @@ export default function Artists() {
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState("name");
   const [onlyMissing, setOnlyMissing] = useState(false);
-  const [progress, setProgress] = useState<string | null>(null);
-  // Only one library scan runs at a time, so the buttons become a Cancel.
-  const [scanning, setScanning] = useState(false);
-  // True while the followed-artist refresh is working, so the menu can say so.
-  const [refreshing, setRefreshing] = useState(false);
+  // The one line about the background job: running, done or gone wrong.
+  const [progress, setProgress] = useState<Progress | null>(null);
+  // On a phone the filters, sort and scan tools sit behind one button.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [artworkOpen, setArtworkOpen] = useState(false);
   const [selectedArtworkOpen, setSelectedArtworkOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -112,13 +137,15 @@ export default function Artists() {
     size: pageSize,
   };
   const artistsKey = artistsPageKey(query);
-  const { data, isPending: loading, isPlaceholderData } = useQuery({
+  const list = useQuery({
+    meta: { quietErrors: true }, // PageState shows it
     queryKey: artistsKey,
     queryFn: () => fetchArtistsPage(query),
     // Keep the previous page visible while the next one loads -- no blank
     // flash when changing the filter or the page.
     placeholderData: keepPreviousData,
   });
+  const { data, isPlaceholderData } = list;
   const artists = useMemo(() => data?.artists ?? [], [data]);
   const matchingIds = useMemo(() => data?.ids ?? [], [data]);
   // The server keeps the page in range when the list shrinks.
@@ -130,35 +157,135 @@ export default function Artists() {
   const reloadArtists = () => qc.invalidateQueries({ queryKey: ["artists"] });
   const reloadStats = () => qc.invalidateQueries({ queryKey: ["stats"] });
 
-  useEffect(() => {
-    // Resume a running scan/refresh on mount.
-    api.scanStatus().then((s) => { if (s.running) { setScanning(true); pollScan(); } }).catch(() => {});
-    api.refreshStatus().then((s) => { if (s.running) { setRefreshing(true); pollRefresh(); } }).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Both jobs are polled only while they run: a failed poll keeps the last
+  // answer, so polling goes on, and leaving the page ends it. Asking on mount
+  // picks up a job that was already running.
+  const scan = useQuery({
+    queryKey: SCAN_KEY,
+    queryFn: () => api.scanStatus() as Promise<JobStatus>,
+    refetchInterval: (query) => (query.state.data?.running ? 1000 : false),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    meta: { quietErrors: true }, // the progress line says so
+  });
+  const refresh = useQuery({
+    queryKey: REFRESH_KEY,
+    queryFn: () => api.refreshStatus() as Promise<JobStatus>,
+    refetchInterval: (query) => (query.state.data?.running ? 2000 : false),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    meta: { quietErrors: true },
+  });
+  // Only one library scan runs at a time, so the buttons become a Cancel.
+  const scanning = !!scan.data?.running;
+  // True while the followed-artist refresh is working, so the menu can say so.
+  const refreshing = !!refresh.data?.running;
 
-  async function setSubscription(id: number, state: Subscription) {
-    try {
-      await api.setSubscription(id, state);
-    } catch (err) {
-      return toastError(err, "Couldn't change following");
+  const scanSeen = useRef(false);
+  const scanTick = useRef(0);
+  useEffect(() => {
+    const s = scan.data;
+    if (!s) return;
+    if (s.running) {
+      scanSeen.current = true;
+      setProgress({ state: "running", text: s.note ?? scanText(s) });
+      scanTick.current += 1;
+      if (scanTick.current % 3 === 0) { reloadArtists(); reloadStats(); }
+    } else if (scanSeen.current) {
+      scanSeen.current = false;
+      scanTick.current = 0;
+      const ok = !s.message || s.message === "done";
+      setProgress({ state: ok ? "done" : "error", text: "Scan finished: " + (s.message || "") });
+      reloadArtists();
+      reloadStats();
     }
-    qc.setQueryData<ArtistsPage>(artistsKey, (prev) =>
-      prev && { ...prev, artists: prev.artists.map((a) => (a.id === id ? { ...a, subscription: state } : a)) },
-    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scan.data, scan.dataUpdatedAt]);
+
+  const refreshSeen = useRef(false);
+  useEffect(() => {
+    const s = refresh.data;
+    if (!s) return;
+    if (s.running) {
+      refreshSeen.current = true;
+      setProgress({ state: "running", text: s.note ?? refreshText(s) });
+    } else if (refreshSeen.current) {
+      refreshSeen.current = false;
+      setProgress({ state: "done", text: "Refresh finished." });
+      reloadArtists();
+      reloadStats();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refresh.data, refresh.dataUpdatedAt]);
+
+  const pollFailed = (scanning && scan.isError) || (refreshing && refresh.isError);
+  useEffect(() => {
+    if (pollFailed) setProgress({ state: "error", text: "Couldn't check on progress. Trying again…" });
+  }, [pollFailed, scan.errorUpdatedAt, refresh.errorUpdatedAt]);
+
+  // A success clears itself; a failure stays until the next job.
+  useEffect(() => {
+    if (progress?.state !== "done") return;
+    const t = setTimeout(() => setProgress(null), 4000);
+    return () => clearTimeout(t);
+  }, [progress]);
+
+  // Starts polling a job that has just been asked for, saying *note* until the
+  // first answer.
+  async function watch(queryKey: typeof SCAN_KEY, note: string) {
+    await qc.cancelQueries({ queryKey });
+    qc.setQueryData<JobStatus>(queryKey, { running: true, note });
+  }
+
+  // Changes the page on screen; returns how to put it back.
+  function patchPage(key: typeof artistsKey, change: (page: ArtistsPage) => ArtistsPage) {
+    const before = qc.getQueryData<ArtistsPage>(key);
+    qc.setQueryData<ArtistsPage>(key, (prev) => prev && change(prev));
+    return () => qc.setQueryData<ArtistsPage>(key, before);
+  }
+
+  const withSubscription = (ids: number[], state: Subscription) => (page: ArtistsPage) => ({
+    ...page,
+    artists: page.artists.map((a) => (ids.includes(a.id) ? { ...a, subscription: state } : a)),
+  });
+
+  // Everything else that shows who is followed or ignored.
+  function reloadRelated() {
     reloadStats();
+    for (const queryKey of [["artist"], ["subscriptions"], ["ignored"], ["upcoming"], ["duplicates"]]) {
+      qc.invalidateQueries({ queryKey });
+    }
+  }
+
+  async function setSubscription(a: Artist, state: Subscription, error: string) {
+    const key = artistsKey;
+    await qc.cancelQueries({ queryKey: key });
+    const ok = await optimistic({
+      apply: () => {
+        patchPage(key, withSubscription([a.id], state));
+        return () => patchPage(key, withSubscription([a.id], a.subscription));
+      },
+      request: () => api.setSubscription(a.id, state),
+      error,
+    });
+    // Only marked stale on success, so a row unfollowed by mistake under the
+    // "Following" filter stays there to be followed again.
+    qc.invalidateQueries({ queryKey: ["artists"], refetchType: ok ? "none" : "active" });
+    reloadRelated();
   }
 
   function toggleSub(a: Artist, checked: boolean) {
     const notify = a.subscription === "notify";
     const state: Subscription = checked ? (notify ? "notify" : "subscribed") : "none";
-    setSubscription(a.id, state);
+    setSubscription(a, state, `Couldn't ${checked ? "follow" : "unfollow"} ${a.name}`);
   }
 
   function toggleNotify(a: Artist, checked: boolean) {
     const subbed = a.subscription === "subscribed" || a.subscription === "notify";
     const state: Subscription = checked ? "notify" : subbed ? "subscribed" : "none";
-    setSubscription(a.id, state);
+    setSubscription(a, state, `Couldn't change notifications for ${a.name}`);
   }
 
   function deselect(id: number) {
@@ -169,79 +296,102 @@ export default function Artists() {
     });
   }
 
+  const without = (ids: number[]) => (page: ArtistsPage) => ({
+    ...page,
+    artists: page.artists.filter((x) => !ids.includes(x.id)),
+    ids: page.ids.filter((x) => !ids.includes(x)),
+    total: page.total - ids.length,
+  });
+
+  function reloadAll() {
+    reloadArtists();
+    reloadRelated();
+  }
+
   // Ignoring is instant, so the toast carries an Undo that calls the same
   // endpoint with ignored=false and refetches the list.
-  function ignoreOne(id: number, name: string) {
-    api.setIgnore(id, true).then(() => {
-      qc.setQueryData<ArtistsPage>(artistsKey, (prev) =>
-        prev && {
-          ...prev,
-          artists: prev.artists.filter((x) => x.id !== id),
-          ids: prev.ids.filter((x) => x !== id),
-          total: prev.total - 1,
-        },
-      );
-      deselect(id);
-      reloadStats();
-      toast(`Ignored ${name}`, {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            api.setIgnore(id, false)
-              .then(() => { reloadArtists(); reloadStats(); })
-              .catch(() => toast.error(`Couldn't restore ${name}.`)),
-        },
-      });
-    }).catch(() => toast.error(`Couldn't ignore ${name}.`));
+  async function ignoreOne(id: number, name: string) {
+    const key = artistsKey;
+    await qc.cancelQueries({ queryKey: key });
+    const ok = await optimistic({
+      apply: () => patchPage(key, without([id])),
+      request: () => api.setIgnore(id, true),
+      error: `Couldn't ignore ${name}`,
+    });
+    reloadAll();
+    if (!ok) return;
+    deselect(id);
+    toast(`Ignored ${name}`, {
+      action: {
+        label: "Undo",
+        onClick: () =>
+          api.setIgnore(id, false)
+            .catch((err) => toastError(err, `Couldn't restore ${name}`))
+            .finally(reloadAll),
+      },
+    });
   }
 
   const selectedIds = Object.keys(rowSelection).map(Number);
   const selCount = selectedIds.length;
 
-  function bulkSubscription(state: Subscription) {
-    const count = selectedIds.length;
-    api.bulkSubscription(selectedIds, state).then((r) => {
-      // Unfollow drops each artist's Follow/Notify choice; the server says
-      // what each was (selected rows may be on other pages), so Undo can put
-      // every artist back the way it was.
-      const previous = new Map<Subscription, number[]>();
-      if (state === "none") {
+  async function bulkSubscription(state: Subscription) {
+    const ids = selectedIds;
+    const count = ids.length;
+    const key = artistsKey;
+    await qc.cancelQueries({ queryKey: key });
+    let previous = new Map<Subscription, number[]>();
+    const ok = await optimistic({
+      apply: () => patchPage(key, withSubscription(ids, state)),
+      request: async () => {
+        const r = await api.bulkSubscription(ids, state);
+        // Unfollow drops each artist's Follow/Notify choice; the server says
+        // what each was (selected rows may be on other pages), so Undo can put
+        // every artist back the way it was.
+        previous = new Map();
+        if (state !== "none") return;
         for (const [id, was] of Object.entries(r.previous ?? {})) {
           if (was !== "none") previous.set(was, [...(previous.get(was) ?? []), Number(id)]);
         }
-      }
-      setRowSelection({});
-      reloadArtists();
-      reloadStats();
-      if (state === "none" && previous.size) {
-        toast(`Unfollowed ${count} artist${count === 1 ? "" : "s"}`, {
-          action: {
-            label: "Undo",
-            onClick: () =>
-              Promise.all([...previous].map(([s, ids]) => api.bulkSubscription(ids, s)))
-                .then(() => { reloadArtists(); reloadStats(); })
-                .catch(() => toast.error("Couldn't restore them.")),
-          },
-        });
-      }
-    }).catch((err) => toastError(err, "Couldn't change following"));
-  }
-  function bulkIgnore() {
-    const ids = selectedIds;
-    api.bulkIgnore(ids, true).then(() => {
-      setRowSelection({});
-      reloadArtists();
-      reloadStats();
-      toast(`Ignored ${ids.length} artist${ids.length === 1 ? "" : "s"}`, {
+      },
+      error: `Couldn't ${state === "none" ? "unfollow" : "follow"} the selected artists`,
+    });
+    reloadAll();
+    if (!ok) return;
+    setRowSelection({});
+    if (state === "none" && previous.size) {
+      toast(`Unfollowed ${count} artist${count === 1 ? "" : "s"}`, {
         action: {
           label: "Undo",
           onClick: () =>
-            api.bulkIgnore(ids, false)
-              .then(() => { reloadArtists(); reloadStats(); })
-              .catch(() => toast.error("Couldn't restore them.")),
+            Promise.all([...previous].map(([s, ids]) => api.bulkSubscription(ids, s)))
+              .catch((err) => toastError(err, "Couldn't restore them"))
+              .finally(reloadAll),
         },
       });
-    }).catch(() => toast.error("Couldn't ignore them."));
+    }
+  }
+  async function bulkIgnore() {
+    const ids = selectedIds;
+    const key = artistsKey;
+    await qc.cancelQueries({ queryKey: key });
+    const ok = await optimistic({
+      apply: () => patchPage(key, without(ids.filter((id) => artists.some((a) => a.id === id)))),
+      request: () => api.bulkIgnore(ids, true),
+      error: "Couldn't ignore the selected artists",
+    });
+    reloadAll();
+    if (!ok) return;
+    setRowSelection({});
+    toast(`Ignored ${ids.length} artist${ids.length === 1 ? "" : "s"}`, {
+      action: {
+        label: "Undo",
+        onClick: () =>
+          api.bulkIgnore(ids, false)
+            .catch((err) => toastError(err, "Couldn't restore them"))
+            .finally(reloadAll),
+      },
+    });
   }
 
   // The same jobs the page-wide Tools menu offers, aimed at the selection.
@@ -249,122 +399,84 @@ export default function Artists() {
   function refreshSelected() {
     setBulkBusy("refresh");
     api.refreshArtists(selectedIds)
-      .then((r) => {
-        setProgress(`Queued ${r.queued} artist${r.queued === 1 ? "" : "s"} for refresh...`);
-        setRefreshing(true);
-        setTimeout(pollRefresh, 800);
-      })
+      .then((r) => watch(REFRESH_KEY, `Queued ${r.queued} artist${r.queued === 1 ? "" : "s"} for refresh...`))
       .catch((err) => toastError(err, "Couldn't queue the refresh"))
       .finally(() => setBulkBusy(""));
   }
   function rescanSelected() {
     setBulkBusy("scan");
-    setProgress(`Rescanning ${selCount} artist${selCount === 1 ? "" : "s"}...`);
+    setProgress({ state: "running", text: `Rescanning ${selCount} artist${selCount === 1 ? "" : "s"}...` });
     api.scanArtists(selectedIds)
       .then((r) => {
-        setProgress(
-          `Rescanned ${r.scanned} artist${r.scanned === 1 ? "" : "s"}` +
-          (r.failed ? `, ${r.failed} failed` : "") + ".",
-        );
-        reloadArtists();
-        reloadStats();
-        setTimeout(() => setProgress(null), 4000);
+        setProgress({
+          state: r.failed ? "error" : "done",
+          text: `Rescanned ${r.scanned} artist${r.scanned === 1 ? "" : "s"}` +
+            (r.failed ? `, ${r.failed} failed` : "") + ".",
+        });
+        reloadAll();
       })
       .catch((err) => {
-        setProgress(null);
+        setProgress({ state: "error", text: "Couldn't rescan." });
         toastError(err, "Couldn't rescan");
       })
       .finally(() => setBulkBusy(""));
   }
 
-  // --- scan / refresh polling ---
-  const scanTick = useRef(0);
-  function pollScan() {
-    api.scanStatus().then((s: any) => {
-      if (s.running) {
-        setScanning(true);
-        setProgress(
-          s.state === "queued"
-            ? `Waiting for the running scan to finish (${s.position} ahead)...`
-            : (s.mode === "quick" ? "Quick scan" : "Full scan") +
-              `: ${s.files_seen} files seen, ${s.artists_found} artists. ${s.message || ""}`,
-        );
-        scanTick.current += 1;
-        if (scanTick.current % 3 === 0) { reloadArtists(); reloadStats(); }
-        setTimeout(pollScan, 1000);
-      } else {
-        setScanning(false);
-        setProgress("Scan finished: " + (s.message || ""));
-        scanTick.current = 0;
-        reloadArtists();
-        reloadStats();
-        setTimeout(() => setProgress(null), 4000);
-      }
-    });
-  }
-  function pollRefresh() {
-    api.refreshStatus().then((s: any) => {
-      if (s.running) {
-        const now = s.current
-          ? ` (on: ${s.current}${s.elapsed ? " " + s.elapsed + "s" : ""})`
-          : s.message ? ` (last: ${s.message})` : "";
-        setProgress(`Refreshing following: ${s.queued || 0} queued, ${s.processed || 0} done${now}`);
-        setRefreshing(true);
-        setTimeout(pollRefresh, 2000);
-      } else {
-        setRefreshing(false);
-        setProgress("Refresh finished.");
-        reloadStats();
-        setTimeout(() => setProgress(null), 4000);
-      }
-    });
-  }
-
   function startScan(quick: boolean) {
-    api.scan(quick).then((r: any) => {
-      setScanning(true);
-      setProgress(
+    api.scan(quick).then((r: any) =>
+      watch(
+        SCAN_KEY,
         r.state === "queued"
           ? `Queued behind ${r.position} scan${r.position === 1 ? "" : "s"}...`
           : `${quick ? "Quick" : "Full"} scan started...`,
-      );
-      setTimeout(pollScan, 800);
-    }).catch((err) => {
-      setProgress(reason(err));
+      ),
+    ).catch((err) => {
       // Already queued or running elsewhere: follow that one instead.
-      if (err instanceof ApiError && err.body?.state) { setScanning(true); setTimeout(pollScan, 800); }
+      if (err instanceof ApiError && err.body?.state) {
+        toast(reason(err));
+        watch(SCAN_KEY, reason(err));
+      } else {
+        toastError(err, "Couldn't start the scan");
+      }
     });
   }
   function cancelScan() {
-    setProgress("Cancelling scan...");
+    setProgress({ state: "running", text: "Cancelling scan..." });
     api.scanCancel()
       .catch((err) => toastError(err, "Couldn't cancel the scan"))
-      .finally(() => setTimeout(pollScan, 500));
+      .finally(() => scan.refetch());
   }
   function startRefresh() {
-    api.refreshAll().then(() => {
-      setProgress("Refresh started...");
-      setRefreshing(true);
-      setTimeout(pollRefresh, 800);
-    }).catch((err) => setProgress(reason(err)));
+    api.refreshAll()
+      .then(() => watch(REFRESH_KEY, "Refresh started..."))
+      .catch((err) => toastError(err, "Couldn't start the refresh"));
   }
 
   function addByLink() {
     const link = mbLink.trim();
-    if (!link) return;
+    if (!link || mbBusy) return;
     setMbBusy(true);
     setMbResult("Looking up...");
     api
       .addByLink(link, mbState)
       .then((r) => {
-        setMbResult(`${r.created ? "Added " : "Now following "}${r.name}. Fetching releases...`);
+        setMbResult(
+          r.status === "already"
+            ? `You already follow ${r.name}.`
+            : `${r.created ? "Added " : "Now following "}${r.name}. Fetching releases...`,
+        );
         setMbLink("");
-        reloadArtists();
-        reloadStats();
+        reloadAll();
       })
-      .catch((err) => setMbResult(reason(err)))
+      .catch((err) => {
+        setMbResult("");
+        toastError(err, "Couldn't add that artist");
+      })
       .finally(() => setMbBusy(false));
   }
+
+  const activeFilters = (filter ? 1 : 0) + (onlyMissing ? 1 : 0);
+  const tucked = filtersOpen ? undefined : "max-md:hidden";
 
   const stat = (k: keyof Stats) => (stats ? stats[k] : "—");
 
@@ -402,14 +514,16 @@ export default function Artists() {
     col.accessor("name", {
       header: "Artist",
       enableSorting: false,
+      // Takes what the other columns leave, and cuts long names short.
+      meta: { cellClass: "w-full max-w-0" },
       cell: ({ row }) => (
         // Same 40px thumbnail the Following page uses, so an artist looks the
         // same wherever they're listed. AlbumArt keeps its vinyl placeholder
         // when the photo is missing or its link has gone dead.
         <div className="flex items-center gap-3">
           <AlbumArt src={row.original.image_url} boxSize="40px" rounded="md" />
-          <div className="min-w-0 max-md:max-w-[calc(100vw-15.75rem)]">
-            <RouterLink to={`/artist/${row.original.id}`} className="block truncate hover:underline">
+          <div className="min-w-0 flex-1">
+            <RouterLink to={`/artist/${row.original.id}`} className="block truncate leading-6 hover:underline max-md:leading-8">
               {row.original.name}
             </RouterLink>
             {/* The count columns fold in here on a phone (they're hidden
@@ -421,33 +535,33 @@ export default function Artists() {
     }),
     col.accessor((a) => (monitorsType(a, "album") ? missingOf(a.owned_albums, a.disc_albums) : undefined), {
       id: "albums",
-      header: () => <CountHeader label="Albums" />,
+      header: "Albums",
       sortUndefined: "last",
       sortDescFirst: true,
       cell: ({ row }) => (
         <OwnedTotal owned={row.original.owned_albums} total={row.original.disc_albums} monitored={monitorsType(row.original, "album")} />
       ),
-      meta: { width: "5.5rem", align: "end", phoneHidden: true },
+      meta: { width: "5.5rem", align: "end", phoneHidden: true, help: <CountHeader label="Albums" /> },
     }),
     col.accessor((a) => (monitorsType(a, "ep") ? missingOf(a.owned_eps, a.disc_eps) : undefined), {
       id: "eps",
-      header: () => <CountHeader label="EPs" />,
+      header: "EPs",
       sortUndefined: "last",
       sortDescFirst: true,
       cell: ({ row }) => (
         <OwnedTotal owned={row.original.owned_eps} total={row.original.disc_eps} monitored={monitorsType(row.original, "ep")} />
       ),
-      meta: { width: "5rem", align: "end", phoneHidden: true },
+      meta: { width: "5rem", align: "end", phoneHidden: true, help: <CountHeader label="EPs" /> },
     }),
     col.accessor((a) => (monitorsType(a, "single") ? missingOf(a.owned_singles, a.disc_singles) : undefined), {
       id: "singles",
-      header: () => <CountHeader label="Singles" />,
+      header: "Singles",
       sortUndefined: "last",
       sortDescFirst: true,
       cell: ({ row }) => (
         <OwnedTotal owned={row.original.owned_singles} total={row.original.disc_singles} monitored={monitorsType(row.original, "single")} />
       ),
-      meta: { width: "5.5rem", align: "end", phoneHidden: true },
+      meta: { width: "5.5rem", align: "end", phoneHidden: true, help: <CountHeader label="Singles" /> },
     }),
     col.display({
       id: "follow",
@@ -468,7 +582,7 @@ export default function Artists() {
           />
         );
       },
-      meta: { width: "14rem", align: "end" },
+      meta: { width: "14rem", align: "end", cellClass: "max-md:w-px" },
     }),
     col.display({
       // Ignore lives behind "…": it's rare, and a visible button on every
@@ -506,13 +620,13 @@ export default function Artists() {
       <p className="mb-3 text-muted-foreground">
         {stat("visible")} artists <Sep /> {stat("following")} following <Sep />{" "}
         {stat("upcoming_month")} upcoming this month <Sep />{" "}
-        <RouterLink to="/ignored" className="hover:underline">{stat("ignored")} ignored</RouterLink>
+        <RouterLink to="/ignored" className="inline-flex min-h-6 items-center hover:underline max-md:min-h-8">{stat("ignored")} ignored</RouterLink>
         {(dups.count > 0 || dups.dismissed > 0) && (
           <>
             {" "}<Sep />{" "}
             <button
               type="button"
-              className="text-foreground underline-offset-4 hover:underline"
+              className="min-h-6 text-foreground underline-offset-4 hover:underline max-md:min-h-8"
               aria-expanded={reviewingDups}
               onClick={() => setReviewingDups((v) => !v)}
             >
@@ -553,14 +667,24 @@ export default function Artists() {
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Input
-          className="min-w-[14rem] flex-1"
+          className="min-w-[14rem] flex-1 max-md:basis-full"
           type="search"
+          aria-label="Filter artists"
           placeholder="Filter artists..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        <Button
+          variant="outline"
+          className="md:hidden"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((v) => !v)}
+        >
+          <ListFilter aria-hidden /> Filters
+          {activeFilters > 0 && <span className="tabular-nums">({activeFilters})</span>}
+        </Button>
         <Select value={filter || "all"} onValueChange={(v) => setFilter(v === "all" ? "" : v)}>
-          <SelectTrigger className="w-auto"><SelectValue /></SelectTrigger>
+          <SelectTrigger className={cn("w-auto", tucked)} aria-label="Filter by following"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All</SelectItem>
             <SelectItem value="following">Following</SelectItem>
@@ -570,7 +694,7 @@ export default function Artists() {
           </SelectContent>
         </Select>
         <Select value={sort} onValueChange={setSort}>
-          <SelectTrigger className="w-auto"><SelectValue /></SelectTrigger>
+          <SelectTrigger className={cn("w-auto", tucked)} aria-label="Sort artists"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="name">Sort: Name</SelectItem>
             <SelectItem value="recent">Sort: Last checked</SelectItem>
@@ -579,6 +703,7 @@ export default function Artists() {
         <Button
           variant={onlyMissing ? "secondary" : "outline"}
           aria-pressed={onlyMissing}
+          className={tucked}
           onClick={() => setOnlyMissing((v) => !v)}
         >
           Has missing
@@ -591,7 +716,7 @@ export default function Artists() {
             one that goes looking for missing artist information online. */}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline">
+            <Button variant="outline" className={tucked}>
               <Settings2 aria-hidden /> Tools
             </Button>
           </DropdownMenuTrigger>
@@ -654,30 +779,40 @@ export default function Artists() {
         <Input
           autoFocus
           className="min-w-[18rem] flex-1"
+          aria-label="MusicBrainz link or ID"
           placeholder="Monitor an artist by MusicBrainz link or ID..."
           value={mbLink}
           onChange={(e) => setMbLink(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addByLink(); } }}
         />
         <Select value={mbState} onValueChange={(v) => setMbState(v as Subscription)}>
-          <SelectTrigger className="w-auto"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-auto" aria-label="Follow or notify"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="subscribed">Follow</SelectItem>
             <SelectItem value="notify">Follow + Notify</SelectItem>
           </SelectContent>
         </Select>
         <Button onClick={addByLink} disabled={mbBusy}>Add</Button>
-        <span className="text-muted-foreground">{mbResult}</span>
+        <span className="text-muted-foreground" role="status">{mbResult}</span>
       </div>
       )}
 
-      {/* A background job's progress: one quiet line, not a banner. */}
-      {progress && (
-        <p className="mb-3 flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <LuLoaderCircle aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />
-          <span className="truncate" title={progress}>{progress}</span>
-        </p>
-      )}
+      {/* A background job's progress: one quiet line, not a banner. The status
+          element stays put so that changes to it are announced. */}
+      <div role="status">
+        {progress && (
+          <p className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
+            {progress.state === "running" ? (
+              <LuLoaderCircle aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />
+            ) : progress.state === "done" ? (
+              <Check aria-hidden className="size-3.5 shrink-0" />
+            ) : (
+              <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
+            )}
+            <span className="min-w-0 truncate" title={progress.text}>{progress.text}</span>
+          </p>
+        )}
+      </div>
 
       <TableActionBar open={selCount > 0} count={selCount} onClear={() => setRowSelection({})}>
         <Button size="sm" variant="outline" onClick={() => bulkSubscription("subscribed")}>Follow</Button>
@@ -733,28 +868,30 @@ export default function Artists() {
         </DropdownMenu>
       </TableActionBar>
 
-      <DataTable
-        data={artists}
-        columns={columns}
-        getRowId={(a) => String(a.id)}
-        enableRowSelection
-        rowSelection={rowSelection}
-        onRowSelectionChange={setRowSelection}
-        loading={loading}
-        emptyText={onlyMissing ? "No followed artists are missing releases." : "No artists. Run a library scan from the toolbar."}
-        initialPageSize={50}
-        pageSizeOptions={PAGE_SIZES}
-        summary={(shown, total) => (total ? `Showing ${shown} of ${total} artists` : "")}
-        server={{
-          total: data?.total ?? 0,
-          pageIndex,
-          onPageIndexChange: setPageIndex,
-          pageSize,
-          onPageSizeChange: setPageSize,
-          sorting: colSorting,
-          onSortingChange: setColSorting,
-        }}
-      />
+      <PageState query={list} empty={null} isEmpty={() => false} errorTitle="Couldn't load your artists.">
+        <DataTable
+          data={artists}
+          columns={columns}
+          getRowId={(a) => String(a.id)}
+          enableRowSelection
+          rowSelection={rowSelection}
+          onRowSelectionChange={setRowSelection}
+          compactPhone
+          emptyText={onlyMissing ? "No followed artists are missing releases." : "No artists. Run a library scan from the toolbar."}
+          initialPageSize={50}
+          pageSizeOptions={PAGE_SIZES}
+          summary={(shown, total) => (total ? `Showing ${shown} of ${total} artists` : "")}
+          server={{
+            total: data?.total ?? 0,
+            pageIndex,
+            onPageIndexChange: setPageIndex,
+            pageSize,
+            onPageSizeChange: setPageSize,
+            sorting: colSorting,
+            onSortingChange: setColSorting,
+          }}
+        />
+      </PageState>
     </div>
   );
 }
@@ -826,12 +963,24 @@ function OwnedTotal({
   return <span className="text-muted-foreground">{owned}/{total}</span>;
 }
 
-// Column header for the owned/total columns, with the legend on hover/focus.
+// The legend for an owned/total column: a button, so that a tap opens it too
+// (tooltips otherwise stay shut on touch screens).
 function CountHeader({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Tooltip>
+    <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger asChild>
-        <span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4">{label}</span>
+        <button
+          type="button"
+          aria-label={`About the ${label} column`}
+          className="inline-flex size-6 shrink-0 cursor-help items-center justify-center rounded-sm align-middle outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8"
+          // Both default to closing the tooltip.
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={(e) => { e.preventDefault(); setOpen(true); }}
+          onBlur={() => setOpen(false)}
+        >
+          <Info aria-hidden className="size-3.5" />
+        </button>
       </TooltipTrigger>
       <TooltipContent>
         owned / released. Highlighted when some are missing; {"\u2014"} means not monitored or not synced yet.

@@ -257,7 +257,7 @@ export const api = {
       { name, state },
     ),
   addByLink: (link: string, state: Subscription) =>
-    postJSON<{ error?: string; name?: string; created?: boolean }>(
+    postJSON<{ error?: string; name?: string; created?: boolean; status?: "new" | "followed_again" | "already" }>(
       "/api/artists/add",
       { link, state },
     ),

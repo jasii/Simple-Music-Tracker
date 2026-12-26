@@ -5,10 +5,11 @@
 // The user picks which row survives (its follow state and settings stay) and
 // which name it ends up with. Merging deletes the other rows, so nothing
 // happens until the dialog's own button is pressed.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "../api";
+import { toastError } from "../lib/toastError";
 import type { Artist } from "../types";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
@@ -69,16 +70,26 @@ export function MergeSelectedDialog({ open, onOpenChange, ids, onMerged }: {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Each time it opens on a new selection, start from the best guess.
+  // Each time it opens on a new selection, start from the best guess. Only
+  // then: a background refresh must not undo what the user picked.
+  const selection = ids.join(",");
+  const chosenFor = useRef("");
   useEffect(() => {
-    if (!open || loading) return;
+    if (!open) {
+      chosenFor.current = "";
+      return;
+    }
+    if (loading || chosenFor.current === selection) return;
     const best = bestOf(rows);
-    setKeepId(best ? String(best.id) : "");
-    setName(best?.name ?? "");
-  }, [open, loading, rows]);
+    if (!best) return;
+    chosenFor.current = selection;
+    setKeepId(String(best.id));
+    setName(best.name);
+  }, [open, loading, selection, rows]);
 
   const kept = rows.find((a) => String(a.id) === keepId);
   const names = [...new Set(rows.map((a) => a.name))];
+  const merged = rows.filter((a) => a !== kept).map((a) => `“${a.name}”`).join(", ");
 
   function merge() {
     if (!kept) return;
@@ -92,7 +103,7 @@ export function MergeSelectedDialog({ open, onOpenChange, ids, onMerged }: {
         onOpenChange(false);
         onMerged(kept.id);
       })
-      .catch((e) => toast.error(e?.message ? `Merge failed: ${e.message}` : "Merge failed."))
+      .catch((e) => toastError(e, "Couldn't merge these artists"))
       .finally(() => setBusy(false));
   }
 
@@ -147,6 +158,11 @@ export function MergeSelectedDialog({ open, onOpenChange, ids, onMerged }: {
             {rows.length < ids.length && (
               <p className="mt-3 text-sm text-muted-foreground">
                 {ids.length - rows.length} of the selected artists couldn't be loaded and will be left alone.
+              </p>
+            )}
+            {kept && merged && (
+              <p className="mt-3 text-sm">
+                {merged} will be merged into “{kept.name}”. This cannot be undone.
               </p>
             )}
           </>

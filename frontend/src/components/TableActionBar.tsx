@@ -22,7 +22,12 @@ export function TableActionBar({
 }) {
   if (!open) return null;
   return createPortal(
-    <div className="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom)+var(--player-h,0px)+var(--tabbar-h,0px))] left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg border bg-popover px-3 py-2 shadow-lg">
+    // Centred with margins: from left-1/2 it could only be half the screen wide,
+    // which stacked the buttons on a phone.
+    <div
+      role="region"
+      aria-label="Selection actions"
+      className="fixed inset-x-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom)+var(--player-h,0px)+var(--tabbar-h,0px))] z-50 mx-auto w-fit rounded-lg border bg-popover px-3 py-2 shadow-lg">
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-medium whitespace-nowrap">{count} {label}</span>
         <Separator orientation="vertical" className="h-5" />

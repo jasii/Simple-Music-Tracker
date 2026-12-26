@@ -2,7 +2,7 @@
 // through the shadcn Table primitives. Pagination, sorting and row-selection
 // state are owned by the library; the pager below is driven entirely by the
 // TanStack table API (firstPage/previousPage/nextPage/lastPage + getCanPreviousPage etc.).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   LuChevronDown,
   LuChevronLeft,
@@ -36,6 +36,10 @@ declare module "@tanstack/react-table" {
     align?: "start" | "center" | "end";
     /** Hidden below md: the row shows it some other way on a phone. */
     phoneHidden?: boolean;
+    /** Classes for the column's cells. */
+    cellClass?: string;
+    /** A control beside the header, outside its sort button. */
+    help?: ReactNode;
   }
 }
 
@@ -76,6 +80,8 @@ export interface DataTableProps<T> {
   // Paged on the server: *data* is one page, and the page, page size and
   // column sort live with the caller, which fetches the page they describe.
   server?: ServerPaging;
+  /** Narrower cell padding below md, for a table that has to fit a phone. */
+  compactPhone?: boolean;
 }
 
 export interface ServerPaging {
@@ -106,6 +112,7 @@ export function DataTable<T>({
   emptyText = "Nothing to show.",
   prefetchUrl,
   server,
+  compactPhone,
 }: DataTableProps<T>) {
   const [localSorting, setSorting] = useState<SortingState>(initialSorting);
   const [localPagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: initialPageSize });
@@ -183,11 +190,16 @@ export function DataTable<T>({
     table.setPageIndex(0);
   }
 
+  const tableBox = useRef<HTMLDivElement>(null);
+  const overflows = useOverflows(tableBox);
+  const pad = compactPhone ? " max-md:px-1" : "";
+
   const colCount = table.getVisibleFlatColumns().length;
   const rows = table.getRowModel().rows;
 
   return (
     <>
+      <div ref={tableBox}>
       <Table>
         <TableHeader>
           {table.getHeaderGroups().map((hg) => (
@@ -212,7 +224,7 @@ export function DataTable<T>({
                   <TableHead
                     key={header.id}
                     style={meta?.width ? { width: meta.width } : undefined}
-                    className={(hi === 0 ? stickyFirst + " " : "") + alignCls(meta?.align) + phoneCls(meta?.phoneHidden)}
+                    className={(hi === 0 ? stickyFirst + " " : "") + alignCls(meta?.align) + phoneCls(meta?.phoneHidden) + pad}
                     aria-sort={
                       canSort
                         ? sortDir === "asc"
@@ -229,7 +241,7 @@ export function DataTable<T>({
                         onClick={header.column.getToggleSortingHandler()}
                         className={
                           innerCls +
-                          " cursor-pointer select-none rounded-sm font-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+                          " min-h-6 cursor-pointer select-none rounded-sm font-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
                         }
                       >
                         {inner}
@@ -237,6 +249,7 @@ export function DataTable<T>({
                     ) : (
                       <span className={innerCls}>{inner}</span>
                     )}
+                    {meta?.help}
                   </TableHead>
                 );
               })}
@@ -258,7 +271,7 @@ export function DataTable<T>({
                 {row.getVisibleCells().map((cell, ci) => {
                   const meta = cell.column.columnDef.meta;
                   return (
-                    <TableCell key={cell.id} className={(ci === 0 ? stickyFirst + " " : "") + alignCls(meta?.align) + phoneCls(meta?.phoneHidden)}>
+                    <TableCell key={cell.id} className={(ci === 0 ? stickyFirst + " " : "") + alignCls(meta?.align) + phoneCls(meta?.phoneHidden) + pad + " " + (meta?.cellClass ?? "")}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   );
@@ -268,7 +281,10 @@ export function DataTable<T>({
           )}
         </TableBody>
       </Table>
-      <p className="mt-1 text-xs text-muted-foreground md:hidden">Swipe sideways to see more columns.</p>
+      </div>
+      {overflows && !loading && (
+        <p className="mt-1 text-xs text-muted-foreground md:hidden">Swipe sideways to see more columns.</p>
+      )}
 
       {(summary || pageSizeOptions || pageCount > 1) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -335,4 +351,21 @@ export function DataTable<T>({
       )}
     </>
   );
+}
+
+// Whether the table is wider than the box it scrolls in.
+function useOverflows(box: RefObject<HTMLDivElement | null>): boolean {
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const scroller = box.current?.firstElementChild;
+    const table = scroller?.firstElementChild;
+    if (!scroller || !table || typeof ResizeObserver === "undefined") return;
+    const measure = () => setOverflows(scroller.scrollWidth > scroller.clientWidth + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    observer.observe(table);
+    measure();
+    return () => observer.disconnect();
+  }, [box]);
+  return overflows;
 }

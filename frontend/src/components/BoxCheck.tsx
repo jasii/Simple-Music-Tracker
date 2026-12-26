@@ -14,11 +14,14 @@ export function BoxCheck({
   disabled?: boolean;
 }) {
   return (
-    <Checkbox
-      checked={checked}
-      disabled={disabled}
-      aria-label={label}
-      onCheckedChange={(v) => onChange(v === true)}
-    />
+    // The box stays small; the label around it is what a finger or cursor hits.
+    <label className="inline-flex size-6 cursor-pointer items-center justify-center align-middle max-md:size-8 pointer-coarse:size-8">
+      <Checkbox
+        checked={checked}
+        disabled={disabled}
+        aria-label={label}
+        onCheckedChange={(v) => onChange(v === true)}
+      />
+    </label>
   );
 }
