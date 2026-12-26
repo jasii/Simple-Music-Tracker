@@ -55,7 +55,7 @@
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.52 0.21 27.325);
   --border: oklch(0.922 0 0);
-  --input: oklch(0.66 0 0);
+  --input: oklch(0.65 0 0);
   --ring: oklch(0.62 0.12 235);
   /* The one accent: the vinyl label's blue. Used for the logo, the current
      page, the unseen count, focus and selection -- never for big fills. */
@@ -92,6 +92,17 @@
   --brand-muted: oklch(0.78 0.11 230 / 16%);
   --warning: oklch(0.8 0.13 70);
   --success: oklch(0.78 0.13 155);
+}
+
+/* A text link on a line of its own: as tall as a control has to be (24px on
+   desktop, 32px on phones), whatever its text size. */
+@utility tap {
+  display: inline-block;
+  max-width: 100%;
+  padding-block: max(0px, calc((1.5rem - 1lh) / 2));
+  @media (width < 40rem) {
+    padding-block: max(0px, calc((2rem - 1lh) / 2));
+  }
 }
 
 @layer base {

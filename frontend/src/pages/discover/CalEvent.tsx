@@ -14,12 +14,12 @@ export function CalEvent({ r, hidden }: { r: DiscoverItem; hidden: Set<string> }
       {srcs.map((s) => (
         <span key={s.key} aria-hidden className={"size-2 shrink-0 rounded-full " + srcDot(s.key as string)} />
       ))}
-      <span className="min-w-0 truncate">
-        {r.artist && <ArtistLink name={r.artist} artistId={r.artist_id} className="hover:underline" />}
+      <span className="min-w-0">
+        {r.artist && <ArtistLink name={r.artist} artistId={r.artist_id} className="tap" />}
         {r.artist && r.album && " - "}
         {r.album &&
           (inApp ? (
-            <RouterLink to={inApp} className="hover:underline">{r.album}</RouterLink>
+            <RouterLink to={inApp} className="tap hover:underline">{r.album}</RouterLink>
           ) : (
             r.album
           ))}

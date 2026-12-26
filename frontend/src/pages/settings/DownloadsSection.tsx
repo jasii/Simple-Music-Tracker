@@ -55,15 +55,15 @@ function OrderedList({
             <li key={item} className="flex items-center gap-2">
               <span className="w-6 text-right text-sm text-muted-foreground">{i + 1}.</span>
               <span className="flex-1">{label(item)}</span>
-              <Button size="icon-xs" variant="ghost" aria-label={`Move ${label(item)} up`}
+              <Button size="icon-xs" variant="ghost" className="max-sm:size-8" aria-label={`Move ${label(item)} up`}
                       disabled={i === 0} onClick={() => move(i, -1)}>
                 <LuChevronUp />
               </Button>
-              <Button size="icon-xs" variant="ghost" aria-label={`Move ${label(item)} down`}
+              <Button size="icon-xs" variant="ghost" className="max-sm:size-8" aria-label={`Move ${label(item)} down`}
                       disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>
                 <LuChevronDown />
               </Button>
-              <Button size="xs" variant="ghost" className="text-muted-foreground"
+              <Button size="xs" variant="ghost" className="text-muted-foreground max-sm:h-8"
                       onClick={() => onChange(chosen.filter((x) => x !== item))}>
                 Remove
               </Button>

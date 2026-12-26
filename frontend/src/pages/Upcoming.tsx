@@ -271,15 +271,17 @@ function AgendaRow({
         {playButton("absolute right-1.5 bottom-1.5 shadow-sm max-sm:hidden")}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 font-semibold wrap-break-word">
-          <RouterLink to={albumHref(r)} className="hover:underline">{r.title}</RouterLink>
+        <p className="font-semibold wrap-break-word">
+          <RouterLink to={albumHref(r)} className="tap align-bottom hover:underline">
+            <span className="line-clamp-2">{r.title}</span>
+          </RouterLink>
         </p>
         <div className="wrap-break-word">
-          <RouterLink to={`/artist/${r.artist_id}`} className="hover:underline">{r.artist_name}</RouterLink>
+          <RouterLink to={`/artist/${r.artist_id}`} className="tap hover:underline">{r.artist_name}</RouterLink>
           {r.coArtists?.map((a) => (
             <span key={a.id}>
               {" × "}
-              <RouterLink to={`/artist/${a.id}`} className="hover:underline">{a.name}</RouterLink>
+              <RouterLink to={`/artist/${a.id}`} className="tap hover:underline">{a.name}</RouterLink>
             </span>
           ))}
         </div>
@@ -319,11 +321,11 @@ function CalEvent({ r }: { r: UpcomingRow }) {
         {artists.map((a, i) => (
           <span key={a.id}>
             {i > 0 && " × "}
-            <RouterLink to={`/artist/${a.id}`} className="hover:underline">{a.name}</RouterLink>
+            <RouterLink to={`/artist/${a.id}`} className="tap hover:underline">{a.name}</RouterLink>
           </span>
         ))}
         {" - "}
-        <RouterLink to={albumHref(r)} className="hover:underline">{r.title}</RouterLink>
+        <RouterLink to={albumHref(r)} className="tap hover:underline">{r.title}</RouterLink>
       </span>
       {/* Out and in the library: the same mark the agenda rows carry. */}
       {r.owned && (
@@ -365,7 +367,7 @@ export default function Upcoming() {
     queryKey: rangeFrom ? ["upcomingReleases", rangeFrom] : ["upcomingReleases"],
     queryFn: () =>
       (rangeFrom
-        ? api.upcomingRange(rangeFrom, isoDay(new Date(Date.now() + 366 * 86400000)))
+        ? api.upcomingFrom(rangeFrom)
         : api.upcomingReleases()
       ).then((d) => d.releases || []),
     meta: { quietErrors: true }, // PageState shows it

@@ -314,9 +314,9 @@ export const api = {
   // Every tracked upcoming release (no window) -- shared by Upcoming and Following.
   upcomingReleases: () =>
     getJSON<{ releases: UpcomingRelease[] }>("/api/upcoming/releases"),
-  upcomingRange: (from: string, to: string) =>
+  upcomingFrom: (from: string) =>
     getJSON<{ from: string; to: string; count: number; releases: UpcomingRelease[] }>(
-      `/api/upcoming/releases?from=${from}&to=${to}`,
+      `/api/upcoming/releases?from=${from}`,
     ),
 
   discoverReleases: (refresh?: string) =>

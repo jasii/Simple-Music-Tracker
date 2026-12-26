@@ -53,3 +53,12 @@ test("a failed load says so instead of saying there is nothing", async () => {
   expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
   expect(screen.queryByText(/No upcoming releases/)).toBeNull();
 });
+
+test("asks for no end date, which would leave out releases that only have a year", async () => {
+  renderWithProviders(<TooltipProvider><Upcoming /></TooltipProvider>);
+  await screen.findAllByText("Record 1");
+  const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url))
+    .filter((url) => url.startsWith("/api/upcoming/releases"));
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.filter((url) => url.includes("to="))).toEqual([]);
+});

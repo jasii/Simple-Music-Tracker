@@ -77,4 +77,5 @@ test("a failed load offers a retry instead of loading for ever", async () => {
 test("an address naming no album says so", () => {
   show("/album");
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Album not found");
+  expect(document.title).toBe("Album not found · Simple Music Tracker");
 });

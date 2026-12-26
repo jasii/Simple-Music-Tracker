@@ -1,6 +1,5 @@
 // Service worker: app-shell caching for offline use and faster loads.
-// API responses are always fetched fresh (network-first); static assets are
-// cache-first.
+// API calls never pass through it; static assets are cache-first.
 
 const CACHE = 'smt-v4';
 // The React SPA serves the same shell for every route, and its hashed assets
@@ -35,16 +34,10 @@ self.addEventListener('fetch', function (event) {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Never cache API calls -- the data must be current.
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(fetch(req).catch(function () {
-      return new Response('{"error":"offline"}', {
-        headers: { 'Content-Type': 'application/json' },
-        status: 503,
-      });
-    }));
-    return;
-  }
+  // API calls are left to the browser: the data must be current. Passing them
+  // through here kept calls of a page already left alive, and those could hold
+  // up the next page's first call for seconds.
+  if (url.pathname.startsWith('/api/')) return;
 
   // Sign-in, the calendar feed and cover art are never served from the
   // cache: art needs a signed-in session, and a cached copy would show it to

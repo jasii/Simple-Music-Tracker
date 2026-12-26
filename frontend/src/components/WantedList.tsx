@@ -132,9 +132,9 @@ function List({ items, autograb }: { items: WishlistItem[]; autograb: boolean })
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">
-                  {href ? <RouterLink to={href} className="hover:underline">{it.album}</RouterLink> : it.album}
+                  {href ? <RouterLink to={href} className="tap truncate align-bottom hover:underline">{it.album}</RouterLink> : it.album}
                 </p>
-                <ArtistLink name={it.artist} />
+                <ArtistLink name={it.artist} className="tap" />
                 <p className="text-sm text-muted-foreground">
                   {formatDate(it.release_date)}
                   {countdown ? ` · ${countdown}` : ""}

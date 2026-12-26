@@ -43,6 +43,7 @@ export function PrewarmButton() {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          aria-label="Pre-loading audio"
           align="end"
           sideOffset={6}
           collisionPadding={12}

@@ -206,7 +206,8 @@ export function DataTable<T>({
 
   return (
     <>
-      <div ref={tableBox}>
+      {/* isolate: the sticky first column must stay under the app's header. */}
+      <div ref={tableBox} className="isolate">
       <Table>
         <TableHeader>
           {table.getHeaderGroups().map((hg) => (

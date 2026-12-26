@@ -165,7 +165,7 @@ function JobRow({ job }: { job: DownloadJob }) {
             </Button>
           )}
           {!active && (
-            <Button size="xs" variant="ghost" onClick={dismiss}>
+            <Button size="xs" variant="ghost" className="max-sm:h-8" onClick={dismiss}>
               Dismiss
             </Button>
           )}

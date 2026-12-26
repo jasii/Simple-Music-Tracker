@@ -6,7 +6,7 @@ colors:
   foreground-light: "oklch(0.145 0 0)"
   muted-foreground-light: "oklch(0.50 0 0)"
   border-light: "oklch(0.922 0 0)"
-  input-light: "oklch(0.66 0 0)"
+  input-light: "oklch(0.65 0 0)"
   brand-light: "oklch(0.51 0.14 240)"
   warning-light: "oklch(0.53 0.13 60)"
   success-light: "oklch(0.5 0.12 155)"

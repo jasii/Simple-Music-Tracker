@@ -591,7 +591,7 @@ function ArtistView({ id, artist }: { id: number; artist: ArtistDetailT }) {
               resolve={{ artist: artist.name, title: it.title, mbid: it.mbid }}
             />
             <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-              <RouterLink to={albumHref(it)} className="inline-flex min-h-6 items-center break-words hover:underline max-sm:min-h-8">{it.title}</RouterLink>
+              <RouterLink to={albumHref(it)} className="inline-flex min-h-6 items-center break-words hover:underline max-sm:min-h-8 max-md:wrap-anywhere">{it.title}</RouterLink>
               {it.not_interested && (
                 <Badge variant="outline" className="whitespace-nowrap text-muted-foreground">
                   Not interested

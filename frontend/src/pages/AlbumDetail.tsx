@@ -47,11 +47,13 @@ function fmtDuration(sec?: number | null): string {
 export default function AlbumDetail() {
   const [params] = useSearchParams();
   const named = !!params.get("artist")?.trim() && !!params.get("title")?.trim();
-  if (!named) {
-    return <NotFound title="Album not found" message="This address doesn't name an album."
-      backTo="/upcoming" backLabel="Go to Upcoming" />;
-  }
-  return <Album />;
+  return named ? <Album /> : <Unnamed />;
+}
+
+function Unnamed() {
+  usePageTitle("Album not found");
+  return <NotFound title="Album not found" message="This address doesn't name an album."
+    backTo="/upcoming" backLabel="Go to Upcoming" />;
 }
 
 function Album() {

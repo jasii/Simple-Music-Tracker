@@ -790,13 +790,13 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
         >
           <div className="mx-auto flex max-w-[60rem] flex-wrap items-center gap-x-3 gap-y-1">
             <div className="min-w-[8rem] flex-1">
-              <p className={cn("truncate text-sm font-medium", trackHref(current) && "max-sm:-my-1.5")}>
+              <p className="truncate text-sm font-medium">
                 {trackHref(current) ? (
                   <a
                     href={trackHref(current)!}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-block max-w-full truncate align-bottom hover:underline max-sm:py-1.5"
+                    className="tap truncate align-bottom hover:underline"
                   >
                     {current.title}
                   </a>
@@ -804,22 +804,22 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
                   current.title
                 )}
               </p>
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="flex min-w-0 text-xs text-muted-foreground">
                 {/* The artist and the album stay inside the app; the track
                     title is the one link that leaves it. */}
                 {current.artist && (
-                  <ArtistLink name={current.artist} artistId={current.artistId} />
+                  <ArtistLink name={current.artist} artistId={current.artistId} className="tap max-w-1/2 shrink-0 truncate" />
                 )}
-                {current.artist && current.album ? " - " : ""}
+                {current.artist && current.album && <span className="tap shrink-0 whitespace-pre"> - </span>}
                 {current.album && current.artist ? (
                   <RouterLink
                     to={albumHref(current.artist, current.album)}
-                    className="hover:underline"
+                    className="tap min-w-0 truncate hover:underline"
                   >
                     {current.album}
                   </RouterLink>
                 ) : (
-                  current.album
+                  <span className="truncate">{current.album}</span>
                 )}
               </p>
               {(() => {

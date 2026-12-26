@@ -394,10 +394,10 @@ function GapRow({
       <AlbumArt src={r.image_url} boxSize="64px" rounded="md" />
       <div className="min-w-0 flex-1">
         <p className="font-semibold">
-          <RouterLink to={albumHref(r)} className="hover:underline">{r.title}</RouterLink>
+          <RouterLink to={albumHref(r)} className="tap hover:underline">{r.title}</RouterLink>
         </p>
         <p className="text-sm text-muted-foreground">
-          <RouterLink to={`/artist/${r.artist_id}`} className="hover:underline">{r.artist}</RouterLink>
+          <RouterLink to={`/artist/${r.artist_id}`} className="tap hover:underline">{r.artist}</RouterLink>
           {r.year ? ` · ${r.year}` : ""}
           {` · ${TYPE_NAMES[r.type] ?? r.type}`}
           {r.owned_format ? ` · you have ${r.owned_format}` : ""}

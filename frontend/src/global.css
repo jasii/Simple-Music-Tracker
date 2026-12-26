@@ -175,9 +175,13 @@ input[type="file"] {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
 /* Title links are inline text: padding grows the hit area (24px on desktop,
    32px on phones) without moving anything. */
-:where(#content) a:where(.hover\:underline) {
+:where(#content) a:where(.hover\:underline:not(.tap)) {
   padding-block: 3px;
 }
 @media (max-width: 639px) {
@@ -194,14 +198,14 @@ input[type="file"] {
   label:has([role="switch"], [role="checkbox"]),
   [role="switch"] + label,
   input[type="file"],
-  :where(#content) button:where(.hover\:underline) {
+  :where(#content) button:where(.hover\:underline:not(.tap)) {
     min-height: 2rem;
   }
   [data-slot="combobox-chip-input"] {
     min-height: 2rem;
     margin-block: -0.25rem;
   }
-  :where(#content) a:where(.hover\:underline) {
+  :where(#content) a:where(.hover\:underline:not(.tap)) {
     padding-block: 7px;
   }
   /* 40px strip so each tab is at least 32px high. */

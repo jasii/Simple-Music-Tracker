@@ -57,7 +57,7 @@ export function PastWeeksChoices({ value, onChange, max, id }: PastWeeksProps) {
             placeholder="0"
             onKeyDown={(e) => e.stopPropagation()}
             onChange={(e) => onChange(Math.max(0, Math.min(cap, Math.floor(Number(e.target.value) || 0))))}
-            className="h-7 w-14 rounded-md border bg-transparent px-1.5 text-center tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
+            className="h-7 w-14 rounded-md border border-input bg-transparent max-sm:h-8 px-1.5 text-center tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
           />
         </div>
     </>

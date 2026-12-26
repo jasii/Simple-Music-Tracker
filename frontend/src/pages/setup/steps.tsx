@@ -99,7 +99,7 @@ function Restore({ onRestored }: { onRestored: (summary: string) => void }) {
 
   return (
     <details className="mb-4 rounded-md border px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-medium">Moving from another install? Restore a backup instead</summary>
+      <summary className="cursor-pointer py-0.5 font-medium max-sm:py-1.5">Moving from another install? Restore a backup instead</summary>
       <p className="mt-2 text-muted-foreground">
         A backup from Settings &gt; System brings its artists, lists, artwork and settings. It doesn't carry the
         other install's login.
@@ -183,7 +183,7 @@ function Extras(props: StepProps) {
       <SettingsGate form={form}>
         {lists.map(([kind, title, note]) => (
           <details key={kind} className="mb-3 rounded-md border px-3 py-2">
-            <summary className="cursor-pointer">
+            <summary className="cursor-pointer max-sm:py-1">
               <span className="font-medium">{title}</span>
               <span className="ml-2 text-sm text-muted-foreground">{note}</span>
             </summary>
