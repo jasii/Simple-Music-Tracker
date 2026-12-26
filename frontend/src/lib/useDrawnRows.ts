@@ -5,18 +5,19 @@ import { useEffect, useRef, useState } from "react";
 // (on a phone, seconds). It draws this many, then more as you near the end.
 const PAGE_ROWS = 30;
 
-// Remembered across visits, so coming back to the page (and its scroll
+// Remembered across visits, so coming back to a page (and its scroll
 // position) finds as many rows drawn as when you left.
-let drawnRows = PAGE_ROWS;
+const drawnRows = new Map<string, number>();
 
 /**
  * How many of a long list to draw: *PAGE_ROWS* at first, another batch each
  * time the returned sentinel comes within a couple of screens of view. *reset*
  * starts over (a new filter or sort); *need* is a row index that must be drawn
- * (the one playing, as the player walks down the list).
+ * (the one playing, as the player walks down the list). *list* names which
+ * list's count is remembered.
  */
-export function useDrawnRows(total: number, reset: unknown, need: number) {
-  const [count, setCount] = useState(drawnRows);
+export function useDrawnRows(total: number, reset: unknown, need: number, list = "discover") {
+  const [count, setCount] = useState(() => drawnRows.get(list) ?? PAGE_ROWS);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -29,8 +30,8 @@ export function useDrawnRows(total: number, reset: unknown, need: number) {
     if (need >= count) setCount(need + PAGE_ROWS);
   }, [need, count]);
   useEffect(() => {
-    drawnRows = count;
-  }, [count]);
+    drawnRows.set(list, count);
+  }, [list, count]);
   const sentinel = useRef<HTMLDivElement>(null);
   const more = count < total;
   useEffect(() => {

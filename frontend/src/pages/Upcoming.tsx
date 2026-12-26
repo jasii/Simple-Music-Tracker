@@ -7,15 +7,19 @@ import type { UpcomingRelease } from "../types";
 import { mergeShared, type UpcomingRow } from "../lib/upcoming";
 import { isoDay, weekStart } from "../lib/weeks";
 import { useNav } from "../nav";
-import { PAST_ALL, PastWeeks } from "../components/PastWeeks";
+import { PAST_ALL, PastWeeks, PastWeeksChoices } from "../components/PastWeeks";
+import { PageState } from "../components/PageState";
 import { Agenda, Calendar, ViewToggle } from "../components/RelView";
 import { usePreviewPlayer } from "../components/PreviewPlayer";
-import { ReleaseIcons, timeAgo } from "../lib/format";
+import { ReleaseIcons, timeAgo, useReleaseLinks } from "../lib/format";
+import { releaseDate } from "../lib/dates";
+import { useDrawnRows } from "../lib/useDrawnRows";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -24,10 +28,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { LuCheck, LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuPause, LuPlay, LuRadio } from "react-icons/lu";
+import { LuCheck, LuCircleAlert, LuCircleCheck, LuEllipsis, LuListFilter, LuListMusic, LuLoaderCircle, LuPause, LuPlay, LuRadio } from "react-icons/lu";
 import { toast } from "sonner";
-import { Label } from "../components/ui/label";
-import { Switch } from "../components/ui/switch";
 import { useRowPlayer, type PlayRow, type Starting } from "../lib/listPlay";
 import { continueOn, setContinueOn } from "../lib/playPrefs";
 import { toastError } from "../lib/toastError";
@@ -41,7 +43,8 @@ const TYPES = [
 function albumHref(r: UpcomingRelease): string {
   const qs = new URLSearchParams({ artist: r.artist_name, title: r.title, from: "upcoming" });
   if (r.mbid) qs.set("mbid", r.mbid);
-  if (r.normalized_date) qs.set("date", r.normalized_date);
+  const date = releaseDate(r);
+  if (date) qs.set("date", date);
   if (r.image_url) qs.set("img", r.image_url);
   return "/album?" + qs.toString();
 }
@@ -114,7 +117,7 @@ function HypeButtons() {
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div role="group" aria-label="Play previews of upcoming releases" className="flex items-center gap-2">
       {/* The button opens its own settings rather than guessing: how many
           songs each artist gets, and how far ahead to look. */}
       <DropdownMenu modal={false}>
@@ -197,8 +200,33 @@ function toPlayRow(r: UpcomingRelease): PlayRow {
     mbid: r.mbid,
     artistId: r.artist_id,
     image: r.image_url,
-    date: r.normalized_date,
+    date: releaseDate(r),
   };
+}
+
+// The service links on a phone, where there is no room for the row of icons.
+function RowMenu({ r }: { r: UpcomingRow }) {
+  const links = useReleaseLinks(r.artist_name, r.title, r.mbid);
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon-sm" variant="ghost" aria-label={`More for ${r.title}`} className="sm:hidden">
+          <LuEllipsis aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel>Open on</DropdownMenuLabel>
+        {links.map((l) => (
+          <DropdownMenuItem key={l.key} asChild>
+            <a href={l.href} target="_blank" rel="noopener noreferrer">
+              {l.icon}
+              {l.label}
+            </a>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function AgendaRow({
@@ -215,33 +243,38 @@ function AgendaRow({
   playing: boolean;
 }) {
   const playLabel = active && playing ? "Pause" : active ? "Resume" : "Play this release";
+  // Drawn twice, one of them hidden: on the cover from sm up, beside the menu
+  // on a phone. Not out yet, usually: it plays the artist's top tracks then.
+  const playButton = (className: string) => (
+    <Button
+      size="icon-sm"
+      variant={active ? "default" : "secondary"}
+      aria-label={`${playLabel}: ${r.title}`}
+      title={playLabel}
+      disabled={!!starting}
+      onClick={onPlay}
+      className={"rounded-full " + className}
+    >
+      {starting ? <LuLoaderCircle className="animate-spin" /> : active && playing ? <LuPause /> : <LuPlay />}
+    </Button>
+  );
   return (
     <div
+      data-row="release"
       className={
         "-mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
         (active ? " bg-primary/10 ring-1 ring-primary/40" : "")
       }
     >
-      <div className="relative flex-none">
-        <AlbumArt src={r.image_url} boxSize="150px" rounded="md" />
-        {/* Not out yet, usually: this plays the artist's top tracks then. */}
-        <Button
-          size="icon-sm"
-          variant={active ? "default" : "secondary"}
-          aria-label={playLabel}
-          title={playLabel}
-          disabled={!!starting}
-          onClick={onPlay}
-          className="absolute right-1.5 bottom-1.5 rounded-full shadow-md"
-        >
-          {starting ? <LuLoaderCircle className="animate-spin" /> : active && playing ? <LuPause /> : <LuPlay />}
-        </Button>
+      <div className="relative flex-none [--art:--spacing(18)] sm:[--art:150px]">
+        <AlbumArt src={r.image_url} boxSize="var(--art)" rounded="md" />
+        {playButton("absolute right-1.5 bottom-1.5 shadow-sm max-sm:hidden")}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">
+        <p className="line-clamp-2 font-semibold wrap-break-word">
           <RouterLink to={albumHref(r)} className="hover:underline">{r.title}</RouterLink>
         </p>
-        <div>
+        <div className="wrap-break-word">
           <RouterLink to={`/artist/${r.artist_id}`} className="hover:underline">{r.artist_name}</RouterLink>
           {r.coArtists?.map((a) => (
             <span key={a.id}>
@@ -265,7 +298,11 @@ function AgendaRow({
           )}
         </div>
       </div>
-      <div className="flex-none self-start">
+      <div className="flex flex-none items-center gap-1 sm:hidden">
+        {playButton("")}
+        <RowMenu r={r} />
+      </div>
+      <div className="flex-none self-start max-sm:hidden">
         <ReleaseIcons artist={r.artist_name} album={r.title} mbid={r.mbid} />
       </div>
     </div>
@@ -323,7 +360,7 @@ export default function Upcoming() {
   // The calendar reaches back as far as History (Settings > Discovery) keeps,
   // so earlier months can be browsed; the list uses the past-weeks choice.
   const rangeFrom = view === "calendar" ? "history" : from;
-  const { data: items } = useQuery({
+  const query = useQuery({
     // The plain key is the one the nav prefetches; a past range is its own.
     queryKey: rangeFrom ? ["upcomingReleases", rangeFrom] : ["upcomingReleases"],
     queryFn: () =>
@@ -331,7 +368,9 @@ export default function Upcoming() {
         ? api.upcomingRange(rangeFrom, isoDay(new Date(Date.now() + 366 * 86400000)))
         : api.upcomingReleases()
       ).then((d) => d.releases || []),
+    meta: { quietErrors: true }, // PageState shows it
   });
+  const items = query.data;
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(() => {
     try {
       return new Set(JSON.parse(localStorage.getItem("upcomingHiddenTypes") || "[]"));
@@ -376,13 +415,25 @@ export default function Upcoming() {
   const rowPlayer = useRowPlayer();
   const playRows = useMemo(() => visible.map(toPlayRow), [visible]);
   const [continueNext, setContinueNext] = useState<boolean>(continueOn);
+  // Draw the list a batch at a time (see useDrawnRows), always as far as the
+  // row that is playing.
+  const playingAt = rowPlayer.activeKey ? playRows.findIndex((r) => r.key === rowPlayer.activeKey) : -1;
+  const drawn = useDrawnRows(
+    visible.length,
+    `${[...hiddenTypes].join(",")}|${withSecondary}|${pastWeeks}`,
+    playingAt,
+    "upcoming",
+  );
+  const activeFilters =
+    TYPES.filter((t) => hiddenTypes.has(t.value)).length + (withSecondary ? 1 : 0) + (pastWeeks ? 1 : 0);
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Upcoming Releases</h1>
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <div className="flex flex-wrap gap-2">
+        {/* One row on a phone: view, Filters, playback and play. */}
+        <div className="flex flex-wrap items-center gap-1.5 text-sm sm:gap-3">
+          <div className="flex flex-wrap gap-2 max-sm:hidden">
             {TYPES.map((t) => {
               const on = !hiddenTypes.has(t.value);
               return (
@@ -390,6 +441,7 @@ export default function Upcoming() {
                   key={t.value}
                   size="sm"
                   variant={on ? "secondary" : "outline"}
+                  aria-pressed={on}
                   onClick={() => toggleType(t.value, !on)}
                 >
                   {t.label}
@@ -406,19 +458,67 @@ export default function Upcoming() {
               Live &amp; comps
             </Button>
           </div>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" className="sm:hidden">
+                <LuListFilter aria-hidden />
+                Filters
+                {activeFilters > 0 && (
+                  <span className="rounded-full bg-primary px-1.5 text-xs tabular-nums text-primary-foreground">
+                    {activeFilters}
+                  </span>
+                )}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-64">
+              <DropdownMenuLabel>Release types</DropdownMenuLabel>
+              {TYPES.map((t) => (
+                <DropdownMenuCheckboxItem
+                  key={t.value}
+                  checked={!hiddenTypes.has(t.value)}
+                  onCheckedChange={(on) => toggleType(t.value, !!on)}
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  {t.label}
+                </DropdownMenuCheckboxItem>
+              ))}
+              <DropdownMenuCheckboxItem
+                checked={withSecondary}
+                onCheckedChange={toggleSecondary}
+                onSelect={(e) => e.preventDefault()}
+              >
+                Live &amp; comps
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuSeparator />
+              <PastWeeksChoices value={pastWeeks} onChange={changePastWeeks} id="upcoming-past-n-phone" />
+            </DropdownMenuContent>
+          </DropdownMenu>
           <HypeButtons />
           {view === "agenda" && (
-            <div className="flex items-center gap-2">
-              <Switch
-                id="upcoming-continue"
-                checked={continueNext}
-                onCheckedChange={(v) => { setContinueNext(v); setContinueOn(v); }}
-              />
-              <Label htmlFor="upcoming-continue">Continue to next artist</Label>
-            </div>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline" aria-label="Playback">
+                  <LuListMusic aria-hidden />
+                  <span className="hidden sm:inline">Playback</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-64">
+                <DropdownMenuCheckboxItem
+                  checked={continueNext}
+                  onCheckedChange={(v) => { setContinueNext(!!v); setContinueOn(!!v); }}
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  Continue to next artist
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
-          <PastWeeks value={pastWeeks} onChange={changePastWeeks} id="upcoming-past-n" />
-          <ViewToggle view={view} onChange={changeView} />
+          <div className="max-sm:hidden">
+            <PastWeeks value={pastWeeks} onChange={changePastWeeks} id="upcoming-past-n" />
+          </div>
+          <div className="max-sm:order-first">
+            <ViewToggle view={view} onChange={changeView} />
+          </div>
         </div>
       </div>
       {!nav.hide_page_descriptions && (
@@ -428,29 +528,38 @@ export default function Upcoming() {
       {/* Its own spacing: with page descriptions hidden there's no paragraph
           above to hold the view off the toolbar. */}
       <div className="mt-4">
-      {!items ? (
-        <p className="text-muted-foreground">Loading...</p>
-      ) : view === "calendar" ? (
-        <Calendar items={visible} itemDots={() => ["bg-brand"]} renderEvent={(r, k) => <CalEvent key={k} r={r} />} />
-      ) : (
-        <Agenda
-          items={visible}
-          renderItem={(r, k) => {
-            const row = toPlayRow(r);
-            return (
-              <AgendaRow
-                key={k}
-                r={r}
-                onPlay={() => rowPlayer.play(row, playRows)}
-                starting={rowPlayer.starting?.key === row.key ? rowPlayer.starting : null}
-                active={rowPlayer.activeKey === row.key}
-                playing={rowPlayer.activeKey === row.key && rowPlayer.playing}
-              />
-            );
-          }}
-          emptyMsg="No upcoming releases from artists you follow."
-        />
-      )}
+      <PageState
+        query={query}
+        errorTitle="Couldn't load upcoming releases."
+        // The calendar is worth showing with nothing on it.
+        isEmpty={(data) => view === "agenda" && data.length === 0}
+        empty={<p className="text-muted-foreground">No upcoming releases from artists you follow.</p>}
+      >
+        {view === "calendar" ? (
+          <Calendar items={visible} itemDots={() => ["bg-brand"]} renderEvent={(r, k) => <CalEvent key={k} r={r} />} />
+        ) : (
+          <>
+            <Agenda
+              items={visible.slice(0, drawn.count)}
+              renderItem={(r) => {
+                const row = toPlayRow(r);
+                return (
+                  <AgendaRow
+                    key={r.id}
+                    r={r}
+                    onPlay={() => rowPlayer.play(row, playRows)}
+                    starting={rowPlayer.starting?.key === row.key ? rowPlayer.starting : null}
+                    active={rowPlayer.activeKey === row.key}
+                    playing={rowPlayer.activeKey === row.key && rowPlayer.playing}
+                  />
+                );
+              }}
+              emptyMsg="No upcoming releases from artists you follow."
+            />
+            {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
+          </>
+        )}
+      </PageState>
       </div>
     </div>
   );

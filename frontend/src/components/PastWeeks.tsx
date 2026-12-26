@@ -17,31 +17,20 @@ import {
 export const PAST_ALL = -1;
 const CHOICES = [1, 2, 4, 8];
 
-export function PastWeeks({
-  value,
-  onChange,
-  max,
-  id,
-}: {
+interface PastWeeksProps {
   value: number;
   onChange: (weeks: number) => void;
   /** The most weeks there are to show (what History keeps), when known. */
   max?: number | null;
   /** For the number field's label. */
   id: string;
-}) {
+}
+
+/** The choices on their own, for a menu that holds more than these. */
+export function PastWeeksChoices({ value, onChange, max, id }: PastWeeksProps) {
   const cap = max ?? 52;
-  const label = value === PAST_ALL ? "All past weeks" : value ? `Past ${value} wk` : "Past weeks";
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="sm" variant={value ? "secondary" : "outline"} aria-label="Past weeks">
-          <LuHistory />
-          {/* Icon only on a phone, so the toolbar stays compact. */}
-          <span className="hidden sm:inline">{label}</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+    <>
         <DropdownMenuLabel>Show releases from</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={String(value)} onValueChange={(v) => onChange(Number(v))}>
           <DropdownMenuRadioItem value="0">This week on</DropdownMenuRadioItem>
@@ -71,6 +60,28 @@ export function PastWeeks({
             className="h-7 w-14 rounded-md border bg-transparent px-1.5 text-center tabular-nums [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
           />
         </div>
+    </>
+  );
+}
+
+export function PastWeeks({
+  value,
+  onChange,
+  max,
+  id,
+}: PastWeeksProps) {
+  const label = value === PAST_ALL ? "All past weeks" : value ? `Past ${value} wk` : "Past weeks";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant={value ? "secondary" : "outline"} aria-label="Past weeks">
+          <LuHistory />
+          {/* Icon only on a phone, so the toolbar stays compact. */}
+          <span className="hidden sm:inline">{label}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <PastWeeksChoices value={value} onChange={onChange} max={max} id={id} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

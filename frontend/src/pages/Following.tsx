@@ -8,6 +8,7 @@ import { useNav } from "../nav";
 import { AlbumArt } from "../components/AlbumArt";
 import { DataTable, type PageSizeOption } from "../components/DataTable";
 import { formatDate, relativeDays } from "../lib/format";
+import { datePrecision, releaseDate } from "../lib/dates";
 import type { Artist, UpcomingRelease } from "../types";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -30,7 +31,8 @@ const col = createColumnHelper<FollowRow>();
 function albumHref(r: UpcomingRelease): string {
   const qs = new URLSearchParams({ artist: r.artist_name, title: r.title, from: "following" });
   if (r.mbid) qs.set("mbid", r.mbid);
-  if (r.normalized_date) qs.set("date", r.normalized_date);
+  const date = releaseDate(r);
+  if (date) qs.set("date", date);
   if (r.image_url) qs.set("img", r.image_url);
   return "/album?" + qs.toString();
 }
@@ -105,8 +107,8 @@ export default function Following() {
                   <>
                     <RouterLink to={albumHref(a.next)} className="text-foreground hover:underline">{a.next.title}</RouterLink>
                     {" · "}
-                    {formatDate(a.next.normalized_date)}
-                    {a.next.days_until != null ? ` · ${relativeDays(a.next.days_until)}` : ""}
+                    {formatDate(releaseDate(a.next))}
+                    {datePrecision(a.next) === "day" && a.next.days_until != null ? ` · ${relativeDays(a.next.days_until)}` : ""}
                   </>
                 ) : (
                   "No upcoming release"
@@ -144,8 +146,8 @@ export default function Following() {
         if (!r) return <span className="text-muted-foreground" aria-label="None">{"\u2014"}</span>;
         return (
           <div className="whitespace-nowrap">
-            <div>{formatDate(r.normalized_date)}</div>
-            <div className="text-sm text-muted-foreground">{relativeDays(r.days_until)}</div>
+            <div>{formatDate(releaseDate(r))}</div>
+            {datePrecision(r) === "day" && <div className="text-sm text-muted-foreground">{relativeDays(r.days_until)}</div>}
           </div>
         );
       },

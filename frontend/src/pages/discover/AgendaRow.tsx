@@ -13,6 +13,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { formatDate, relativeDays, useReleaseLinks } from "../../lib/format";
+import { releaseDate, datePrecision } from "../../lib/dates";
 import { GENRES_SHOWN, albumHref, genreKey, genreLabel, itemSources, scoreClass, srcDot } from "../../lib/discover";
 import { queuedSimilarInfo } from "./SimilarArtists";
 import { useSeen } from "./hooks";
@@ -199,8 +200,8 @@ export function AgendaRow({
         </div>
         {showDate && (
           <p className="text-sm text-muted-foreground">
-            {formatDate(r.normalized_date)}
-            {r.normalized_date
+            {formatDate(releaseDate(r))}
+            {r.normalized_date && datePrecision(r) === "day"
               ? ` · ${relativeDays(Math.round((new Date(r.normalized_date + "T00:00:00").getTime() - new Date().setHours(0, 0, 0, 0)) / 86400000))}`
               : ""}
           </p>

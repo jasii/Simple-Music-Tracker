@@ -7,6 +7,14 @@ import type { SearchLink } from "../types";
 
 export function formatDate(iso?: string | null): string {
   if (!iso) return "date TBA";
+  // Only the year, or only the month, is known.
+  const partial = /^(\d{4})(?:-(\d{1,2}))?$/.exec(iso);
+  if (partial) {
+    const [, year, month] = partial;
+    if (!month) return year!;
+    return new Date(Number(year), Number(month) - 1, 1)
+      .toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  }
   const d = new Date(iso + "T00:00:00");
   if (isNaN(d.getTime())) return iso;
   return d.toLocaleDateString(undefined, {
@@ -164,23 +172,24 @@ export function ReleaseIcons({
   // Quiet until hovered: these are a footnote on the page, not its subject.
   const iconCls = "grayscale opacity-45 transition hover:grayscale-0 hover:opacity-100";
   const searches = useSearchLinks();
+  const linkCls = "inline-flex size-6 items-center justify-center";
   return (
     <div className="mt-1 flex gap-3">
-      <a href={`https://www.last.fm/music/${a}/${al}`} target="_blank" rel="noopener noreferrer"
+      <a href={`https://www.last.fm/music/${a}/${al}`} className={linkCls} target="_blank" rel="noopener noreferrer"
          title="Last.fm" aria-label="Open on Last.fm">
         <ServiceIcon name="last-fm" size={22} className={iconCls} />
       </a>
-      <a href={mbHref} target="_blank" rel="noopener noreferrer" title="MusicBrainz" aria-label="Open on MusicBrainz">
+      <a href={mbHref} className={linkCls} target="_blank" rel="noopener noreferrer" title="MusicBrainz" aria-label="Open on MusicBrainz">
         <ServiceIcon name="musicbrainz" size={22} className={iconCls} />
       </a>
-      <a href={ytHref} target="_blank" rel="noopener noreferrer" title="YouTube Music" aria-label="Open on YouTube Music">
+      <a href={ytHref} className={linkCls} target="_blank" rel="noopener noreferrer" title="YouTube Music" aria-label="Open on YouTube Music">
         <ServiceIcon name="youtube" size={22} className={iconCls} />
       </a>
       {searches.map((link, i) => (
         <a
           key={i}
           href={searchUrl(link.url, artist || "", album || "")}
-          target="_blank"
+          className={linkCls} target="_blank"
           rel="noopener noreferrer"
           title={`Search ${link.name}`} aria-label={`Search ${link.name}`}
         >
