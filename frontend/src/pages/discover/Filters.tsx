@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { LuListFilter, LuListMusic } from "react-icons/lu";
+import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { LuListFilter, LuListMusic, LuX } from "react-icons/lu";
 import type { DiscoverItem, DiscoverSourceStatus } from "../../types";
 import { ViewToggle } from "../../components/RelView";
 import { Button } from "../../components/ui/button";
@@ -20,6 +21,22 @@ import { PastWeeks } from "../../components/PastWeeks";
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxValue, useComboboxAnchor } from "../../components/ui/combobox";
 
 // The toolbar above the New Releases list, and its genre pickers.
+
+// A chosen genre, with a remove button that says what it removes.
+export function GenreChip({ label }: { label: string }) {
+  return (
+    <ComboboxChip showRemove={false} className="pr-0 capitalize pointer-coarse:h-8">
+      {label}
+      <ComboboxPrimitive.ChipRemove
+        render={<Button variant="ghost" size="icon-xs" />}
+        className="-ml-1 opacity-50 hover:opacity-100 pointer-coarse:size-8"
+        aria-label={`Remove ${label}`}
+      >
+        <LuX aria-hidden />
+      </ComboboxPrimitive.ChipRemove>
+    </ComboboxChip>
+  );
+}
 
 // A multi-select of genre names, most common first, with how many rows carry each.
 export function GenrePicker({
@@ -46,9 +63,9 @@ export function GenrePicker({
           {(values: string[]) => (
             <>
               {values.map((v) => (
-                <ComboboxChip key={v} className="capitalize">{v}</ComboboxChip>
+                <GenreChip key={v} label={v} />
               ))}
-              <ComboboxChipsInput placeholder={values.length ? "" : placeholder} />
+              <ComboboxChipsInput aria-label={placeholder} placeholder={values.length ? "" : placeholder} />
             </>
           )}
         </ComboboxValue>
@@ -119,32 +136,41 @@ export function DiscoverToolbar({
     configuredSources.filter((s) => hidden.has(s.key as string)).length;
 
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2 text-sm sm:justify-end">
+    <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
       {/* Genre pickers share one full-width row on a phone, so the
           toolbar is two rows there instead of three staggered ones. */}
-      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto [&>*]:min-w-0">
-      <GenrePicker
-        anchor={genreAnchor}
-        options={genreLabels}
-        counts={genreCount}
-        value={genres}
-        onChange={changeGenres}
-        placeholder="Genres"
-      />
-      <GenrePicker
-        anchor={hideGenreAnchor}
-        options={genreLabels}
-        counts={genreCount}
-        value={hideGenres}
-        onChange={changeHideGenres}
-        placeholder="Hide genres"
-      />
+      <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:flex [&>*]:min-w-0">
+          <GenrePicker
+            anchor={genreAnchor}
+            options={genreLabels}
+            counts={genreCount}
+            value={genres}
+            onChange={changeGenres}
+            placeholder="Genres"
+          />
+          <GenrePicker
+            anchor={hideGenreAnchor}
+            options={genreLabels}
+            counts={genreCount}
+            value={hideGenres}
+            onChange={changeHideGenres}
+            placeholder="Hide genres"
+          />
+        </div>
+        {filtering && (
+          <Button
+            size="xs"
+            variant="ghost"
+            className="pointer-coarse:size-8 pointer-coarse:p-0"
+            aria-label="Clear genres"
+            onClick={() => { changeGenres([]); changeHideGenres([]); }}
+          >
+            <LuX aria-hidden className="sm:hidden" />
+            <span className="max-sm:hidden">Clear genres</span>
+          </Button>
+        )}
       </div>
-      {filtering && (
-        <Button size="xs" variant="ghost" onClick={() => { changeGenres([]); changeHideGenres([]); }}>
-          Clear genres
-        </Button>
-      )}
       <ViewToggle view={view} onChange={changeView} />
       {view === "agenda" && (
         <Select value={sort} onValueChange={(v) => changeSort(v as SortMode)}>
@@ -163,9 +189,9 @@ export function DiscoverToolbar({
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="outline">
+          <Button size="sm" variant="outline" aria-label="Filters">
             <LuListFilter />
-            Filters
+            <span className="max-sm:hidden">Filters</span>
             {activeFilters > 0 && (
               <span className="rounded-full bg-primary px-1.5 text-xs tabular-nums text-primary-foreground">
                 {activeFilters}

@@ -8,13 +8,16 @@ import { ArtistLink } from "../../components/ArtistLink";
 import type { SimilarRanking } from "../../types";
 import { useRowPlayer, type PlayRow } from "../../lib/listPlay";
 import { FollowControl } from "../../components/FollowControl";
-import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxValue, useComboboxAnchor } from "../../components/ui/combobox";
+import { Combobox, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxValue, useComboboxAnchor } from "../../components/ui/combobox";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Label } from "../../components/ui/label";
 import { Separator } from "../../components/ui/separator";
 import { Switch } from "../../components/ui/switch";
 import { toastError } from "../../lib/toastError";
+import { optimistic } from "../../lib/optimistic";
+import { PageState } from "../../components/PageState";
+import { GenreChip } from "./Filters";
 
 // Similar-artist ranking: artists suggested on many of your artists' pages but
 // not in your library -- the stronger the overlap, the more worth checking out.
@@ -25,11 +28,13 @@ const SIMILAR_PAGE = 30;
 
 export function SimilarRankings() {
   const qc = useQueryClient();
-  const { data } = useQuery({
+  const rankings = useQuery({
     queryKey: ["similarRankings"],
     queryFn: () => api.similarRankings(),
     staleTime: 5 * 60_000,
+    meta: { quietErrors: true }, // PageState shows it
   });
+  const { data } = rankings;
   // Scan progress: poll while running, refresh the ranking when it finishes.
   const { data: scan } = useQuery({
     queryKey: ["similarScan"],
@@ -52,13 +57,16 @@ export function SimilarRankings() {
   }, [scan, qc]);
   const enrichWasRunning = useRef(false);
   const enrichDone = enrich?.done ?? 0;
+  // How far the lookup was when the ranking was last refreshed.
+  const refreshedAt = useRef(0);
   useEffect(() => {
-    // While the lookup runs, pull fresh genres every ~25 artists; and once more
-    // when it stops, to pick up the tail.
-    if (enrich?.running && enrichDone && enrichDone % 25 === 0) {
-      qc.invalidateQueries({ queryKey: ["similarRankings"] });
-    }
-    if (enrichWasRunning.current && enrich && !enrich.running) {
+    // While the lookup runs, pull fresh genres every 25 artists or more; and
+    // once more when it stops, to pick up the tail.
+    if (enrichDone < refreshedAt.current) refreshedAt.current = 0;
+    const due = enrich?.running && enrichDone - refreshedAt.current >= 25;
+    const ended = enrichWasRunning.current && enrich && !enrich.running;
+    if (due || ended) {
+      refreshedAt.current = enrichDone;
       qc.invalidateQueries({ queryKey: ["similarRankings"] });
     }
     enrichWasRunning.current = !!enrich?.running;
@@ -118,6 +126,13 @@ export function SimilarRankings() {
       .finally(() => setEnrichBusy(false));
   }
 
+  if (!data) {
+    return (
+      <PageState query={rankings} empty={null} errorTitle="Couldn't load suggestions.">
+        {null}
+      </PageState>
+    );
+  }
   if (!ranked.length && !scan?.running) {
     // Nothing recorded yet: point at the scan (now in Settings) to seed it.
     return (
@@ -147,7 +162,7 @@ export function SimilarRankings() {
           {`Scanning ${scan.done}/${scan.total}${scan.current ? ` - ${scan.current}` : ""} · ${scan.recorded} suggestions`}
         </p>
       )}
-      <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-sm">
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
         {genres.length > 1 && (
           <>
             <div className="flex items-center gap-2">
@@ -173,9 +188,9 @@ export function SimilarRankings() {
                 {(values: string[]) => (
                   <>
                     {values.map((v) => (
-                      <ComboboxChip key={v} className="capitalize">{v.replace(/[._]/g, " ")}</ComboboxChip>
+                      <GenreChip key={v} label={v.replace(/[._]/g, " ")} />
                     ))}
-                    <ComboboxChipsInput placeholder={values.length ? "" : "Genres"} />
+                    <ComboboxChipsInput aria-label="Genres" placeholder={values.length ? "" : "Genres"} />
                   </>
                 )}
               </ComboboxValue>
@@ -209,7 +224,7 @@ export function SimilarRankings() {
               ? `Looking up genres: ${enrich.done}/${enrich.total}${enrich.current ? ` - ${enrich.current}` : ""}`
               : `Genres known for ${known} of ${total} suggestions.`}
           </span>
-          <Button size="xs" variant="outline" disabled={enrichBusy} onClick={toggleEnrich}>
+          <Button size="xs" variant="outline" className="pointer-coarse:h-8" disabled={enrichBusy} onClick={toggleEnrich}>
             {enrich?.running ? "Stop" : "Look up genres"}
           </Button>
           {!enrich?.running && enrich?.message && <span>{enrich.message}</span>}
@@ -246,15 +261,29 @@ export function SimilarRankings() {
   );
 }
 
-// Row details (image, genres, bio) are fetched one at a time: each server-side
-// cache miss asks the metadata sources in turn, and a page of rows firing at
-// once would be a burst of lookups at Last.fm.
-let infoChain: Promise<unknown> = Promise.resolve();
+// Row details (image, genres, bio) are fetched a few at a time: each
+// server-side cache miss asks the metadata sources in turn, and a page of rows
+// firing at once would be a burst of lookups at Last.fm. A lookup that hangs is
+// given up on, so it can't hold the queue.
+const INFO_AT_ONCE = 3;
+const INFO_TIMEOUT_MS = 10_000;
+let infoRunning = 0;
+const infoWaiting: (() => void)[] = [];
 
-export function queuedSimilarInfo(name: string) {
-  const p = infoChain.then(() => api.similarArtistInfo(name));
-  infoChain = p.catch(() => {});
-  return p;
+export async function queuedSimilarInfo(name: string) {
+  if (infoRunning < INFO_AT_ONCE) infoRunning++;
+  // Woken by a finished lookup, which hands its place over.
+  else await new Promise<void>((go) => infoWaiting.push(go));
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), INFO_TIMEOUT_MS);
+  try {
+    return await api.similarArtistInfo(name, abort.signal);
+  } finally {
+    clearTimeout(timer);
+    const next = infoWaiting.shift();
+    if (next) next();
+    else infoRunning--;
+  }
 }
 
 // One ranked artist, styled like the New Releases agenda rows: art, linked
@@ -276,16 +305,26 @@ function SimilarRow({
     queryKey: ["similarInfo", s.name.toLowerCase()],
     queryFn: () => queuedSimilarInfo(s.name),
     staleTime: Infinity,
+    retry: false,
+    meta: { quietErrors: true }, // a row without details still reads
   });
   const [following, setFollowing] = useState(s.subscription === "subscribed" || s.subscription === "notify");
   const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
   function toggleFollow() {
     setBusy(true);
-    api
-      .trackByName(s.name, following ? "none" : "subscribed")
-      .then(() => setFollowing((f) => !f))
-      .catch((err) => toastError(err, `Couldn't ${following ? "unfollow" : "follow"} ${s.name}`))
-      .finally(() => setBusy(false));
+    void optimistic({
+      apply: () => {
+        setFollowing(!following);
+        return () => setFollowing(following);
+      },
+      request: () => api.trackByName(s.name, following ? "none" : "subscribed"),
+      error: `Couldn't ${following ? "unfollow" : "follow"} ${s.name}`,
+    }).then((ok) => {
+      // Read again next time the tab opens, not under the reader now.
+      if (ok) qc.invalidateQueries({ queryKey: ["similarRankings"], refetchType: "none" });
+      setBusy(false);
+    });
   }
   const external = s.url || info?.lastfm_url;
   const rowGenres = info?.genres?.length ? info.genres : s.genres;
@@ -295,10 +334,11 @@ function SimilarRow({
   return (
     <div
       className={
-        "-mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
-        (active ? " bg-primary/10 ring-1 ring-primary/40" : "")
+        "relative -mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
+        (active ? " bg-brand-muted" : "")
       }
     >
+      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
       <div className="relative flex-none">
         <AlbumArt src={info?.image_url} boxSize="150px" rounded="md" />
         <Button
@@ -308,14 +348,14 @@ function SimilarRow({
           title={playLabel}
           disabled={starting}
           onClick={onPlay}
-          className="absolute right-1.5 bottom-1.5 rounded-full shadow-md"
+          className="absolute right-1.5 bottom-1.5 rounded-full"
         >
           {starting ? <LuLoaderCircle className="animate-spin" /> : active && playing ? <LuPause /> : <LuPlay />}
         </Button>
       </div>
       <div className="min-w-0 flex-1">
         <p className="font-semibold">
-          <ArtistLink name={s.name} artistId={s.artist_id} />
+          <ArtistLink name={s.name} artistId={s.artist_id} className="inline-flex min-h-6 items-center hover:underline pointer-coarse:min-h-8" />
         </p>
         <p className="text-sm text-muted-foreground">
           Similar to {s.count} of your {s.count === 1 ? "artist" : "artists"}: {sources}

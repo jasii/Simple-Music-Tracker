@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "react-router";
 import { toast } from "sonner";
 import { api } from "../../api";
-import type { DiscoverItem, DiscoverResponse, DiscoverSourceStatus } from "../../types";
+import type { DiscoverItem } from "../../types";
 import { useNav } from "../../nav";
 import { Agenda, Calendar } from "../../components/RelView";
 import { useAppEvent } from "../../lib/events";
@@ -13,7 +13,7 @@ import { heardKey, heardReleases } from "../../lib/playPrefs";
 import { Button } from "../../components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { SavedReleases } from "../../components/WantedList";
-import { type DiscoverCache, genreKey, genreLabel, itemGenreKeys, itemSources, playKey, releaseType, skipHeard, srcDot, toPlayRow } from "../../lib/discover";
+import { type DiscoverCache, fetchFeed, genreKey, genreLabel, itemGenreKeys, itemSources, playKey, releaseKey, releaseKeys, releaseType, remember, skipHeard, srcDot, toPlayRow } from "../../lib/discover";
 import { useDrawnRows } from "../../lib/useDrawnRows";
 import { AgendaRow } from "./AgendaRow";
 import { CalEvent } from "./CalEvent";
@@ -22,77 +22,56 @@ import { useDiscoverPrefs } from "./prefs";
 import { Scrobbles } from "./LastfmTab";
 import { SimilarRankings } from "./SimilarArtists";
 import { toastError } from "../../lib/toastError";
+import { optimistic } from "../../lib/optimistic";
+import { releaseDate } from "../../lib/dates";
+import { isoDay } from "../../lib/weeks";
+import { PAST_ALL } from "../../components/PastWeeks";
+import { PageState } from "../../components/PageState";
+import { usePageTitle } from "../../lib/usePageTitle";
+import { SourceStatus } from "./SourceStatus";
+
+// While the server re-reads its sources: ask after 3 seconds, then less often.
+const POLL_MS = 3000;
+const POLL_STEP_MS = 2000;
+const POLL_MAX_MS = 15_000;
+const NONE: never[] = [];
 
 export default function Discover() {
   const nav = useNav();
   const qc = useQueryClient();
-  // Seed from the cross-navigation cache so returning to Discover paints
-  // instantly instead of re-blanking to "Loading...".
-  const cached = qc.getQueryData<DiscoverCache>(["discover"]);
+  usePageTitle("Discover");
   const prefs = useDiscoverPrefs();
   const { hidden, view, tab, pastWeeks, setHistoryMonths, hideFollowed, hideOwned, hiddenTypes, hideHeard, sort, genres, hideGenres, weeksBack, changeTab, addGenre } = prefs;
-  const [items, setItems] = useState<DiscoverItem[]>(cached?.items ?? []);
-  const [sources, setSources] = useState<DiscoverSourceStatus[]>(cached?.sources ?? []);
-  const [loaded, setLoaded] = useState(!!cached);
-  const [loadingMsg, setLoadingMsg] = useState<string | null>(cached ? null : "Loading...");
   const [justFollowed, setJustFollowed] = useState<Set<string>>(new Set());
   const [justHeard, setJustHeard] = useState<Set<string>>(new Set());
   // "New since your last visit" is measured from this (null: first visit).
   const [lastVisit, setLastVisit] = useState<number | null>(null);
-  const pollTimer = useRef<ReturnType<typeof setTimeout>>();
-  // ETag of the feed last shown: a poll that gets 304 back changed nothing.
-  const feedTag = useRef<string | null>(null);
-  const feedRefreshing = useRef(false);
+  // Polls in a row, which sets how long to wait before the next.
+  const polls = useRef(0);
   const rowPlayer = useRowPlayer();
 
-  const load = useCallback(
-    (refresh?: string | false, poll = false, timer = false) => {
-      // Only blank the list on the very first load. Refreshes keep the current
-      // items on screen (status line shows progress) so the window doesn't flash.
-      if (!poll && !loaded) setLoadingMsg("Loading...");
-      const q = refresh ? "?refresh=" + encodeURIComponent(refresh) : "";
-      const headers: Record<string, string> = { Accept: "application/json" };
-      // Only the refresh poll asks "changed?": other reloads (after an
-      // un-ignore, a genre lookup) must replace what's on screen even when
-      // the server's copy is the one last fetched.
-      if (timer && feedTag.current) headers["If-None-Match"] = feedTag.current;
-      fetch("/api/discover/releases" + q, { headers, cache: "no-store" })
-        .then(async (res) => {
-          if (res.status === 304) {
-            // Same feed as on screen, so its refreshing flag hasn't changed.
-            if (pollTimer.current) clearTimeout(pollTimer.current);
-            if (feedRefreshing.current) pollTimer.current = setTimeout(() => load(undefined, true, true), 5000);
-            return;
-          }
-          if (!res.ok) throw new Error("request failed: " + res.status);
-          const data = (await res.json()) as DiscoverResponse;
-          feedTag.current = res.headers.get("ETag");
-          feedRefreshing.current = !!data.refreshing;
-          const srcs = data.sources || [];
-          const its = data.items || [];
-          for (const it of its) {
-            if (it.heard && it.artist) heardReleases.add(heardKey(it.artist, it.album));
-          }
-          setSources(srcs);
-          setItems(its);
-          if (data.history_months != null) setHistoryMonths(data.history_months);
-          setLoaded(true);
-          setLoadingMsg(null);
-          // Persist across navigation so the next visit shows cached results.
-          qc.setQueryData<DiscoverCache>(["discover"], { sources: srcs, items: its });
-          if (pollTimer.current) clearTimeout(pollTimer.current);
-          if (data.refreshing) pollTimer.current = setTimeout(() => load(undefined, true, true), 5000);
-        })
-        .catch(() => {
-          if (!poll && !loaded) setLoadingMsg("Failed to load.");
-        });
+  // The cache outlives the page, so returning to Discover paints at once.
+  const feed = useQuery({
+    queryKey: ["discover"],
+    queryFn: async ({ signal }) => {
+      const prev = qc.getQueryData<DiscoverCache>(["discover"]);
+      polls.current = prev?.refreshing ? polls.current + 1 : 0;
+      return fetchFeed({ prev, signal });
     },
-    [loaded, qc, setHistoryMonths],
-  );
+    refetchInterval: (query) =>
+      query.state.data?.refreshing ? Math.min(POLL_MS + polls.current * POLL_STEP_MS, POLL_MAX_MS) : false,
+    refetchOnMount: "always",
+    retry: false,
+    meta: { quietErrors: true }, // PageState shows it
+  });
+  const items = feed.data?.items ?? NONE;
+  const sources = feed.data?.sources ?? NONE;
+  const historyMonths = feed.data?.history_months;
+  useEffect(() => {
+    if (historyMonths != null) setHistoryMonths(historyMonths);
+  }, [historyMonths, setHistoryMonths]);
 
   useEffect(() => {
-    // Refresh in the background; stay silent when we already have cached data.
-    load(false, !!cached);
     // This look counts as a visit: what's new is measured from the one before.
     api
       .discoverVisit()
@@ -101,99 +80,163 @@ export default function Discover() {
         qc.setQueryData(["discoverUnseen"], { count: 0 });
       })
       .catch(() => {});
-    return () => { if (pollTimer.current) clearTimeout(pollTimer.current); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [qc]);
+
+  // Change the rows on screen ahead of the server's next answer. A fetch already
+  // on its way predates the change, so it is dropped and asked again.
+  function patchItems(change: (rows: DiscoverItem[]) => DiscoverItem[]) {
+    const apply = () =>
+      qc.setQueryData<DiscoverCache>(["discover"], (old) => old && { ...old, items: change(old.items), etag: null });
+    const fetching = qc.isFetching({ queryKey: ["discover"] }) > 0;
+    apply();
+    if (fetching) {
+      void qc.cancelQueries({ queryKey: ["discover"] }).then(() => {
+        apply();
+        return qc.refetchQueries({ queryKey: ["discover"] });
+      });
+    }
+  }
+  // Sets *next* on the matching rows; returns what puts them back.
+  function changeRows(match: (it: DiscoverItem) => boolean, next: Partial<DiscoverItem>) {
+    const fields = Object.keys(next) as (keyof DiscoverItem)[];
+    const before = new Map(
+      (qc.getQueryData<DiscoverCache>(["discover"])?.items ?? [])
+        .filter(match)
+        .map((it) => [releaseKey(it), Object.fromEntries(fields.map((f) => [f, it[f]]))]),
+    );
+    patchItems((rows) => rows.map((it) => (match(it) ? { ...it, ...next } : it)));
+    return () =>
+      patchItems((rows) => rows.map((it) => (match(it) ? { ...it, ...before.get(releaseKey(it)) } : it)));
+  }
+  // Takes rows off the list; returns what puts them back where they were.
+  function dropRows(match: (it: DiscoverItem) => boolean) {
+    const gone = (qc.getQueryData<DiscoverCache>(["discover"])?.items ?? [])
+      .map((it, at) => ({ it, at }))
+      .filter(({ it }) => match(it));
+    patchItems((rows) => rows.filter((it) => !match(it)));
+    return () =>
+      patchItems((rows) => {
+        const out = [...rows];
+        const there = new Set(rows.map(releaseKey));
+        for (const { it, at } of gone) if (!there.has(releaseKey(it))) out.splice(at, 0, it);
+        return out;
+      });
+  }
+  // The server's copy changed: fetch it whole.
+  function reload() {
+    patchItems((rows) => rows);
+    void qc.invalidateQueries({ queryKey: ["discover"] });
+  }
+  function retrySource(key: string) {
+    polls.current = 0;
+    return fetchFeed({ refresh: key })
+      .then(async (data) => {
+        await qc.cancelQueries({ queryKey: ["discover"] });
+        qc.setQueryData<DiscoverCache>(["discover"], data);
+      })
+      .catch((err) => toastError(err, "Couldn't try that source again"));
+  }
 
   // What the player (or another page) did to a release, reflected here.
   const sameRelease = (it: DiscoverItem, artist: string, album?: string | null) =>
     (it.artist || "").toLowerCase() === artist.toLowerCase() &&
     (album == null || (it.album || "").toLowerCase() === album.toLowerCase());
+  const byArtist = (artist: string) => (it: DiscoverItem) => sameRelease(it, artist);
   useAppEvent("heard", (e) => {
     const key = heardKey(e.artist, e.album);
     if (e.heard) heardReleases.add(key); else heardReleases.delete(key);
     if (e.heard) setJustHeard((prev) => new Set(prev).add(key));
-    setItems((prev) => prev.map((it) => (sameRelease(it, e.artist, e.album ?? "") ? { ...it, heard: e.heard } : it)));
+    changeRows((it) => sameRelease(it, e.artist, e.album ?? ""), { heard: e.heard });
   });
   useAppEvent("saved", (e) => {
-    setItems((prev) => prev.map((it) => (sameRelease(it, e.artist, e.album ?? "") ? { ...it, saved: e.saved } : it)));
+    changeRows((it) => sameRelease(it, e.artist, e.album ?? ""), { saved: e.saved });
     qc.invalidateQueries({ queryKey: ["wishlist"] });
   });
   useAppEvent("followed", (e) => {
-    setFollowing(e.artist, e.following);
+    changeRows(byArtist(e.artist), { following: e.following });
     if (e.following) setJustFollowed((prev) => new Set(prev).add(e.artist.toLowerCase()));
   });
   useAppEvent("ignored", (e) => {
-    setItems((prev) => prev.filter((it) => !sameRelease(it, e.artist, e.album ?? null)));
+    dropRows((it) => sameRelease(it, e.artist, e.album ?? null));
     qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
   });
   useAppEvent("unignored", () => {
-    load(false, true);
+    reload();
     qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
   });
 
-  function setFollowing(artist: string, following: boolean) {
-    setItems((prev) =>
-      prev.map((it) => ((it.artist || "").toLowerCase() === artist.toLowerCase() ? { ...it, following } : it)),
-    );
-  }
   function follow(artist: string) {
-    return api.trackByName(artist, "subscribed").then(() => {
-      setFollowing(artist, true);
-      // Exempt from the hide-followed filter until the next feed load.
-      setJustFollowed((prev) => new Set(prev).add(artist.toLowerCase()));
-    }).catch((err) => toastError(err, `Couldn't follow ${artist}`));
+    return optimistic({
+      apply: () => {
+        // Exempt from the hide-followed filter until the next feed load.
+        setJustFollowed((prev) => new Set(prev).add(artist.toLowerCase()));
+        return changeRows(byArtist(artist), { following: true });
+      },
+      request: () => api.trackByName(artist, "subscribed"),
+      error: `Couldn't follow ${artist}`,
+    }).then(() => {});
   }
   function unfollow(artist: string) {
-    return api.trackByName(artist, "none")
-      .then(() => setFollowing(artist, false))
-      .catch((err) => toastError(err, `Couldn't unfollow ${artist}`));
+    return optimistic({
+      apply: () => changeRows(byArtist(artist), { following: false, notify: false }),
+      request: () => api.trackByName(artist, "none"),
+      error: `Couldn't unfollow ${artist}`,
+    }).then(() => {});
   }
   function setNotify(artist: string, on: boolean) {
-    return api.trackByName(artist, on ? "notify" : "subscribed").then(() => {});
+    return optimistic({
+      apply: () => changeRows(byArtist(artist), { notify: on }),
+      request: () => api.trackByName(artist, on ? "notify" : "subscribed"),
+      error: "Couldn't change notifications",
+    }).then(() => {});
   }
-  // Persist an ignore rule and drop matching rows immediately (the backend
-  // filters them out of every future feed load).
+  // Persist an ignore rule; the rows go at once (the backend filters them out
+  // of every future feed load).
   function ignore(artist: string, album?: string) {
-    return api.addDiscoverIgnore(artist, album).then(() => {
-      const a = artist.toLowerCase();
-      const b = (album || "").toLowerCase();
-      setItems((prev) =>
-        prev.filter((it) => {
-          const ia = (it.artist || "").toLowerCase();
-          if (ia !== a) return true;
-          return album ? (it.album || "").toLowerCase() !== b : false;
-        }),
-      );
-      qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
-    }).catch((err) => toastError(err, `Couldn't ignore ${album || artist}`));
+    return optimistic({
+      apply: () => dropRows((it) => sameRelease(it, artist, album || null)),
+      request: () => api.addDiscoverIgnore(artist, album),
+      error: `Couldn't ignore ${album || artist}`,
+    }).then((ok) => {
+      if (ok) qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
+    });
   }
   // Save for later, or take it off the list again.
   function toggleSaved(r: DiscoverItem) {
     if (!r.artist || !r.album) return Promise.resolve();
     const artist = r.artist;
     const album = r.album;
-    const call = r.saved
-      ? api.wishlistRemove(artist, album)
-      : api.wishlistAdd({ artist, album, mbid: r.mbid, release_date: r.normalized_date, image: r.image });
-    return call
-      .then(() => {
-        setItems((prev) => prev.map((it) => (sameRelease(it, artist, album) ? { ...it, saved: !r.saved } : it)));
-        qc.invalidateQueries({ queryKey: ["wishlist"] });
-        if (!r.saved) toast.success(`Saved "${album}" for later`);
-      })
-      .catch((err) => toastError(err, "Could not update the saved list"));
+    return optimistic({
+      apply: () => changeRows((it) => sameRelease(it, artist, album), { saved: !r.saved }),
+      request: () =>
+        r.saved
+          ? api.wishlistRemove(artist, album)
+          : api.wishlistAdd({ artist, album, mbid: r.mbid, release_date: r.normalized_date, image: r.image }),
+      error: "Could not update the saved list",
+    }).then((ok) => {
+      if (!ok) return;
+      qc.invalidateQueries({ queryKey: ["wishlist"] });
+      if (!r.saved) toast.success(`Saved "${album}" for later`);
+    });
   }
   function unheard(r: DiscoverItem) {
     if (!r.artist) return;
     const artist = r.artist;
-    api.markHeard(artist, r.album, false).then(() => {
-      heardReleases.delete(heardKey(artist, r.album));
-      setItems((prev) => prev.map((it) => (sameRelease(it, artist, r.album ?? "") ? { ...it, heard: false } : it)));
-    }).catch((err) => toastError(err, "Couldn't mark it unheard"));
+    const album = r.album;
+    void optimistic({
+      apply: () => {
+        const restore = changeRows((it) => sameRelease(it, artist, album ?? ""), { heard: false });
+        heardReleases.delete(heardKey(artist, album));
+        return () => {
+          heardReleases.add(heardKey(artist, album));
+          restore();
+        };
+      },
+      request: () => api.markHeard(artist, album, false),
+      error: "Couldn't mark it unheard",
+    });
   }
 
-  const configuredAny = sources.some((s) => s.configured);
   // Everything but the genre filter: what the genre options are counted over.
   const unfiltered = useMemo(
     () =>
@@ -244,10 +287,9 @@ export default function Discover() {
   // matching the Agenda buckets.
   const agendaItems = useMemo(() => {
     if (weeksBack == null) return visible;
-    const cutoff = weekStart(weeksBack);
-    return visible.filter(
-      (r) => !r.normalized_date || new Date(r.normalized_date + "T00:00:00") >= cutoff,
-    );
+    const cutoff = isoDay(weekStart(weeksBack));
+    // A month or year counts until it ends: "-99" sorts after all its days.
+    return visible.filter((r) => !r.normalized_date || releaseDate(r) + "-99" >= cutoff);
   }, [visible, weeksBack]);
   // The list in the order it's shown: by date (the agenda's order), or ranked.
   const listed = useMemo(() => {
@@ -273,6 +315,8 @@ export default function Discover() {
     playingAt,
   );
 
+  const keys = useMemo(() => releaseKeys(items), [items]);
+
   // Genre lookup for the rows that have none, when a genre filter is in use.
   const filtering = genres.length > 0 || hideGenres.length > 0;
   const { data: enrich } = useQuery({
@@ -284,9 +328,10 @@ export default function Discover() {
   const enrichWasRunning = useRef(false);
   useEffect(() => {
     // A finished lookup: reload so the new tags reach the rows.
-    if (enrichWasRunning.current && enrich && !enrich.running) load(false, true);
+    if (enrichWasRunning.current && enrich && !enrich.running) reload();
     enrichWasRunning.current = !!enrich?.running;
-  }, [enrich, load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enrich]);
   function lookUpGenres() {
     api
       .discoverGenres()
@@ -297,34 +342,65 @@ export default function Discover() {
       .catch((err) => toastError(err, "Could not start the genre lookup"));
   }
 
-  const noSources = loaded && !configuredAny;
-
-  // Live status line: counts reflect the source checkboxes (client-side filter),
-  // so toggling Last.fm / Metacritic updates the number immediately.
-  const shownCount = sources.filter((s) => s.configured && !s.error && !hidden.has(s.key)).length;
+  // Counts reflect the source checkboxes (client-side filter), so toggling a
+  // source updates the number immediately.
+  const configured = sources.filter((s) => s.configured);
+  const shownCount = configured.filter((s) => !s.error && !hidden.has(s.key)).length;
   const busy = sources.filter((s) => s.refreshing);
-  const errs = sources.filter((s) => s.error);
   const newCount = lastVisit ? visible.filter((r) => (r.first_seen ?? 0) > lastVisit).length : 0;
-  const statusLine =
-    shownCount === 0
-      ? "" // empty state below carries the (linked) message instead
-      : `${visible.length} releases from ${shownCount} ${shownCount === 1 ? "source" : "sources"}` +
-        (newCount ? ` · ${newCount} new since your last visit` : "") +
-        // Name at most two, then count the rest: the line is one row and the
-        // full list just got cut off mid-name.
-        (busy.length
-          ? ` · refreshing ${busy.slice(0, 2).map((s) => s.label).join(", ")}` +
-            (busy.length > 2 ? ` and ${busy.length - 2} more` : "") +
-            "…"
-          : "") +
-        (errs.length ? ` · ${errs.map((s) => `${s.label}: ${s.error}`).join("; ")}` : "");
+  const statusLine = !visible.length
+    ? ""
+    : `${visible.length} releases` +
+      (shownCount ? ` from ${shownCount} ${shownCount === 1 ? "source" : "sources"}` : "") +
+      (newCount ? ` · ${newCount} new since your last visit` : "") +
+      // Name at most two, then count the rest.
+      (busy.length
+        ? ` · refreshing ${busy.slice(0, 2).map((s) => s.label).join(", ")}` +
+          (busy.length > 2 ? ` and ${busy.length - 2} more` : "") +
+          "…"
+        : "");
 
-  const emptyState = (
-    <p className="text-muted-foreground">
-      No releases to show. Pick a source or add one in{" "}
-      <RouterLink to="/settings?tab=discovery" className="hover:underline">Settings</RouterLink>.
-    </p>
+  function clearFilters() {
+    prefs.changeHideFollowed(false);
+    prefs.changeHideOwned(false);
+    prefs.changeHideHeard(false);
+    for (const type of hiddenTypes) prefs.toggleType(type, true);
+    prefs.setHidden(new Set());
+    remember("discoverHidden", "[]");
+    prefs.changeGenres([]);
+    prefs.changeHideGenres([]);
+  }
+
+  const settingsLink = (
+    <RouterLink to="/settings?tab=discovery" className="underline underline-offset-4">Settings</RouterLink>
   );
+  // Why there is no list: each cause says something else.
+  let emptyState = null;
+  if (!configured.length) {
+    emptyState = (
+      <p className="text-muted-foreground">No releases to show. Pick a source or add one in {settingsLink}.</p>
+    );
+  } else if (!items.length) {
+    emptyState = configured.every((s) => !s.fetched_at) ? (
+      <p className="text-muted-foreground">No source has answered yet.</p>
+    ) : (
+      <p className="text-muted-foreground">Nothing new.</p>
+    );
+  } else if (!visible.length) {
+    emptyState = (
+      <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        <p>These filters hide all {items.length.toLocaleString()} releases.</p>
+        <Button size="sm" variant="outline" onClick={clearFilters}>Clear filters</Button>
+      </div>
+    );
+  } else if (view === "agenda" && !agendaItems.length) {
+    emptyState = (
+      <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        <p>Nothing new from this week on.</p>
+        <Button size="sm" variant="outline" onClick={() => prefs.changePastWeeks(PAST_ALL)}>Show past weeks</Button>
+      </div>
+    );
+  }
 
   const { data: saved } = useQuery({
     queryKey: ["wishlist"],
@@ -332,11 +408,11 @@ export default function Discover() {
     staleTime: 60_000,
   });
 
-  const renderRow = (r: DiscoverItem, k: number, ranked = false) => {
+  const renderRow = (r: DiscoverItem, ranked = false) => {
     const key = playKey(r);
     return (
       <AgendaRow
-        key={k}
+        key={keys.get(r)}
         r={r}
         hidden={hidden}
         onFollow={follow}
@@ -387,9 +463,7 @@ export default function Discover() {
             genreLabels={genreLabels}
             genreCount={genreCount}
           />
-          {statusLine && (
-            <p className="mb-3 truncate text-sm text-muted-foreground" title={statusLine}>{statusLine}</p>
-          )}
+          <SourceStatus line={statusLine} sources={configured} onRetry={retrySource} />
           {filtering && untagged > 0 && (
             <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>
@@ -398,41 +472,33 @@ export default function Discover() {
                   : `${untagged} release${untagged === 1 ? " has" : "s have"} no genre tags yet${genres.length ? " and are hidden by the genre filter" : ""}.`}
               </span>
               {!enrich?.running && (
-                <Button size="xs" variant="outline" onClick={lookUpGenres}>Look up genres</Button>
+                <Button size="xs" variant="outline" className="pointer-coarse:h-8" onClick={lookUpGenres}>Look up genres</Button>
               )}
             </p>
           )}
-          {loadingMsg ? (
-            <p className="text-muted-foreground">{loadingMsg}</p>
-          ) : noSources || shownCount === 0 ? (
-            emptyState
-          ) : view === "calendar" ? (
-            <Calendar
-              items={visible}
-              itemDots={(r) =>
-                itemSources(r)
-                  .filter((s) => !hidden.has(s.key as string))
-                  .map((s) => srcDot(s.key as string))
-              }
-              renderEvent={(r, k) => <CalEvent key={k} r={r} hidden={hidden} />}
-            />
-          ) : sort === "date" ? (
-            <>
-              <Agenda
-                items={agendaItems.slice(0, drawn.count)}
-                renderItem={(r, k) => renderRow(r, k)}
-                emptyMsg={emptyState}
+          <PageState query={feed} empty={null} isEmpty={() => false} errorTitle="Couldn't load releases.">
+            {emptyState ?? (view === "calendar" ? (
+              <Calendar
+                items={visible}
+                itemDots={(r) =>
+                  itemSources(r)
+                    .filter((s) => !hidden.has(s.key as string))
+                    .map((s) => srcDot(s.key as string))
+                }
+                renderEvent={(r) => <CalEvent key={keys.get(r)} r={r} hidden={hidden} />}
               />
-              {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
-            </>
-          ) : listed.length ? (
-            <div className="flex flex-col">
-              {listed.slice(0, drawn.count).map((r, k) => renderRow(r, k, true))}
-              {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
-            </div>
-          ) : (
-            emptyState
-          )}
+            ) : sort === "date" ? (
+              <>
+                <Agenda items={agendaItems.slice(0, drawn.count)} renderItem={(r) => renderRow(r)} />
+                {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
+              </>
+            ) : (
+              <div className="flex flex-col">
+                {listed.slice(0, drawn.count).map((r) => renderRow(r, true))}
+                {drawn.more && <div ref={drawn.sentinel} aria-hidden className="h-px" />}
+              </div>
+            ))}
+          </PageState>
         </TabsContent>
 
         <TabsContent value="saved" className="mt-3">

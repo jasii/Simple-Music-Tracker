@@ -1,4 +1,5 @@
-import type { DiscoverItem, DiscoverSourceStatus, DiscoverSourceTag } from "../types";
+import type { DiscoverItem, DiscoverResponse, DiscoverSourceStatus, DiscoverSourceTag } from "../types";
+import { ApiError } from "./apiError";
 import type { PlayRow } from "./listPlay";
 import { heardKey, heardReleases } from "./playPrefs";
 
@@ -61,7 +62,72 @@ export function albumHref(r: { artist?: string | null; album?: string | null; mb
   return "/album?" + qs.toString();
 }
 
-export type DiscoverCache = { sources: DiscoverSourceStatus[]; items: DiscoverItem[] };
+export type DiscoverCache = {
+  sources: DiscoverSourceStatus[];
+  items: DiscoverItem[];
+  /** The server is still re-reading a source, so it's worth asking again. */
+  refreshing?: boolean;
+  history_months?: number;
+  /** Of the feed as fetched; cleared once the rows are changed here. */
+  etag?: string | null;
+};
+
+/**
+ * The feed. With *prev* from a refresh still running, asks "changed?" and hands
+ * *prev* back when it hasn't.
+ */
+export async function fetchFeed(
+  { prev, refresh, signal }: { prev?: DiscoverCache; refresh?: string; signal?: AbortSignal },
+): Promise<DiscoverCache> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (prev?.refreshing && prev.etag) headers["If-None-Match"] = prev.etag;
+  let res: Response;
+  try {
+    res = await fetch("/api/discover/releases" + (refresh ? "?refresh=" + encodeURIComponent(refresh) : ""), {
+      headers,
+      cache: "no-store",
+      signal,
+    });
+  } catch {
+    throw new ApiError("Can't reach the server.", 0);
+  }
+  if (res.status === 304 && prev) return prev;
+  const data = (await res.json().catch(() => undefined)) as (DiscoverResponse & { error?: string }) | undefined;
+  if (!res.ok || !data) {
+    throw new ApiError(data?.error || `The server could not do that (${res.status}).`, res.status, data);
+  }
+  const items = data.items || [];
+  for (const it of items) {
+    if (it.heard && it.artist) heardReleases.add(heardKey(it.artist, it.album));
+  }
+  return {
+    sources: data.sources || [],
+    items,
+    refreshing: !!data.refreshing,
+    history_months: data.history_months,
+    etag: res.headers.get("ETag"),
+  };
+}
+
+const norm = (s?: string | null) => (s || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Which release a row is, however the list is filtered or sorted. */
+export function releaseKey(r: DiscoverItem): string {
+  return r.mbid || `${r.source}|${norm(r.artist)}|${norm(r.album)}`;
+}
+
+/** A React key per row: releaseKey, numbered where two rows share one. */
+export function releaseKeys(items: DiscoverItem[]): Map<DiscoverItem, string> {
+  const seen = new Map<string, number>();
+  const keys = new Map<DiscoverItem, string>();
+  for (const it of items) {
+    const key = releaseKey(it);
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    keys.set(it, n ? `${key}#${n}` : key);
+  }
+  return keys;
+}
 
 // Which row a playing track came from, so that row can be marked.
 export function playKey(r: { artist?: string | null; album?: string | null }): string {

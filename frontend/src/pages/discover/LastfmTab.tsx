@@ -18,6 +18,9 @@ import { useDrawnRows } from "../../lib/useDrawnRows";
 import { queuedSimilarInfo } from "./SimilarArtists";
 import { useSeen } from "./hooks";
 import { toastError } from "../../lib/toastError";
+import { optimistic } from "../../lib/optimistic";
+import { PageState } from "../../components/PageState";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 
 const PERIODS: [string, string][] = [
   ["overall", "All time"],
@@ -52,11 +55,13 @@ export function Scrobbles() {
     staleTime: 5 * 60_000,
   });
   const libraryById = useMemo(() => new Map((library ?? []).map((x) => [x.id, x])), [library]);
-  const { data, isPending } = useQuery({
+  const top = useQuery({
     queryKey: ["lastfmTop", period, unowned],
     queryFn: () => api.lastfmTopArtists(period, unowned),
     staleTime: 10 * 60_000,
+    meta: { quietErrors: true }, // PageState shows it
   });
+  const { data, isPending } = top;
 
   function changePeriod(v: string) {
     setPeriod(v);
@@ -93,59 +98,80 @@ export function Scrobbles() {
   // under Settings > Discovery.
   function ignore(name: string) {
     const key = name.toLowerCase();
-    setJustIgnored((prev) => new Set(prev).add(key));
-    api
-      .addDiscoverIgnore(name)
-      .then((r) => {
-        qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
-        const rule = r.ignores.find((i) => !i.album && i.artist.toLowerCase() === key);
-        toast(`Ignored ${name}`, {
-          action: rule
-            ? {
-                label: "Undo",
-                onClick: () =>
-                  api.removeDiscoverIgnore(rule.id).then(() => {
-                    setJustIgnored((prev) => {
-                      const next = new Set(prev);
-                      next.delete(key);
-                      return next;
-                    });
-                    qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
-                    qc.invalidateQueries({ queryKey: ["lastfmTop"] });
-                  }).catch((err) => toastError(err, `Couldn't restore ${name}`)),
-              }
-            : undefined,
-        });
-      })
-      .catch((err) => {
-        setJustIgnored((prev) => {
-          const next = new Set(prev);
-          next.delete(key);
-          return next;
-        });
-        toastError(err, `Couldn't ignore ${name}`);
+    const restore = () =>
+      setJustIgnored((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
       });
+    let added: Awaited<ReturnType<typeof api.addDiscoverIgnore>> | undefined;
+    void optimistic({
+      apply: () => {
+        setJustIgnored((prev) => new Set(prev).add(key));
+        return restore;
+      },
+      request: async () => {
+        added = await api.addDiscoverIgnore(name);
+      },
+      error: `Couldn't ignore ${name}`,
+    }).then((ok) => {
+      if (!ok) return;
+      qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
+      const rule = added?.ignores.find((i) => !i.album && i.artist.toLowerCase() === key);
+      toast(`Ignored ${name}`, {
+        action: rule
+          ? {
+              label: "Undo",
+              onClick: () =>
+                api.removeDiscoverIgnore(rule.id).then(() => {
+                  restore();
+                  qc.invalidateQueries({ queryKey: ["discoverIgnores"] });
+                  qc.invalidateQueries({ queryKey: ["lastfmTop"] });
+                }).catch((err) => toastError(err, `Couldn't restore ${name}`)),
+            }
+          : undefined,
+      });
+    });
+  }
+  if (!data && top.isError) {
+    return (
+      <PageState query={top} empty={null} errorTitle="Couldn't load your listens.">
+        {null}
+      </PageState>
+    );
   }
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-sm">
-        <div className="flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex min-h-8 items-center gap-2">
           <Switch id="scrobble-unowned" checked={unowned} onCheckedChange={changeUnowned} />
           <Label htmlFor="scrobble-unowned">Only ones I don't own</Label>
         </div>
-        <Separator orientation="vertical" className="h-6" />
-        <div className="flex flex-wrap gap-1">
+        <Separator orientation="vertical" className="h-6 max-sm:hidden" />
+        <div className="flex flex-wrap gap-1 max-sm:hidden">
           {PERIODS.map(([value, label]) => (
             <Button
               key={value}
               size="xs"
               variant={period === value ? "secondary" : "ghost"}
+              aria-pressed={period === value}
               onClick={() => changePeriod(value)}
             >
               {label}
             </Button>
           ))}
         </div>
+        {/* Six buttons wrap to two rows on a phone. */}
+        <Select value={period} onValueChange={changePeriod}>
+          <SelectTrigger size="sm" className="w-auto sm:hidden" aria-label="Period">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {PERIODS.map(([value, label]) => (
+              <SelectItem key={value} value={value}>{label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <p className="mb-2 text-sm text-muted-foreground">
         {isPending
@@ -257,28 +283,39 @@ function ScrobbleRow({
     queryFn: () => queuedSimilarInfo(a.name),
     staleTime: Infinity,
     enabled: seen && !a.image_url && !owned?.image_url,
+    retry: false,
+    meta: { quietErrors: true }, // a row without a picture still reads
   });
   const playLabel = active && playing ? "Pause" : active ? "Resume" : `Play ${a.name}'s top tracks`;
   const [following, setFollowing] = useState(
     a.subscription === "subscribed" || a.subscription === "notify",
   );
   const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
   function toggleFollow() {
     setBusy(true);
-    api
-      .trackByName(a.name, following ? "none" : "subscribed")
-      .then(() => setFollowing((f) => !f))
-      .catch((err) => toastError(err, `Couldn't ${following ? "unfollow" : "follow"} ${a.name}`))
-      .finally(() => setBusy(false));
+    void optimistic({
+      apply: () => {
+        setFollowing(!following);
+        return () => setFollowing(following);
+      },
+      request: () => api.trackByName(a.name, following ? "none" : "subscribed"),
+      error: `Couldn't ${following ? "unfollow" : "follow"} ${a.name}`,
+    }).then((ok) => {
+      // Read again next time the tab opens, not under the reader now.
+      if (ok) qc.invalidateQueries({ queryKey: ["lastfmTop"], refetchType: "none" });
+      setBusy(false);
+    });
   }
   return (
     <div
       ref={rowRef}
       className={
-        "-mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
-        (active ? " bg-primary/10 ring-1 ring-primary/40" : "")
+        "relative -mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
+        (active ? " bg-brand-muted" : "")
       }
     >
+      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
       <div className="relative flex-none">
         <AlbumArt src={owned?.image_url || a.image_url || info?.image_url} boxSize="64px" rounded="md" />
         <Button
@@ -288,14 +325,14 @@ function ScrobbleRow({
           title={playLabel}
           disabled={starting}
           onClick={onPlay}
-          className="absolute right-1 bottom-1 rounded-full shadow-md"
+          className="absolute right-1 bottom-1 rounded-full pointer-coarse:size-8"
         >
           {starting ? <LuLoaderCircle className="animate-spin" /> : active && playing ? <LuPause /> : <LuPlay />}
         </Button>
       </div>
       <div className="min-w-0 flex-1">
         <p className="font-semibold">
-          <ArtistLink name={a.name} artistId={a.artist_id} />
+          <ArtistLink name={a.name} artistId={a.artist_id} className="inline-flex min-h-6 items-center hover:underline pointer-coarse:min-h-8" />
         </p>
         <p className="text-sm text-muted-foreground">
           {a.playcount.toLocaleString()} plays

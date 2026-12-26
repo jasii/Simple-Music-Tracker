@@ -472,9 +472,10 @@ export const api = {
   similarRankings: () =>
     getJSON<SimilarRankingsResponse>("/api/similar/rankings"),
   // Image/genres/bio for one suggested artist (cached a week server-side).
-  similarArtistInfo: (artist: string) =>
-    getJSON<SimilarArtistInfo>(
+  similarArtistInfo: (artist: string, signal?: AbortSignal) =>
+    request<SimilarArtistInfo>(
       "/api/similar/artist-info?artist=" + encodeURIComponent(artist),
+      { headers: { Accept: "application/json" }, signal },
     ),
   similarScanStart: () => postJSON<SimilarScanState>("/api/similar/scan"),
   similarScanStop: () => postJSON<SimilarScanState>("/api/similar/scan", { stop: true }),

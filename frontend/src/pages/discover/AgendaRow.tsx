@@ -17,7 +17,6 @@ import { releaseDate, datePrecision } from "../../lib/dates";
 import { GENRES_SHOWN, albumHref, genreKey, genreLabel, itemSources, scoreClass, srcDot } from "../../lib/discover";
 import { queuedSimilarInfo } from "./SimilarArtists";
 import { useSeen } from "./hooks";
-import { toastError } from "../../lib/toastError";
 
 export function AgendaRow({
   r,
@@ -92,30 +91,20 @@ export function AgendaRow({
   const moreGenres = artistGenres.length + releaseGenres.length - shownArtistGenres.length - shownReleaseGenres.length;
   const links = useReleaseLinks(r.artist || "", r.album || "", r.mbid);
   const [busy, setBusy] = useState(false);
-  // Seeded from the feed, which knows whether this artist is set to Notify --
-  // a bell that starts "off" for an artist who already notifies is a lie.
-  const [notifyOn, setNotifyOn] = useState(!!r.notify);
   const [bellBusy, setBellBusy] = useState(false);
   const [hideBusy, setHideBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   // Which ignore the confirmation dialog is asking about.
   const [confirm, setConfirm] = useState<"release" | "artist" | null>(null);
-  // A feed reload can change it under us (following elsewhere, a refresh).
-  useEffect(() => { setNotifyOn(!!r.notify); }, [r.notify]);
   function toggleFollow() {
     if (!r.artist) return;
     setBusy(true);
-    if (r.following) setNotifyOn(false);
     (r.following ? onUnfollow(r.artist) : onFollow(r.artist)).finally(() => setBusy(false));
   }
   function toggleNotify() {
     if (!r.artist) return;
-    const next = !notifyOn;
     setBellBusy(true);
-    onNotify(r.artist, next)
-      .then(() => setNotifyOn(next))
-      .catch((err) => toastError(err, "Couldn't change notifications"))
-      .finally(() => setBellBusy(false));
+    onNotify(r.artist, !r.notify).finally(() => setBellBusy(false));
   }
   function runIgnore(album?: string) {
     if (!r.artist) return;
@@ -132,10 +121,11 @@ export function AgendaRow({
     <div
       ref={rowRef}
       className={
-        "-mx-2 flex scroll-mt-20 scroll-mb-36 items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
-        (active ? " bg-primary/10 ring-1 ring-primary/40" : "")
+        "relative -mx-2 flex scroll-mt-20 scroll-mb-36 items-center gap-3 rounded-lg px-2 py-2.5 transition-colors" +
+        (active ? " bg-brand-muted" : "")
       }
     >
+      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
       <div className={"relative flex-none" + (r.heard && !active ? " opacity-60" : "")}>
         <AlbumArt src={r.image} boxSize="150px" rounded="md" />
         {r.artist && (
@@ -147,7 +137,7 @@ export function AgendaRow({
                 aria-label={playLabel}
                 disabled={!!starting}
                 onClick={() => onPlay(r)}
-                className="absolute right-1.5 bottom-1.5 rounded-full shadow-md"
+                className="absolute right-1.5 bottom-1.5 rounded-full"
               >
                 {starting ? (
                   <LuLoaderCircle className="animate-spin" />
@@ -165,14 +155,14 @@ export function AgendaRow({
       <div className={"min-w-0 flex-1" + (r.heard && !active ? " opacity-75" : "")}>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
           {href ? (
-            <RouterLink to={href} className="hover:underline">{r.album}</RouterLink>
+            <RouterLink to={href} className="inline-block hover:underline pointer-coarse:py-1">{r.album}</RouterLink>
           ) : r.album_url ? (
-            <a href={r.album_url} target="_blank" rel="noopener" className="hover:underline">{r.album}</a>
+            <a href={r.album_url} target="_blank" rel="noopener" className="inline-block hover:underline pointer-coarse:py-1">{r.album}</a>
           ) : (
             r.album
           )}
           {isNew && (
-            <Badge className="bg-primary/15 font-medium text-primary">New</Badge>
+            <Badge className="bg-brand-muted font-medium text-brand">New</Badge>
           )}
           {r.heard && (
             <Tooltip>
@@ -180,7 +170,7 @@ export function AgendaRow({
                 {/* A quiet mark, not a badge: it's a status you can undo. */}
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground hover:text-foreground"
+                  className="inline-flex min-h-6 items-center gap-1 text-xs font-normal pointer-coarse:min-h-8 text-muted-foreground hover:text-foreground"
                   aria-label="Heard. Mark as unheard"
                   onClick={() => onUnheard(r)}
                 >
@@ -196,7 +186,7 @@ export function AgendaRow({
           {/* Always our own artist page, even for an artist we don't have yet:
               opening one creates them and scrapes their details. Their Last.fm
               page is linked from there. */}
-          <ArtistLink name={r.artist} artistId={r.artist_id} />
+          <ArtistLink name={r.artist} artistId={r.artist_id} className="inline-flex min-h-6 items-center hover:underline pointer-coarse:min-h-8" />
         </div>
         {showDate && (
           <p className="text-sm text-muted-foreground">
@@ -220,14 +210,14 @@ export function AgendaRow({
                 one to filter the list to it. Three show; the rest wait
                 behind "+N" so a row of tags doesn't outweigh the record. */}
             {shownArtistGenres.map((g) => (
-              <Badge key={"a:" + g} asChild variant="secondary" className="cursor-pointer capitalize">
+              <Badge key={"a:" + g} asChild variant="secondary" className="min-h-6 cursor-pointer capitalize pointer-coarse:min-h-8">
                 <button type="button" title={`${r.artist}: ${g}. Click to show only ${g}.`} onClick={() => onGenre(g)}>
                   {g}
                 </button>
               </Badge>
             ))}
             {shownReleaseGenres.map((g) => (
-              <Badge key={"r:" + g} asChild variant="outline" className="cursor-pointer capitalize text-muted-foreground">
+              <Badge key={"r:" + g} asChild variant="outline" className="min-h-6 cursor-pointer capitalize text-muted-foreground pointer-coarse:min-h-8">
                 <button type="button" title={`This release: ${g}. Click to show only ${g}.`} onClick={() => onGenre(g)}>
                   {g}
                 </button>
@@ -236,7 +226,7 @@ export function AgendaRow({
             {moreGenres > 0 && (
               <button
                 type="button"
-                className="text-xs text-muted-foreground hover:text-foreground"
+                className="min-h-6 min-w-6 text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-8 pointer-coarse:min-w-8"
                 aria-label={`Show ${moreGenres} more genres`}
                 title={[...artistGenres, ...releaseGenres].slice(GENRES_SHOWN).join(", ")}
                 onClick={() => setAllGenres(true)}
@@ -248,7 +238,7 @@ export function AgendaRow({
         )}
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {r.score != null && (
-            <Badge asChild variant="secondary" className={scoreClass(r.score)}>
+            <Badge asChild variant="secondary" className={"min-h-6 pointer-coarse:min-h-8 " + scoreClass(r.score)}>
               <a href={r.score_url || undefined} target="_blank" rel="noopener noreferrer" title="Metacritic critic score" aria-label={`Metascore ${r.score} out of 100`}>
                 Metascore {r.score}
               </a>
@@ -264,7 +254,7 @@ export function AgendaRow({
                 {s.label}
               </>
             );
-            const cls = "inline-flex items-center gap-1.5 text-xs text-muted-foreground";
+            const cls = "inline-flex min-h-6 items-center gap-1.5 text-xs text-muted-foreground pointer-coarse:min-h-8";
             return url ? (
               <a key={s.key} href={url} target="_blank" rel="noopener noreferrer" className={cls + " hover:text-foreground hover:underline"}>
                 {body}
@@ -279,7 +269,7 @@ export function AgendaRow({
             <FollowControl
               name={r.artist}
               following={!!r.following}
-              notifying={notifyOn}
+              notifying={!!r.notify}
               busy={busy}
               notifyBusy={bellBusy}
               onToggleFollow={toggleFollow}
