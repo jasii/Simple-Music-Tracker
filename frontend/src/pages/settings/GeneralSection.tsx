@@ -4,6 +4,7 @@ import type { NavConfig } from "../../types";
 import { Button } from "../../components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
+import { setShortcutsOn, shortcutsOn } from "../../lib/playPrefs";
 import { statusBadge, statusText } from "../../lib/status";
 import { Hint, Label, Legend, Section, SubHeading, Toggle } from "./shared";
 import type { SettingsProps } from "./shared";
@@ -21,6 +22,7 @@ export function GeneralSection({
 }: SettingsProps & { queue: (values: Record<string, string>) => void }) {
   const [navRows, setNavRows] = useState<NavRow[]>([]);
   const dragKey = useRef<string | null>(null);
+  const [shortcuts, setShortcuts] = useState(shortcutsOn);
 
   useEffect(() => {
     api.getJSON<NavConfig>("/api/nav").then((n) => {
@@ -93,6 +95,17 @@ export function GeneralSection({
           </Toggle>
           <Hint>Hides the short intro text under the title on the Discover, Upcoming and Following pages.</Hint>
         </div>
+      </Section>
+
+      <Section>
+        <Legend>Player</Legend>
+        <Toggle checked={shortcuts} onChange={(on) => { setShortcutsOn(on); setShortcuts(on); }}>
+          Keyboard shortcuts
+        </Toggle>
+        <Hint>
+          Space plays or pauses, N next track, P previous track, Shift+N next artist. Works while something
+          is in the player. Remembered on this device.
+        </Hint>
       </Section>
 
       <Section>

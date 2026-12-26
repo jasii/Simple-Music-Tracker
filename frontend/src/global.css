@@ -135,6 +135,23 @@ select:disabled,
 .smt-audio-player .rhap_button-clear:hover {
   opacity: 0.8;
 }
+/* Hit areas: the icons keep their size, the boxes around them grow. */
+.smt-audio-player .rhap_main-controls-button,
+.smt-audio-player .rhap_volume-button {
+  min-width: 32px;
+  min-height: 32px;
+}
+.smt-audio-player .rhap_progress-container,
+.smt-audio-player .rhap_volume-bar-area {
+  height: 32px;
+}
+@media (max-width: 639px) {
+  .smt-audio-player .rhap_play-pause-button,
+  .smt-audio-player .rhap_skip-button[aria-label="Skip"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 
 
 

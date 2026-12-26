@@ -25,6 +25,16 @@ export function setSamplerSize(n: number) {
   try { localStorage.setItem(SAMPLER_KEY, String(n)); } catch { /* not remembered */ }
 }
 
+const SHORTCUTS_KEY = "playShortcuts";
+
+/** The player's single-key shortcuts. On unless switched off in Settings. */
+export function shortcutsOn(): boolean {
+  try { return localStorage.getItem(SHORTCUTS_KEY) !== "false"; } catch { return true; }
+}
+export function setShortcutsOn(on: boolean) {
+  try { localStorage.setItem(SHORTCUTS_KEY, String(on)); } catch { /* not remembered */ }
+}
+
 // Releases listened to: seeded from the Discover feed, added to by the player.
 // The walk down a list reads it at each step, so something heard a minute ago
 // is skipped too.

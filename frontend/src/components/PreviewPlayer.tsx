@@ -36,7 +36,7 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { emit } from "../lib/events";
-import { continueOn, heardKey, heardReleases } from "../lib/playPrefs";
+import { continueOn, heardKey, heardReleases, shortcutsOn } from "../lib/playPrefs";
 import { cn } from "../lib/utils";
 import { toastError } from "../lib/toastError";
 
@@ -51,6 +51,13 @@ export type ReleaseRef = {
 
 // Played this long, a release counts as heard.
 const HEARD_AFTER_S = 15;
+// Not started after this long, a track is skipped; this many skips in a row
+// and the player gives up.
+const START_TIMEOUT_MS = 12_000;
+const MAX_FAILURES = 5;
+const YOUTUBE_ORIGINS = ["https://www.youtube.com", "https://www.youtube-nocookie.com"];
+
+const trackKey = (t: PreviewTrack) => `${t.artist ?? ""}|${t.title}`;
 
 // One playable track: where the audio comes from plus what to call it. `note`
 // is the line under the title -- "from Navidrome", "30-second sample".
@@ -238,6 +245,21 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
   const [resolvedNoteIcon, setResolvedNoteIcon] = useState<string | null>(null);
   const [videoId, setVideoId] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
+  // A lookup that failed offline is left for the person to try again.
+  const [retry, setRetry] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  // Where the current track got to, for the start-up timeout.
+  const started = useRef(false);
+  const failed = useRef(false);
+  const blocked = useRef(false);
+  const held = useRef(false);
+  const videoState = useRef<number | null>(null);
+  const failures = useRef(0);
+  const startTimer = useRef<number | undefined>(undefined);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(new Set());
+  const [announcement, setAnnouncement] = useState("");
 
   const current = queue[order[pos] ?? 0] ?? null;
 
@@ -260,12 +282,47 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
       root.style.removeProperty("--player-h");
     };
   }, [current]);
+
+  // Nothing left running once the player is gone.
+  useEffect(() => () => { advanceToken.current += 1; }, []);
+
+  // Said a moment after the change, so skipping through announces only where
+  // it stopped.
+  useEffect(() => {
+    if (!current) {
+      setAnnouncement("");
+      return;
+    }
+    const by = current.artist ? ` by ${current.artist}` : "";
+    const timer = window.setTimeout(() => setAnnouncement(`Now playing ${current.title}${by}`), 1000);
+    return () => window.clearTimeout(timer);
+  }, [current]);
+
+  // A track that never starts is skipped, unless it's waiting on the person:
+  // autoplay refused, paused, or loaded and sitting there.
+  useEffect(() => {
+    started.current = failed.current = blocked.current = held.current = false;
+    videoState.current = null;
+    setRetry(false);
+    if (!current) return;
+    startTimer.current = window.setTimeout(() => {
+      if (started.current || blocked.current || held.current || !navigator.onLine) return;
+      const el = ref.current?.audio?.current;
+      if (el?.paused && el.readyState >= 2) return;
+      // A video that says nothing may well be playing: only one that reports
+      // itself still buffering is stuck.
+      if (frameRef.current && videoState.current !== 3) return;
+      failRef.current();
+    }, START_TIMEOUT_MS);
+    return () => window.clearTimeout(startTimer.current);
+  }, [current, attempt]);
+
   const src = current?.src || resolvedSrc;
   // What's loaded, readable from the toggle callback without re-creating it.
   // Comparing against the audio element's own src would never match: it
   // reports the resolved absolute URL, while a track's src is a relative path.
   const currentKey = useRef<string | null>(null);
-  currentKey.current = current ? `${current.artist ?? ""}|${current.title}` : null;
+  currentKey.current = current ? trackKey(current) : null;
   // The same song reached from another row of a list (an artist's top tracks
   // behind two of their releases) is a new start there, not a pause here.
   const currentGroup = useRef<string | null>(null);
@@ -316,6 +373,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
       }
       advanceToken.current += 1;
       setAdvancing(false);
+      failures.current = 0;
       load(tracks, index, then ?? null);
     },
     [load],
@@ -401,13 +459,17 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
           setResolvedNoteUrl(r.source_url ?? null);
           setResolvedNoteIcon(r.icon ?? null);
         } else if (r.paused) {
+          // Not a dead track: the pre-load is holding the lookup back.
+          window.clearTimeout(startTimer.current);
           toast.info(pausedMessage(current.title));
         } else {
-          toast.error(`No audio found for ${current.title}.`);
+          failRef.current();
         }
       })
       .catch(() => {
-        if (!dropped) toast.error(`Could not look up ${current.title}.`);
+        if (dropped) return;
+        if (navigator.onLine) failRef.current();
+        else setRetry(true);
       })
       .finally(() => {
         if (!dropped) setResolving(false);
@@ -415,7 +477,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
     return () => {
       dropped = true;
     };
-  }, [current, resolvedSrc, videoId]);
+  }, [current, resolvedSrc, videoId, attempt]);
 
   const step = useCallback(
     (by: number) => {
@@ -433,6 +495,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
   // Next track, or at the end of the queue the next row of the list.
   const goNext = useCallback(
     (asked = true) => {
+      if (asked) failures.current = 0;
       if (pos + 1 < order.length) step(1);
       else advance(asked);
     },
@@ -446,10 +509,95 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
     else el.pause();
   }, []);
 
+  const goBack = useCallback(() => {
+    failures.current = 0;
+    step(-1);
+  }, [step]);
+
+  // The current track will not play: say so once and move on. A ref, so the
+  // timer and the video's messages always reach this render's queue.
+  const failRef = useRef<() => void>(() => {});
+  failRef.current = () => {
+    if (!current || failed.current) return;
+    failed.current = true;
+    window.clearTimeout(startTimer.current);
+    setResolving(false);
+    setPlaying(false);
+    setUnavailable((set) => new Set(set).add(trackKey(current)));
+    failures.current += 1;
+    if (failures.current >= MAX_FAILURES) {
+      toast.error("Nothing could be played. Check your connection.");
+      return;
+    }
+    explainNoAudio(current.title, `Couldn't play ${current.title}, skipping`);
+    goNext(false);
+  };
+
+  function onStarted() {
+    started.current = true;
+    failures.current = 0;
+    window.clearTimeout(startTimer.current);
+    if (!current || !unavailable.has(trackKey(current))) return;
+    setUnavailable((set) => {
+      const next = new Set(set);
+      next.delete(trackKey(current));
+      return next;
+    });
+  }
+  const startedRef = useRef(onStarted);
+  startedRef.current = onStarted;
+
+  // autoPlay alone says nothing when the browser refuses it; asking does.
+  useEffect(() => {
+    if (!src) return;
+    ref.current?.audio?.current?.play()?.catch((err: unknown) => {
+      if ((err as Error)?.name !== "NotAllowedError") return;
+      blocked.current = true;
+      setPlaying(false);
+    });
+  }, [src]);
+
+  // The embedded video reports errors and state over postMessage, once it has
+  // been told someone is listening (see the iframe's onLoad).
+  useEffect(() => {
+    if (!videoId) return;
+    function onMessage(e: MessageEvent) {
+      if (!YOUTUBE_ORIGINS.includes(e.origin) || e.source !== frameRef.current?.contentWindow) return;
+      let data: { event?: string; info?: any };
+      try {
+        data = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      if (data.event === "onError") {
+        if (navigator.onLine) failRef.current();
+        return;
+      }
+      const state = data.event === "onStateChange" ? data.info : data.info?.playerState;
+      if (typeof state !== "number") return;
+      videoState.current = state;
+      if (state === 1) startedRef.current();
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [videoId]);
+
+  function listenToVideo() {
+    const frame = frameRef.current?.contentWindow;
+    for (const message of [
+      { event: "listening" },
+      { event: "command", func: "addEventListener", args: ["onError"] },
+      { event: "command", func: "addEventListener", args: ["onStateChange"] },
+    ]) {
+      frame?.postMessage(JSON.stringify(message), "https://www.youtube.com");
+    }
+  }
+
   // Jump to a track from the queue view.
   const jump = useCallback(
     (to: number) => {
       if (to === pos) return;
+      failures.current = 0;
       forgetResolved();
       setPos(to);
     },
@@ -557,7 +705,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
     const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
       ["play", () => { ref.current?.audio?.current?.play().catch(() => {}); }],
       ["pause", () => ref.current?.audio?.current?.pause()],
-      ["previoustrack", () => step(-1)],
+      ["previoustrack", goBack],
       ["nexttrack", () => goNext(true)],
     ];
     for (const [action, handler] of handlers) {
@@ -568,21 +716,21 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
         try { session.setActionHandler(action, null); } catch { /* unsupported action */ }
       }
     };
-  }, [step, goNext]);
+  }, [goBack, goNext]);
 
   // Keyboard: space plays/pauses, n / p next / previous track, shift+N the
-  // next artist. Not while typing, and not on a focused control (it has its
-  // own meaning for space there).
+  // next artist. Not while typing, not on a focused control (it has its own
+  // meaning for space there), and not at all when switched off in Settings.
   useEffect(() => {
     if (!current) return;
     function onKey(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !shortcutsOn()) return;
       const target = e.target as HTMLElement | null;
       if (
-        target &&
-        (target.isContentEditable ||
-          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) ||
-          target.closest("[role=dialog], [role=menu], [role=listbox], .rhap_container"))
+        target?.closest?.(
+          "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=combobox], " +
+            "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], .rhap_container",
+        )
       ) {
         return;
       }
@@ -593,14 +741,14 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
       } else if (e.key === "n") {
         goNext(true);
       } else if (e.key === "p") {
-        step(-1);
+        goBack();
       } else if (e.key === "N" && nextQueue.current) {
         advance(true);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, goNext, step, advance, playPause]);
+  }, [current, goNext, goBack, advance, playPause]);
 
   const close = useCallback(() => {
     ref.current?.audio?.current?.pause();
@@ -633,9 +781,12 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
     <PlayerContext.Provider value={state}>
       {children}
       {/* Keeps the page's last rows clear of the docked bar. */}
-      {current && <div aria-hidden className="h-28 pb-[env(safe-area-inset-bottom)] box-content" />}
+      {current && <div aria-hidden className="h-[var(--player-h,0px)]" />}
+      {/* Always present: a live region added with its text is not read. */}
+      <p aria-live="polite" className="sr-only">{announcement}</p>
       {current && (
-        <div
+        <section
+          aria-label="Music player"
           ref={barRef}
           className="fixed inset-x-0 bottom-[var(--tabbar-h)] z-20 border-t bg-background/95 px-4 pt-2 pb-2 backdrop-blur sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
@@ -727,11 +878,27 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
             )}
             {/* No sample and no copy of our own: play the same video Last.fm
                 would have played, here rather than there. */}
+            {retry && !src && !videoId && (
+              <Button
+                size="icon-sm"
+                variant="outline"
+                className="max-sm:size-11"
+                aria-label={`Play ${current.title}`}
+                onClick={() => {
+                  setRetry(false);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                <LuPlay />
+              </Button>
+            )}
             {videoId && (
               <iframe
                 key={videoId}
+                ref={frameRef}
+                onLoad={listenToVideo}
                 title={`${current.title} video`}
-                src={`https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0`}
+                src={`https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0&enablejsapi=1`}
                 allow="autoplay; encrypted-media; picture-in-picture"
                 allowFullScreen
                 className="h-[84px] w-[150px] flex-none rounded border-0 bg-black"
@@ -776,8 +943,15 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
                 volumeLevel.current = el.volume;
                 rememberVolume(el.volume);
               }}
-              onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
+              onPlay={() => {
+                held.current = blocked.current = failed.current = false;
+                setPlaying(true);
+              }}
+              onPlaying={onStarted}
+              onPause={() => {
+                held.current = true;
+                setPlaying(false);
+              }}
               listenInterval={3000}
               onListen={() => reportHeard()}
               onEnded={() => {
@@ -786,15 +960,12 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
               }}
               onPlayError={() => setPlaying(false)}
               onError={() => {
-                // No library copy and no sample: say so rather than sitting
-                // silently on a track that will never start.
                 setPlaying(false);
-                explainNoAudio(current.title, `No audio available for ${current.title}.`);
-                // A list that keeps going shouldn't stall on one dead track.
-                if (hasNext) goNext(false);
+                // Offline it's the connection, not the track: leave it on play.
+                if (navigator.onLine) failRef.current();
               }}
               onClickNext={() => goNext(true)}
-              onClickPrevious={() => step(-1)}
+              onClickPrevious={goBack}
               className="smt-audio-player"
             />
             )}
@@ -831,6 +1002,9 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
                     >
                       <span className="w-5 flex-none text-right text-xs text-muted-foreground">{i + 1}</span>
                       <span className="truncate">{queue[at]?.title}</span>
+                      {queue[at] && unavailable.has(trackKey(queue[at])) && (
+                        <span className="flex-none text-xs text-muted-foreground">unavailable</span>
+                      )}
                       {i === pos && playing && <LuVolume2 aria-label="playing" className="ml-auto" />}
                     </DropdownMenuItem>
                   ))}
@@ -899,7 +1073,7 @@ export function PreviewPlayerProvider({ children }: { children: React.ReactNode 
               <LuX />
             </Button>
           </div>
-        </div>
+        </section>
       )}
     </PlayerContext.Provider>
   );
